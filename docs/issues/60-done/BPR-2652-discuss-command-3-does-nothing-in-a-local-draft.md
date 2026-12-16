@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2652"
 title: "Discuss (Command-3) does nothing in a local draft opened from its pull request"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2652--BPR-2653--78cfaed553ef.json","found_by":"owner, 2026-12-16, attended session 29993bc4f280f1f875d47937854b3b35 on a frozen tests-on build of main d4f8042e2 (bpr-fixtures/conversations#418 opened as a local draft with a worktree, in Author with the Feedback report in front): \"discuss (cmd+3) doesn't work at all.\"","related_cards":["BPR-2645","BPR-2196","BPR-2576","BPR-2632","BPR-2634"],"related_rfcs":["RFC-BPR-0122","RFC-BPR-0146"]}
-acceptance: []
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "bf5981390", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_discuss_every_mode$'", "detail": "With main's Qt adapter restored as a negative control the course fails with \"Address feedback's draft: Discuss is offered\" (the action disabled, the segment enabled) after the pull request cases pass. With the fix it prints discuss-every-mode:pass: on the real core with keys delivered through the window system, someone's pull request from Overview and Review and the viewer's own from Overview, Review and Author enter Discuss with Command-3 and return with each mode's key; Address feedback's draft in Author with Feedback's report in front and the keyboard in it enters Discuss and Command-4 brings the report back in front; from Author, Review and Overview of the draft, by key and by segment; Command-J switches Tree and Cards in the draft's Discuss; Hide Drawers is disabled there. A draft with no pull request and a draft whose pull request is not read disable the key and segment with their reason, and Command-3 changes nothing in Author, Review or Overview; reading the pull request then offers Discuss."}}, {"criterion": "AC2", "outcome": "pass", "revision": "bf5981390", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(core_author_mode|core_discuss_layout|qt_keyboard_shortcuts_scale_100|qt_workbench_window_scale_100|qt_local_draft_window|qt_hide_drawers_every_mode|qt_discuss_comment_bodies|application_discuss_top_public_path|application_discuss_one_page_public_path_scale_100|application_local_draft_desktop_public_path|application_feedback_evaluation_desktop_public_path)$'", "detail": "All eleven pass beside qt_discuss_every_mode: discuss_refusal_of in the core, the shortcut catalogue, the workbench window, the local draft window, BPR-2645's Hide Drawers course, Discuss's courses and the composed local draft and feedback courses through the application's own window."}}, {"criterion": "AC3", "outcome": "pass", "revision": "bf5981390", "evidence": {"kind": "command", "command": "python3 _coding-standard/scripts/format.py --dry-run <the twelve changed C++ files> && python3 _coding-standard/scripts/tidy.py --build-dir build/dev --warnings-as-errors --paths <the nine changed sources and tests> && python3 scripts/verify_documentation.py --root .", "detail": "clang-format 22.1.8 leaves the files unchanged and the documentation gate passes. clang-tidy passes on eight of the nine; workbench_window_github_presentation.cpp reports clang-analyzer-core.CallAndMessage at line 1905 (QueueLanding in an untouched queue-landing function), which main's own version of the file reports identically, so it predates this card."}}]
 ---
 
 # BPR-2652: Discuss (Command-3) does nothing in a local draft opened from its pull request
@@ -79,3 +79,10 @@ both disabled with their reason, Command-3 changes nothing in Author, Review
 and Overview; reading the pull request then offers Discuss, and leaving the
 draft restores Discuss's own tooltip. `core_author_mode` covers
 `discuss_refusal_of`.
+
+## Left for the owner
+
+Discuss in a draft whose pull request window was never read (a linked draft
+resumed from Home without its pull request) stays disabled and says the
+conversation is not read; it is offered as soon as the window reads that
+pull request. A look on a frozen build is the owner's if wanted.
