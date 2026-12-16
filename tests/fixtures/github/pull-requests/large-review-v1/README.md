@@ -275,3 +275,68 @@ still reads at least 100 ms, and 40 ms of work kept waiting reads under it.
 The replay contract's run budget is processor time (`RLIMIT_CPU`, the 30 s the
 row held as wall time; 60 s on Linux); its CTest timeout is a backstop for a
 hang that uses none.
+
+## The course's own captures — BPR-2651
+
+Owner decision, 2026-12-16 ("Fix plus measurement"): a capture the course
+makes of its own settled window counts in the completion time of the phase it
+settles and in no input gap.
+
+`window.grab()` draws every widget of the window synchronously, about 45 to
+50 ms of GUI-thread work on the Linux release station. It is the course's
+instrument: no reviewer's input waits behind it, and the product's own
+painting is delivered by the event loop either way. Counted as an input gap
+it sat beside the product's last turn of the phase, and
+`unavailable_file_selection` read 88 to 103 ms of a 100 ms target on Linux
+with a product turn of about 47 ms.
+
+Every capture inside a measured phase goes through `course_capture`, which
+`measure_wait` runs once after readiness ([BPR-2526](../../../../../docs/issues/60-done/BPR-2526-windows-release-large-review-timing-misses.md))
+and inside the phase. The rule, for each phase:
+
+- `ElapsedMs`, `ThreadElapsedMs` and `WallElapsedMs` include the capture. A
+  capture that grows slow still fails the phase's completion budget, and a
+  phase held to one input (`ThreadElapsedMs`) still pays for it.
+- `MaxPulseIntervalMs`, `FinalIntervalMs`, `P95PulseIntervalMs` and the wall
+  and per-gap figures leave it out: its wall time, GUI-thread processor time
+  and wait are cut from the gap it falls in before that gap is attributed.
+  The parts of the gap either side of the capture stay one gap.
+- `Captures`, `CaptureMs` and `WallCaptureMs` report it, and the phase's
+  stderr line prints `captures=` and `capture_ms=`.
+
+Only the capture leaves. A product turn sharing the gap counts in full, so a
+turn that is itself slow still misses the target.
+`application_large_review_timing_control` proves each side with 150 ms
+captures: one at the settled state and one between two pulses read under
+100 ms as gaps and at least 140 ms as completion, and one beside a 120 ms
+GUI stall still reads a gap of at least 100 ms. No limit moved and
+`PlatformKnownInputMisses` stays empty on every platform.
+
+## Storage on the GUI thread — BPR-2651
+
+No measured phase of any course has the GUI thread open a SQLite connection
+or commit a write transaction. Either can wait on a file, on another
+connection's write lock or on an fsync, which is time a reviewer's input
+waits while the thread computes nothing; it belongs on the host's effect
+lanes. An fsync is nearly free on macOS and costs milliseconds to tens of
+milliseconds on Linux and Windows, so a wall-clock limit sees the defect on
+some disks only. The courses count the cause instead: the SQLite adapter's
+test-only connection observer (`set_connection_activity_observer`) reports
+every open and write commit on the thread that makes it, `measure_wait`
+keeps the GUI thread's as each phase's `GuiStoreOpens` and
+`GuiStoreWriteCommits`, and a phase with either above zero fails the course
+on every platform. The first-tab course's `first_tab_second_head` was the
+one phase that had any: the turn that published the pull request opened the
+review recovery journal for the server cards and committed a write to it,
+which is the 60 to 170 ms the GUI thread spent blocked there on Linux.
+
+`BPR_LARGE_REVIEW_STALL_TRACE=N` (macOS and Linux) is the diagnosis for a
+gap that is blocked rather than computed. A watcher signals the GUI thread
+while a measured turn is older than N ms and the course prints that
+thread's stack each time it has spent another half millisecond off its
+processor (`large-review stall:` lines, at most 32 stacks a phase), and the
+stack of every storage use the check above counts (`large-review
+gui-storage:` lines). It is off by default and a traced run is not a timing
+result: the signal ends an interruptible sleep early. Linux prints
+`module(+0xoffset)` for a symbol the image does not export; `addr2line -Cfe
+MODULE 0xOFFSET` names it. The environment reaches a course run under CTest.

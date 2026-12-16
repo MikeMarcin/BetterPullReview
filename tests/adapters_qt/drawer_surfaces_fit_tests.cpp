@@ -75,6 +75,7 @@
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/enhance_control.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -88,17 +89,20 @@
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
+#include "bpr/qt/source_find_bar.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
+#include <QAction>
 #include <QApplication>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QFrame>
+#include <QImage>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -117,6 +121,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -355,6 +360,18 @@ namespace {
 		if (!root.isEmpty()) {
 			expect(const_cast<QWidget&>(aWidget).grab().save(QStringLiteral("%1/%2.png").arg(root, aName), "PNG"), "the render is saved: " + aName.toStdString());
 		}
+	}
+
+	/// \brief The WCAG contrast of two opaque colours.
+	[[nodiscard]] auto contrast(const QColor& aOne, const QColor& aOther) -> double
+	{
+		const auto luminance = [](const QColor& aColour) {
+			const auto channel = [](const double aValue) { return aValue <= 0.04045 ? aValue / 12.92 : std::pow((aValue + 0.055) / 1.055, 2.4); };
+			return 0.2126 * channel(aColour.redF()) + 0.7152 * channel(aColour.greenF()) + 0.0722 * channel(aColour.blueF());
+		};
+		const auto light = std::max(luminance(aOne), luminance(aOther));
+		const auto dark  = std::min(luminance(aOne), luminance(aOther));
+		return (light + 0.05) / (dark + 0.05);
 	}
 
 	/// \brief The checks themselves fail on what they claim to catch.
@@ -731,9 +748,9 @@ namespace {
 				save(window, QStringLiteral("tour-follower-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 				// Beside the tour's tab: the tour's chats, how to start one and
 				// then a row each. The chat itself is the composed course's.
+				// [[BPR-2653]]. The tour's tab has the drawer's one tab, Tour,
+				// which holds its chats; Author's own row has no Tour tab.
 				window.open_tour_tab();
-				// Author's drawer opens on Workflow; its Tour tab is the chats'.
-				window.author_tabs()->setCurrentIndex(1);
 				settle();
 				{
 					auto* const tourChats = window.tour_chats();
@@ -1213,9 +1230,10 @@ namespace {
 						}
 					}
 					auto* const tabs = window.author_tabs();
-					// RFC-BPR-0122. Feedback is the fourth, shown only for a draft
-					// associated with a pull request (judged below).
-					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 4 && !tabs->isTabVisible(3), "Author's tabs show, without Feedback" + at);
+					// [[BPR-2653]]. Workflow and Agent. Feedback is a row of the
+					// Workflow, shown only for a draft associated with a pull
+					// request (judged below).
+					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 2 && window.feedback_open_report_button() == nullptr, "Author's two tabs show, with no Feedback row" + at);
 					if (local) {
 						expect(window.local_draft()->workflow()->external_publisher()->isVisible(), "the publisher choice shows on the local draft" + at);
 					}
@@ -1295,18 +1313,32 @@ namespace {
 							window.present_local_changes(apart);
 							window.choose_modality(qt::review_modality::author);
 							settle();
-							expect(tabs->isTabVisible(3) && tabs->tabText(3) == QStringLiteral("Feedback"), "an associated draft has Feedback" + at);
-							tabs->setCurrentIndex(3);
+							// [[BPR-2653]] (owner, 2026-12-16: "Both could just be
+							// opened from a button in workflow I think"). Feedback is
+							// a row of the Workflow: where it stands, the branch's
+							// standing while it must be recovered, and Open Feedback
+							// Report. The items are a report in a document's tab
+							// ([[BPR-2634]]).
+							tabs->setCurrentIndex(0);
 							settle();
-							// [[BPR-2634]]. Author's Feedback tab is a summary: the
-							// branch's standing, the counts and Open Feedback Report.
-							// The items are a report in a document's tab.
-							auto* const summary  = window.author_feedback_summary();
-							auto* const standing = summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryHead"));
-							expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && summary->isVisibleTo(drawer) && !window.author_feedback_page()->isVisible()
-									   && standing != nullptr && standing->isVisibleTo(drawer) && !standing->text().isEmpty(),
-								   "Feedback shows the diverged branch's recovery" + at);
-							expect(window.feedback_open_report_button()->isVisibleTo(drawer) && window.feedback_open_report_button()->width() >= window.feedback_open_report_button()->sizeHint().width(),
+							auto* const workflowArea = window.local_draft()->workflow();
+							const auto  feedbackRow  = [workflowArea] { return workflowArea->findChild<QWidget*>(QStringLiteral("localDraftChecklist_feedback")); };
+							const auto  feedbackSays = [&feedbackRow]() -> QLabel* {
+								auto* const row = feedbackRow();
+								return row != nullptr ? row->findChild<QLabel*>(QStringLiteral("localDraftWorkflowState")) : nullptr;
+							};
+							expect(tabs->count() == 2 && feedbackRow() != nullptr && feedbackRow()->isVisibleTo(drawer) && feedbackSays() != nullptr && feedbackSays()->text() == QStringLiteral("Not read yet"),
+								   "an associated draft has Feedback's row in the Workflow, and no Feedback tab" + at);
+							{
+								auto* const standing = workflowArea->findChild<QLabel*>(QStringLiteral("workbenchFeedbackStanding"));
+								expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && !window.author_feedback_page()->isVisible() && standing != nullptr && standing->isVisibleTo(drawer)
+										   && !standing->text().isEmpty() && standing->parentWidget() == feedbackRow(),
+									   "Feedback's row shows the diverged branch's recovery" + at);
+								expect(standing != nullptr && standing->hasHeightForWidth() && standing->height() >= standing->heightForWidth(standing->width()), "the recovery's words are whole" + at);
+							}
+							expect(window.feedback_open_report_button() != nullptr && window.feedback_open_report_button()->isVisibleTo(drawer)
+									   && window.feedback_open_report_button()->text() == QStringLiteral("Open Feedback Report")
+									   && window.feedback_open_report_button()->width() >= window.feedback_open_report_button()->sizeHint().width(),
 								   "Open Feedback Report is whole" + at);
 							require_drawer(*drawer, "Author's Feedback with a recovery task" + at);
 							save(window, QStringLiteral("author-feedback-diverged-%1-%2").arg(QString::fromLatin1(name)).arg(width));
@@ -1335,9 +1367,10 @@ namespace {
 								const auto& shown = window.feedback_shown();
 								expect(shown.Items.size() == 4U && shown.Awaiting.size() == 1U && shown.Resolved == 1U && shown.Items[0].NewReply,
 									   "Feedback lists the items, one waiting on the reviewer, one resolved, a new reply marked" + at);
-								expect(summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
-									   "the summary counts the items" + at);
-								require_drawer(*drawer, "Author's Feedback summary with its counts" + at);
+								expect(feedbackSays() != nullptr && feedbackSays()->isVisibleTo(drawer) && feedbackSays()->text() == QStringLiteral("The feedback, 4 to answer")
+										   && feedbackSays()->toolTip().startsWith(QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved.")),
+									   "Feedback's row says the stage and what is to answer, and its tooltip the read's counts: " + (feedbackSays() != nullptr ? feedbackSays()->text().toStdString() : std::string{ "no row" }) + at);
+								require_drawer(*drawer, "Author's Feedback row with its counts" + at);
 								save(window, QStringLiteral("author-feedback-summary-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 								// [[BPR-2634]]. The report opens as a document's tab, where
 								// the comparison stood, and the drawer holds its chats.
@@ -1352,7 +1385,7 @@ namespace {
 										   "Feedback's report stands where the comparison stood" + at);
 									expect(active != strip.end() && active->Report && active->Name == QStringLiteral("Feedback on #4096"), "its tab is named for the pull request" + at);
 									expect(window.report_chats() != nullptr && window.report_chats()->isVisibleTo(drawer)
-											   && window.report_chats()->heading()->text() == QStringLiteral("Chats about this feedback") && !summary->isVisibleTo(drawer),
+											   && window.report_chats()->heading()->text() == QStringLiteral("Chats about this feedback") && !workflowArea->isVisibleTo(drawer),
 										   "beside the report the drawer holds its chats" + at);
 									expect(qt::text_zoom_root_of(*page) == page, "the report is a reading surface: Text zoom scales it" + at);
 									const auto* const content = page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackContent"));
@@ -1371,9 +1404,47 @@ namespace {
 								const auto principles = qt::drawer_principles{ };
 								expect(page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
 									   "the counts are one line" + at);
+								// [[BPR-2643]]. What is left to decide is counted beside
+								// the counts, with the way to the next of them: "I wish I
+								// could jump to next not decided."
+								{
+									const auto  undecided = core::undecided_feedback_items(window.feedback_shown());
+									auto* const count     = window.feedback_undecided_label();
+									auto* const next      = window.feedback_next_undecided_button();
+									expect(!undecided.empty() && count != nullptr && count->isVisibleTo(page) && count->text() == QStringLiteral("%1 undecided").arg(undecided.size()),
+										   "the head counts the undecided items" + at);
+									expect(next != nullptr && next->isVisibleTo(page) && next->text() == QStringLiteral("Next undecided") && next->width() >= next->sizeHint().width()
+											   && next->parentWidget() == count->parentWidget() && next->geometry().left() >= count->geometry().right(),
+										   "Next undecided stands whole beside the count" + at);
+									next->click();
+									settle();
+									expect(window.feedback_undecided_at() == undecided.front(), "Next undecided goes to the first undecided item" + at);
+								}
 								require_whole(*page, "Feedback's report with its items" + at, &principles);
 								require_drawer(*drawer, "the chats beside Feedback's report" + at);
 								save(window, QStringLiteral("author-feedback-items-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+								// [[BPR-2643]]. Find on the page ("I wish cmd+f find worked
+								// on this page"): the pane's bar, whole inside the page at
+								// every width, with a match marked.
+								{
+									auto* const find = window.findChild<QAction*>(QStringLiteral("sourceFindAction"));
+									auto* const bar  = window.feedback_find_bar();
+									find->trigger();
+									settle();
+									expect(window.feedback_find_shown() && bar != nullptr && bar->isVisibleTo(page), "Find opens the report's bar" + at);
+									bar->query_editor()->setPlainText(QStringLiteral("to answer"));
+									bar->flush();
+									settle();
+									const auto place = QRect{ bar->mapTo(page, QPoint{ 0, 0 }), bar->size() };
+									expect(window.feedback_find_matches() >= 1U && window.feedback_find_text() == QStringLiteral("to answer") && page->rect().contains(place),
+										   "Find finds the page's words and its bar stands inside the page (" + std::to_string(place.left()) + ".." + std::to_string(place.right()) + " of "
+											   + std::to_string(page->width()) + ")" + at);
+									require_whole(*page, "Feedback's report with Find open" + at, &principles);
+									save(window, QStringLiteral("author-feedback-find-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									bar->Dispatch(qt::source_find_gesture::close);
+									settle();
+									expect(!window.feedback_find_shown() && !bar->isVisible(), "the bar's Close closes Find" + at);
+								}
 								// RFC-BPR-0123 ([[BPR-2108]]). Evaluated: a Fix with its plan,
 								// Needs your answer, Not from this change, one item not
 								// evaluated, and Accept all for the undecided.
@@ -1405,6 +1476,8 @@ namespace {
 									offered.FeedbackAgentReady = [] { return true; };
 									offered.EvaluateFeedback   = [](core::feedback_evaluation_brief) { };
 									offered.SuggestFeedback    = [&asks](core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief) { asks.push_back({ std::move(aPlan), std::move(aBrief) }); };
+									auto stops                 = 0;
+									offered.StopAsking         = [&stops] { ++stops; };
 									window.local_draft()->set_dispatch(std::move(offered));
 									evaluated.AgentAvailable = true;
 									window.present_local_draft(evaluated);
@@ -1440,63 +1513,131 @@ namespace {
 										settle();
 										expect(qFuzzyCompare(words->fontInfo().pointSizeF(), before), "the report's words return to their size" + at);
 									}
-									// [[BPR-2634]]. Ask for a suggestion on an item, Ask for
-									// all and Ask again for all dispatch the core's plan.
+									// [[BPR-2639]]. The owner rejected the first look at the
+									// asks: an item's is a small glyph beside its disposition,
+									// in the card's top right corner, and the report's is
+									// Address all in the agent's accent. Each dispatches the
+									// core's plan. There is no asking every item again.
 									{
-										const auto askOf = [page](const QString& aItem) -> QPushButton* {
-											for (auto* const found : page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk"))) {
+										const auto suggests  = page->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackItemSuggest"));
+										const auto suggestOf = [page](const QString& aItem) -> QToolButton* {
+											for (auto* const found : page->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackItemSuggest"))) {
 												if (found->property("bprFeedbackItem").toString() == aItem) {
 													return found;
 												}
 											}
 											return nullptr;
 										};
-										auto* const askAll   = window.feedback_ask_all_button();
-										auto* const askAgain = window.feedback_ask_all_again_button();
-										auto* const review   = askOf(QStringLiteral("review:R1"));
-										auto* const first    = askOf(QStringLiteral("thread:T1"));
-										expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk")).size() == 4 && review != nullptr && first != nullptr
-												   && review->isVisibleTo(page) && review->isEnabled() && qt::agent_run_control(*review) && first->text() == QStringLiteral("Ask again")
+										auto* const addressAll = window.feedback_address_all_button();
+										auto*       review     = suggestOf(QStringLiteral("review:R1"));
+										auto* const first      = suggestOf(QStringLiteral("thread:T1"));
+										expect(suggests.size() == 4 && review != nullptr && first != nullptr && review->isVisibleTo(page) && review->isEnabled() && qt::agent_run_control(*review)
 												   && first->property("bprPhase").toString() == QStringLiteral("suggested") && review->property("bprPhase").toString() == QStringLiteral("not_suggested"),
-											   "every item offers its own ask, named for where the item stands" + at);
-										expect(askAll->isVisibleTo(page) && askAll->isEnabled() && askAll->text() == QStringLiteral("Ask for all (1)") && qt::agent_run_control(*askAll)
-												   && askAgain->isVisibleTo(page) && askAgain->text() == QStringLiteral("Ask again for all (4)"),
-											   "Ask for all counts the items with no decision and no suggestion; Ask again for all counts them all" + at);
+											   "every item offers its own ask as a glyph, in the agent's accent" + at);
+										expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk")).isEmpty() && page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackAskAll")) == nullptr
+												   && page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackAskAllAgain")) == nullptr,
+											   "no Ask for a suggestion button, no Ask for all and no Ask again for all" + at);
+										// Beside the disposition, at its left, level with it and no
+										// taller, the two at the card's top right corner.
+										for (auto* const glyph : suggests) {
+											auto* const       holder = glyph->parentWidget();
+											const auto* const pill   = holder->findChild<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
+											const QWidget*    card   = holder;
+											while (card != nullptr && card->objectName() != QStringLiteral("workbenchFeedbackItem")) {
+												card = card->parentWidget();
+											}
+											const auto item = glyph->property("bprFeedbackItem").toString().toStdString();
+											expect(pill != nullptr && card != nullptr && holder->objectName() == QStringLiteral("workbenchFeedbackItemAnswer"), "the glyph and the disposition share one corner of " + item + at);
+											const auto glyphAt = QRect{ glyph->mapTo(card, QPoint{ 0, 0 }), glyph->size() };
+											const auto pillAt  = QRect{ pill->mapTo(card, QPoint{ 0, 0 }), pill->size() };
+											expect(glyph->isVisibleTo(page) && glyphAt.right() < pillAt.left() && pillAt.left() - glyphAt.right() <= 8 && std::abs(glyphAt.center().y() - pillAt.center().y()) <= 1
+													   && glyphAt.height() <= pillAt.height() + 1 && glyphAt.width() == glyphAt.height() && glyphAt.width() <= 26,
+												   "the glyph sits beside the disposition of " + item + ", level with it and small (" + std::to_string(glyphAt.width()) + " by " + std::to_string(glyphAt.height())
+													   + ", " + std::to_string(pillAt.left() - glyphAt.right()) + " from the pill)" + at);
+											// Within the card's own padding of its top and right edges.
+											expect(card->width() - pillAt.right() <= 24 && glyphAt.top() <= 20 && pillAt.top() <= 20,
+												   "the two stand at the top right corner of " + item + " (" + std::to_string(card->width() - pillAt.right()) + " from the right, " + std::to_string(glyphAt.top()) + " from the top)" + at);
+											expect(glyph->text().isEmpty() && !glyph->accessibleName().isEmpty() && !glyph->toolTip().isEmpty() && !glyph->accessibleDescription().isEmpty(),
+												   "the glyph has no words of its own, and a name, a tooltip and a description for " + item + at);
+										}
+										expect(first->accessibleName() == QStringLiteral("Suggest an answer again for @synthetic-reviewer on %1:42").arg(QString::fromStdString(path))
+												   && first->toolTip() == QStringLiteral("Suggest an answer again with the agent.") && review->accessibleName() == QStringLiteral("Suggest an answer again for @synthetic-reviewer's review"),
+											   "the glyph is named for what it does and for its item (" + first->accessibleName().toStdString() + ")" + at);
+										// A sibling of Enhance's glyph, and not it.
+										{
+											const auto drawn   = first->icon().pixmap(QSize{ 32, 32 }).toImage().convertToFormat(QImage::Format_ARGB32);
+											const auto enhance = qt::enhance_icon(first->palette()).pixmap(QSize{ 32, 32 }).toImage().convertToFormat(QImage::Format_ARGB32);
+											const auto agent   = qt::drawer_icon(qt::drawer_glyph::agent, first->palette()).pixmap(QSize{ 32, 32 }).toImage().convertToFormat(QImage::Format_ARGB32);
+											auto       inked   = 0;
+											for (auto y = 0; y < drawn.height(); ++y) {
+												for (auto x = 0; x < drawn.width(); ++x) {
+													inked += drawn.pixelColor(x, y).alpha() > 128 ? 1 : 0;
+												}
+											}
+											expect(!drawn.isNull() && inked > 40 && drawn.size() == enhance.size() && drawn != enhance && drawn != agent,
+												   "the glyph is drawn, and is neither Enhance's nib nor the Agent tab's sparks" + at);
+										}
+										// Address all: the accent as its words on a wash of the
+										// accent, at the head's right end.
+										{
+											const auto* const head     = page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackHead"));
+											const auto        place    = QRect{ addressAll->mapTo(head, QPoint{ 0, 0 }), addressAll->size() };
+											const auto        accent   = qt::agent_accent(page->palette());
+											const auto        ground   = page->palette().color(QPalette::Active, QPalette::Window);
+											const auto        image    = addressAll->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+											const auto        wash     = image.pixelColor(static_cast<int>(4.0 * image.devicePixelRatio()), image.height() / 2);
+											const auto        distance = [](const QColor& aOne, const QColor& aOther) { return std::abs(aOne.red() - aOther.red()) + std::abs(aOne.green() - aOther.green()) + std::abs(aOne.blue() - aOther.blue()); };
+											auto              worded   = false;
+											for (auto y = 0; y < image.height() && !worded; ++y) {
+												for (auto x = 0; x < image.width() && !worded; ++x) {
+													worded = distance(image.pixelColor(x, y), accent) <= 6;
+												}
+											}
+											expect(addressAll->isVisibleTo(page) && addressAll->isEnabled() && addressAll->text() == QStringLiteral("Address all") && qt::agent_run_control(*addressAll)
+													   && addressAll->property("bprItems").toInt() == 1 && addressAll->toolTip().contains(QStringLiteral("the 1 item you have not decided")),
+												   "Address all is the report's one ask, about the items with no decision and no suggestion (" + addressAll->text().toStdString() + ")" + at);
+											expect(head != nullptr && head->width() - place.right() <= 22 && addressAll->width() >= addressAll->sizeHint().width(), "Address all is whole at the head's right end" + at);
+											expect(worded && distance(wash, ground) >= 12 && distance(wash, accent) < distance(ground, accent),
+												   "Address all wears the agent's accent: its words in it, on a wash of it (" + wash.name().toStdString() + " on " + ground.name().toStdString() + ")" + at);
+											expect(contrast(accent, wash) >= 4.5, "Address all's words read on its wash (" + std::to_string(contrast(accent, wash)) + ")" + at);
+										}
 										first->click();
 										settle();
-										expect(asks.size() == 1U && asks.back().Plan.Scope == core::feedback_suggestion_scope::item && asks.back().Plan.Again
-												   && asks.back().Plan.Items == std::vector<std::string>{ "thread:T1" } && asks.back().Brief.Asked.size() == 1U
-												   && asks.back().Brief.Asked.front().Item == "thread:T1",
-											   "Ask again on an item dispatches a plan and a brief for that item alone" + at);
-										askAll->click();
+										expect(asks.size() == 1U && asks.back().Plan.Scope == core::feedback_suggestion_scope::item && asks.back().Plan.Items == std::vector<std::string>{ "thread:T1" }
+												   && asks.back().Brief.Asked.size() == 1U && asks.back().Brief.Asked.front().Item == "thread:T1",
+											   "the glyph on an item dispatches a plan and a brief for that item alone" + at);
+										addressAll->click();
 										settle();
-										expect(asks.size() == 2U && asks.back().Plan.Scope == core::feedback_suggestion_scope::all && !asks.back().Plan.Again
-												   && asks.back().Plan.Items == std::vector<std::string>{ "review:R1" } && asks.back().Plan.Skipped.size() == 3U && asks.back().Brief.Asked.size() == 1U,
-											   "Ask for all dispatches one plan that leaves out the items already suggested for" + at);
-										askAgain->click();
-										settle();
-										expect(asks.size() == 3U && asks.back().Plan.Scope == core::feedback_suggestion_scope::all && asks.back().Plan.Again && asks.back().Plan.Items.size() == 4U
-												   && asks.back().Plan.Skipped.empty() && asks.back().Brief.Asked.size() == 4U,
-											   "Ask again for all dispatches one plan for every item" + at);
-										// While a request is with the agent the page says so,
-										// on the items it covers and on the press that made it.
+										expect(asks.size() == 2U && asks.back().Plan.Scope == core::feedback_suggestion_scope::all && asks.back().Plan.Items == std::vector<std::string>{ "review:R1" }
+												   && asks.back().Plan.Skipped.size() == 3U && asks.back().Brief.Asked.size() == 1U,
+											   "Address all dispatches one plan that leaves out the items already suggested for" + at);
+										// While a request is with the agent the page says so: on
+										// Address all, and on each item it covers, whose glyph is
+										// then Stop.
 										auto running       = evaluated;
 										running.Asking     = true;
 										running.Suggesting = core::feedback_suggestion_request{ .Id = 7U, .Scope = core::feedback_suggestion_scope::all, .Asked = { { .Item = "review:R1", .Seen = "R1" } } };
 										window.present_local_draft(running);
 										settle();
-										expect(askAll->text() == QStringLiteral("Asking about 1 item…") && !askAll->isEnabled() && askOf(QStringLiteral("review:R1"))->text() == QStringLiteral("Asking…")
-												   && !askOf(QStringLiteral("review:R1"))->isEnabled() && askOf(QStringLiteral("thread:T1"))->text() == QStringLiteral("Ask again"),
-											   "a request in force shows on Ask for all and on its item" + at);
-										askAll->click();
-										askOf(QStringLiteral("thread:T1"))->click();
+										review = suggestOf(QStringLiteral("review:R1"));
+										expect(addressAll->isVisibleTo(page) && addressAll->text() == QStringLiteral("Addressing 1 item…") && !addressAll->isEnabled() && addressAll->width() >= addressAll->sizeHint().width(),
+											   "a request in force shows on Address all" + at);
+										expect(review != nullptr && review->property("bprPhase").toString() == QStringLiteral("asking") && review->isEnabled() && !qt::agent_run_control(*review)
+												   && review->accessibleName().startsWith(QStringLiteral("Stop asking about")) && !suggestOf(QStringLiteral("thread:T1"))->isEnabled(),
+											   "and on its item, whose glyph is Stop; the other items wait" + at);
+										addressAll->click();
+										suggestOf(QStringLiteral("thread:T1"))->click();
 										settle();
-										expect(asks.size() == 3U, "nothing is asked while a request is in force" + at);
+										expect(asks.size() == 2U && stops == 0, "nothing is asked while a request is in force" + at);
+										review->click();
+										settle();
+										expect(stops == 1 && asks.size() == 2U, "the glyph of an item being asked about stops the question" + at);
 										require_whole(*page, "Feedback's report while the agent is asked" + at, &principles);
 										save(window, QStringLiteral("author-feedback-asking-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 										window.present_local_draft(evaluated);
 										settle();
-										expect(askAll->text() == QStringLiteral("Ask for all (1)") && askAll->isEnabled(), "the request over, the asks are offered again" + at);
+										expect(addressAll->text() == QStringLiteral("Address all") && addressAll->isEnabled() && qt::agent_run_control(*suggestOf(QStringLiteral("review:R1"))),
+											   "the request over, the asks are offered again" + at);
 									}
 									// [[BPR-2634]]. Chat on an item is the report's item chat:
 									// the item is its subject, it opens in the drawer beside the
@@ -1565,6 +1706,96 @@ namespace {
 									require_whole(*page, "Feedback's report with a fix reported" + at, &principles);
 									require_drawer(*drawer, "the chats beside Feedback's report with a fix reported" + at);
 									save(window, QStringLiteral("author-feedback-fixed-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									// [[BPR-2639]]. The owner: "why does this feedback document
+									// table follow me out of author into discuss and review? I
+									// can't even figure out how to close it." The report's tab
+									// is Author's, and it closes by its own cross, by Close
+									// report and by Close Tab.
+									{
+										auto* const strip    = window.document_tabs();
+										const auto  reported = [strip]() -> std::optional<core::document_tab_id> {
+											const auto found = std::ranges::find(strip->tabs(), true, &qt::document_tab_presentation::Report);
+											return found == strip->tabs().end() ? std::nullopt : std::optional{ found->Id };
+										};
+										const auto reportStands = [&window, page] { return window.feedback_report_shown() && page->isVisibleTo(window.document_column()) && !window.comparison_surface()->isVisible(); };
+										const auto gone         = [&window, page, strip] {
+											return !window.feedback_report_shown() && !page->isVisible() && window.comparison_surface()->isVisibleTo(window.document_column()) && strip->tabs().empty();
+										};
+										expect(reportStands() && reported().has_value(), "the report is open in Author" + at);
+										// The cross: on the tab at rest, whole, at the tab's end,
+										// and named for the tab it closes.
+										{
+											auto* const cross = strip->close_button_of(*reported());
+											const auto  index = strip->index_of(*reported());
+											expect(cross != nullptr && index.has_value() && cross->isVisibleTo(strip) && !cross->underMouse(), "the report's tab has a close control at rest" + at);
+											const auto tab   = strip->tab_bar()->tabRect(*index);
+											const auto place = QRect{ cross->mapTo(strip->tab_bar(), QPoint{ 0, 0 }), cross->size() };
+											expect(tab.contains(place) && place.width() >= 16 && place.height() >= 16, "the close control is whole inside its tab" + at);
+											expect(cross->accessibleName() == QStringLiteral("Close Feedback on #4096") && cross->toolTip() == QStringLiteral("Close report"), "the close control is named for its tab" + at);
+											// Drawn, in ink that reads on the tab.
+											const auto image  = cross->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+											const auto ground = image.pixelColor(1, 1);
+											auto       best   = 1.0;
+											for (auto y = 0; y < image.height(); ++y) {
+												for (auto x = 0; x < image.width(); ++x) {
+													best = std::max(best, contrast(image.pixelColor(x, y), ground));
+												}
+											}
+											expect(best >= 3.0, "the close control's cross reads on its tab at rest (" + std::to_string(best) + ")" + at);
+										}
+										// Out of Author, the tab and the page are gone; back in
+										// Author, the report is back. A local draft's Discuss is
+										// its Review.
+										for (const auto away : { qt::review_modality::discuss, qt::review_modality::review, qt::review_modality::overview }) {
+											const auto left = " (mode " + std::to_string(static_cast<int>(away)) + ")";
+											window.choose_modality(away);
+											settle();
+											expect(window.current_modality() != qt::review_modality::author, "the window left Author" + left + at);
+											expect(gone(), "out of Author the report's tab and page are gone" + left + at);
+											expect(away == qt::review_modality::overview || window.report_chats() == nullptr || !window.report_chats()->isVisibleTo(drawer), "and the drawer no longer holds its chats" + left + at);
+											window.choose_modality(qt::review_modality::author);
+											settle();
+											expect(reportStands() && reported().has_value() && strip->close_button_of(*reported()) != nullptr, "back in Author the report is open again" + left + at);
+										}
+										// The cross closes it, and a report the author closed
+										// stays closed across the modes.
+										strip->close_button_of(*reported())->click();
+										settle();
+										expect(gone() && window.current_modality() == qt::review_modality::author, "the tab's close control closes the report" + at);
+										window.choose_modality(qt::review_modality::review);
+										settle();
+										window.choose_modality(qt::review_modality::author);
+										settle();
+										expect(gone(), "a report the author closed stays closed on returning to Author" + at);
+										// Open Feedback Report opens it again; Close report closes it.
+										tabs->setCurrentIndex(0);
+										settle();
+										expect(window.feedback_open_report_button() != nullptr && window.feedback_open_report_button()->isVisibleTo(drawer), "with the report closed the Workflow's row offers it again" + at);
+										window.feedback_open_report_button()->click();
+										settle();
+										expect(reportStands() && reported().has_value(), "Open Feedback Report opens it again" + at);
+										auto* const closeReport = window.feedback_close_report_button();
+										expect(closeReport != nullptr && closeReport->isVisibleTo(page) && closeReport->text() == QStringLiteral("Close report") && closeReport->width() >= closeReport->sizeHint().width(),
+											   "the report's head has Close report, whole" + at);
+										closeReport->click();
+										settle();
+										expect(gone(), "Close report closes the report" + at);
+										// And the keyboard's Close Tab.
+										window.open_feedback_report();
+										settle();
+										auto* const closeTab = window.findChild<QAction*>(QStringLiteral("closeDocumentTabAction"));
+										expect(reportStands() && closeTab != nullptr && closeTab->isEnabled(), "Close Tab is offered on the report" + at);
+										closeTab->trigger();
+										settle();
+										expect(gone(), "Close Tab closes the report" + at);
+										// Asked for from another left, it opens in Author.
+										window.choose_modality(qt::review_modality::review);
+										settle();
+										window.open_feedback_report();
+										settle();
+										expect(window.current_modality() == qt::review_modality::author && reportStands(), "opening the report from Review enters Author" + at);
+										require_whole(*page, "Feedback's report opened again" + at, &principles);
+									}
 									window.local_draft()->set_dispatch({ });
 								}
 								window.set_feedback_source(std::nullopt);
@@ -1573,7 +1804,9 @@ namespace {
 							window.present_local_draft(workflow_draft());
 							window.present_local_changes(changes);
 							settle();
-							expect(!tabs->isTabVisible(3), "a draft not on GitHub has no Feedback" + at);
+							expect(tabs->count() == 2 && window.feedback_open_report_button() == nullptr
+									   && window.local_draft()->workflow()->findChild<QWidget*>(QStringLiteral("localDraftChecklist_feedback")) == nullptr,
+								   "a draft not on GitHub has no Feedback row" + at);
 							// [[BPR-2634]]. Nor a report: its tab closed with it.
 							expect(!window.feedback_report_shown() && !window.author_feedback_page()->isVisible() && window.comparison_surface()->isVisible()
 									   && window.document_tabs()->tabs().empty(),
@@ -1663,16 +1896,20 @@ namespace {
 				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width);
 				auto* const tabs   = window.author_tabs();
 				auto* const drawer = window.conversations_drawer();
-				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 4 && !tabs->isTabVisible(3), "Author's tabs show, without Feedback" + at);
-				tabs->setCurrentIndex(1);
-				settle();
-				expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer), "Author's Tour tab invites the author with no tour to prepare one" + at);
-				require_sentence_whole(*tabs, window.tour_invitation()->findChild<QLabel*>(QStringLiteral("workbenchTourInvitationText")),
-									   window.tour_invitation()->findChild<QPushButton*>(QStringLiteral("workbenchTourInvitationPrepare")), "Author's Tour invitation" + at);
-				require_drawer(*drawer, "Author's Tour invitation" + at);
-				save(window, QStringLiteral("author-tour-invitation-%1-%2").arg(QString::fromLatin1(name)).arg(width));
-				// Its siblings: every wrapped sentence the Workflow, Tour and
-				// Agent tabs show is whole and below the tabs.
+				// [[BPR-2653]]. Author's row is Workflow and Agent; the tour is
+				// prepared from the Workflow's Review tour row, whose button
+				// is whole and names what it prepares.
+				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 2 && tabs->tabText(0) == QStringLiteral("Workflow") && tabs->tabText(1) == QStringLiteral("Agent"), "Author's tabs are Workflow and Agent" + at);
+				{
+					auto* const prepare = window.local_draft()->workflow()->control(QStringLiteral("authorReviewTour"));
+					expect(prepare != nullptr && prepare->isVisibleTo(drawer) && prepare->text() == QStringLiteral("Prepare tour") && prepare->width() >= prepare->sizeHint().width(),
+						   "the Workflow's Review tour row offers Prepare tour, whole" + at);
+					expect(!window.tour_invitation()->isVisibleTo(drawer) && !window.tour_editor()->isVisibleTo(drawer), "and nothing of the Tour tab stands in Author's drawer" + at);
+				}
+				require_drawer(*drawer, "Author's Workflow with the Review tour row" + at);
+				save(window, QStringLiteral("author-workflow-tour-row-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				// Its siblings: every wrapped sentence the Workflow and Agent
+				// tabs show is whole and below the tabs.
 				for (int index = 0; index < tabs->count(); ++index) {
 					if (!tabs->isTabVisible(index)) {
 						continue;
@@ -1743,6 +1980,36 @@ namespace {
 				expect(window.tour_tab_shown() && tourTab != nullptr && tourTab->isVisible() && window.findChild<QWidget*>(QStringLiteral("workbenchTourPage")) == nullptr, "the tour is written in its tab, and no tour page remains" + at);
 				require_whole(*tourTab, "the tour's tab" + at);
 				save(window, QStringLiteral("tour-tab-%1-%2").arg(QString::fromLatin1(name), wide ? QStringLiteral("wide") : QStringLiteral("narrowest")));
+				// [[BPR-2639]]. The owner: "Please make sure the tour tab also
+				// gets that close button if it doesnt have it". The tour's tab
+				// has the strip's close control at rest, as every document tab
+				// has; it closes the tab, and Prepare review tour opens it again.
+				{
+					auto* const strip  = window.document_tabs();
+					const auto  toured = [strip]() -> std::optional<core::document_tab_id> {
+						const auto found = std::ranges::find(strip->tabs(), true, &qt::document_tab_presentation::Tour);
+						return found == strip->tabs().end() ? std::nullopt : std::optional{ found->Id };
+					};
+					expect(toured().has_value(), "the tour's tab is in the strip" + at);
+					auto* const cross = strip->close_button_of(*toured());
+					const auto  index = strip->index_of(*toured());
+					expect(cross != nullptr && index.has_value() && cross->isVisibleTo(strip) && !cross->underMouse(), "the tour's tab has a close control at rest" + at);
+					const auto place = QRect{ cross->mapTo(strip->tab_bar(), QPoint{ 0, 0 }), cross->size() };
+					expect(strip->tab_bar()->tabRect(*index).contains(place) && place.width() >= 16 && place.height() >= 16, "the tour tab's close control is whole inside its tab" + at);
+					expect(cross->accessibleName().startsWith(QStringLiteral("Close ")) && cross->toolTip() == QStringLiteral("Close tour"), "the tour tab's close control is named" + at);
+					cross->click();
+					settle();
+					expect(!window.tour_tab_shown() && !tourTab->isVisible() && strip->tabs().empty() && window.comparison_surface()->isVisibleTo(window.document_column()),
+						   "the tour tab's close control closes the tour's tab" + at);
+					// The application offers Prepare review tour while the pull
+					// request's tour is presented (`window_tours.cpp`).
+					expect(window.prepare_tour_action() != nullptr && window.prepare_tour_action()->isVisible(), "Prepare review tour is the author's" + at);
+					window.prepare_tour_action()->setEnabled(true);
+					window.prepare_tour_action()->trigger();
+					settle();
+					expect(window.tour_tab_shown() && tourTab->isVisible() && toured().has_value() && strip->close_button_of(*toured()) != nullptr && window.current_modality() == qt::review_modality::author,
+						   "Prepare review tour opens the tour's tab again, with its close control" + at);
+				}
 				window.publish(application::document_tabs_projection{ });
 				settle();
 				window.hide();

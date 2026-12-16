@@ -197,7 +197,7 @@ def test_case(parent: Path, case: str) -> None:
     if case in ("matching", "ahead"):
         opened = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_ADDRESS_FEEDBACK_OPENED:")), "")
         state = "same" if case == "matching" else "ahead"
-        prefix = f"location={worktree}:pull-request=bpr-fixtures/conversations#418:mode=author:tab=Feedback:head={state}:words="
+        prefix = f"location={worktree}:pull-request=bpr-fixtures/conversations#418:mode=author:tab=Workflow:head={state}:words="
         expect(opened == "ATTENDED_ADDRESS_FEEDBACK_OPENED:" + opened.split(":", 1)[-1] and opened.split(":", 1)[-1].startswith(prefix),
                f"{case}: the worktree's associated draft opens in Author on Feedback with its head labelled: {opened or line or log[-800:]}")
         label = "At the pull request's head" if case == "matching" else "Ahead of the pull request"
@@ -209,6 +209,18 @@ def test_case(parent: Path, case: str) -> None:
         expect(":items=11:awaiting=4:resolved=6:" in items, f"{case}: eleven items, four waiting on the reviewer, six resolved: {items or log[-800:]}")
         places = "places=placed=11" if case == "matching" else "places=lines_changed=1,placed=10"
         expect(items.endswith(places), f"{case}: placed only where the lines are unchanged ({places}): {items}")
+        # BPR-2643. The head counts the undecided items and offers the next;
+        # an item's place opens its lines in the file's own tab beside the
+        # report, in Author, through the application's own tab host; the
+        # report's tab leaves with Author and comes back behind the code.
+        said = {name: next((entry.split(":", 1)[-1] for entry in log.splitlines() if entry.startswith(f"ATTENDED_ADDRESS_FEEDBACK_{name}:")), "")
+                for name in ("UNDECIDED", "CODE", "LEFT", "RETURNED")}
+        expect(said["UNDECIDED"] == "words=11 undecided:next=1", f"{case}: the head counts eleven undecided items and offers the next: {said['UNDECIDED'] or log[-800:]}")
+        expect(said["CODE"] == "mode=author:report=behind:file=front",
+               f"{case}: Show lines keeps Author and the report's tab, with the file's tab in front: {said['CODE'] or log[-800:]}")
+        expect(said["LEFT"] == "mode=other:report=none:file=front", f"{case}: in Review the report's tab is gone and the file's stays: {said['LEFT'] or log[-800:]}")
+        expect(said["RETURNED"] == "mode=author:report=behind:file=front",
+               f"{case}: back in Author the report is in the strip again, behind the code: {said['RETURNED'] or log[-800:]}")
         return
     expect(line is not None and line.startswith("ATTENDED_ADDRESS_FEEDBACK_REFUSED:"), f"{case}: refused: {line or log[-800:]}")
     if line is None:

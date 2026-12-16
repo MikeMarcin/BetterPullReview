@@ -1076,8 +1076,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_review_tour_publication_push": "private-test-root-refused",
     "application_review_tour_publication_unsupported": "dos-volume-name",
     # [[BPR-2628]]. The revoked-lease course, the same executable and private
-    # test root as its siblings; not yet measured on Windows.
-    "application_review_tour_publication_revoked": "unmeasured (registered on macOS)",
+    # test root as its siblings. Measured on the Windows station on 2026-12-15
+    # (Release, source f79cfcad1, Interactive Limited session 1): passes
+    # directly (5.70 s); contained, "private data root refused".
+    "application_review_tour_publication_revoked": "private-data-root-refused",
     "application_diagnostic_controls_public_path": "dos-volume-name",
     "application_review_submission_composition_scale_125": "dos-volume-name",
     "application_review_submission_composition_scale_200": "dos-volume-name",

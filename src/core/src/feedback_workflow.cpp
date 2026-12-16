@@ -80,4 +80,79 @@ namespace bpr::core {
 	{
 		return fix_the_failure(aList) ? "Fix the failure" : "Address feedback";
 	}
+
+	auto decide_feedback_workflow_row(const bool aOffered, const feedback_list* const aList, const feedback_stage aStage, const bool aRecovery) -> feedback_workflow_row
+	{
+		if (!aOffered) {
+			return { };
+		}
+		auto row     = feedback_workflow_row{ .Shown = true };
+		row.Recovery = aRecovery;
+		if (aList == nullptr) {
+			return row;
+		}
+		row.Read          = true;
+		row.Conversations = aList->ThreadsRead;
+		row.Stage         = aStage;
+		row.ToAnswer      = aList->Items.size();
+		row.Undecided     = static_cast<std::size_t>(std::ranges::count_if(aList->Items, [](const feedback_item& aItem) { return !aItem.Disposition.has_value(); }));
+		return row;
+	}
+
+	auto feedback_row_words(const feedback_workflow_row& aRow) -> std::string
+	{
+		if (!aRow.Shown) {
+			return { };
+		}
+		if (!aRow.Read) {
+			return "Not read yet";
+		}
+		if (aRow.ToAnswer == 0U) {
+			if (aRow.Stage != feedback_stage::feedback) {
+				return std::string{ stage_words(aRow.Stage) };
+			}
+			return aRow.Conversations ? "Nothing to answer" : "Conversations not read";
+		}
+		auto words = std::string{ stage_words(aRow.Stage) } + ", " + std::to_string(aRow.ToAnswer) + " to answer";
+		// What is left to decide, in the report's own words ([[BPR-2643]]).
+		// Before anything was asked or chosen, "4 to answer" already says it.
+		if (aRow.Undecided == 0U) {
+			words += ", all decided";
+		} else if (aRow.Stage != feedback_stage::feedback || aRow.Undecided < aRow.ToAnswer) {
+			words += ", " + std::to_string(aRow.Undecided) + " undecided";
+		}
+		return words;
+	}
+
+	auto with_feedback_row(author_checklist aChecklist, const feedback_workflow_row& aFeedback) -> author_checklist
+	{
+		if (!aFeedback.Shown) {
+			return aChecklist;
+		}
+		const auto mark = [&aFeedback] {
+			if (aFeedback.Recovery) {
+				return checklist_mark::stopped;
+			}
+			if (!aFeedback.Read) {
+				return checklist_mark::not_yet;
+			}
+			switch (aFeedback.Stage) {
+			case feedback_stage::feedback:            return aFeedback.ToAnswer == 0U && aFeedback.Conversations ? checklist_mark::observed : checklist_mark::not_yet;
+			case feedback_stage::proposal:
+			case feedback_stage::changes_and_replies: return checklist_mark::in_hand;
+			case feedback_stage::published:           return checklist_mark::observed;
+			}
+			return checklist_mark::not_yet;
+		};
+		auto row    = checklist_row{ };
+		row.Id      = std::string{ feedback_checklist_row_id };
+		row.Task    = "Feedback";
+		row.Section = checklist_section::publish;
+		row.Runner  = checklist_runner::author;
+		row.Mark    = mark();
+		// Before the first row that is not preparation.
+		const auto at = std::ranges::find_if(aChecklist.Rows, [](const checklist_row& aRow) { return aRow.Section != checklist_section::prepare; });
+		aChecklist.Rows.insert(at, std::move(row));
+		return aChecklist;
+	}
 } // namespace bpr::core

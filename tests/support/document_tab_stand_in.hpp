@@ -7,27 +7,45 @@
 
 #include <QPushButton>
 
-#include <variant>
+#include <memory>
 
 /// \file
-/// \brief [[BPR-2634]]. A stand-in for the application's tab host in a course
-/// that composes a window without one: a document's tab (a report's, which
-/// Feedback's report is, or the tour's) opens, comes in front and closes as
-/// the host would publish it. One document at a time, as a local draft has:
-/// opening another replaces it, and closing leaves the comparison.
+/// \brief [[BPR-2634]], [[BPR-2642]]. A stand-in for the application's tab
+/// host in a course that composes a window without one. It keeps the core's
+/// own state and applies the core's own transition, so a document's tab (a
+/// report's, which Feedback's report is, or the tour's) and a local draft's
+/// file tab open, come in front and close exactly as the host would publish
+/// them; it publishes at once, where the host publishes on its lane.
 
 namespace bpr::tests {
-	inline void stand_in_for_document_tabs(qt::workbench_window& aWindow)
+	/// \brief The tabs as the host projects them.
+	[[nodiscard]] inline auto project_document_tabs(const core::document_tabs_state& aState) -> application::document_tabs_projection
 	{
-		aWindow.set_document_tab_dispatch([&aWindow](const core::document_tab_intent& aIntent) {
-			auto tabs = application::document_tabs_projection{ };
-			if (const auto* const report = std::get_if<core::open_report_tab_intent>(&aIntent); report != nullptr) {
-				tabs.Tabs.push_back({ .Id = core::document_tab_id{ 2 }, .State = core::document_tab_view_state::ready, .Active = true, .Report = report->Report });
-			} else if (std::holds_alternative<core::open_tour_tab_intent>(aIntent)) {
-				tabs.Tabs.push_back({ .Id = core::document_tab_id{ 1 }, .State = core::document_tab_view_state::ready, .Active = true, .Tour = true });
+		auto tabs             = application::document_tabs_projection{ };
+		tabs.WindowComparison = aState.WindowComparison;
+		for (const auto& tab : aState.Tabs) {
+			tabs.Tabs.push_back({ .Id            = tab.Id,
+								  .View          = tab.View,
+								  .State         = tab.State,
+								  .Active        = aState.Active == tab.Id,
+								  .OwnComparison = core::has_own_comparison(aState, tab),
+								  .Report        = tab.Report,
+								  .Tour          = tab.Tour,
+								  .Local         = tab.Local });
+		}
+		return tabs;
+	}
+
+	/// \returns The state the stand-in keeps, for a course that reads it.
+	inline auto stand_in_for_document_tabs(qt::workbench_window& aWindow) -> std::shared_ptr<core::document_tabs_state>
+	{
+		auto state = std::make_shared<core::document_tabs_state>();
+		aWindow.set_document_tab_dispatch([&aWindow, state](const core::document_tab_intent& aIntent) {
+			if (core::transition(*state, aIntent).Changed) {
+				aWindow.publish(project_document_tabs(*state));
 			}
-			aWindow.publish(tabs);
 		});
+		return state;
 	}
 
 	/// \brief Opens Feedback's report from Author's Feedback tab, as a person

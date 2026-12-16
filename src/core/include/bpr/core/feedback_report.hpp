@@ -2,9 +2,9 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_FEEDBACK_REPORT_HPP
 
 /// \file
-/// \brief [[BPR-2634]]. Address feedback as a report in a document tab: the
-/// report's tab, a suggestion asked of the agent for one item or for all of
-/// them, and the chat about one item.
+/// \brief [[BPR-2634]], [[BPR-2639]]. Address feedback as a report in a
+/// document tab: the report's tab, which is Author's, a suggestion asked of
+/// the agent for one item or for all of them, and the chat about one item.
 ///
 /// \details The owner, 2026-12-15: "for address feedback I'm finding the
 /// drawer super constraining, I have to scroll forever to get to the bottom,
@@ -13,6 +13,17 @@
 /// should resolve it as fix, reply only, wont fix etc, and the option to chat
 /// about them like we can in the pr review report." And of the suggestions:
 /// "Should also be one ask for all".
+///
+/// [[BPR-2639]]. The owner, of the first look at it (2026-12-15): "These feel
+/// like the wrong questions in the wrong place. I would put it as a smaller
+/// AI glyph almost like enhance but different next to the answer dropdown in
+/// the top right corner where it's asking. Ask for all doesn't sound good
+/// either. Like "Address all" in blue maybe. I also don't much see the point
+/// of ask again for all. And why does this feedback document table follow me
+/// out of author into discuss and review? I can't even figure out how to
+/// close it." So an item's ask is a glyph beside its disposition, the ask
+/// for every item is Address all, asking every item again is gone, and the
+/// report's tab stands in Author alone (`decide_feedback_report_tab`).
 ///
 /// A suggestion is a proposal of the draft's evaluation (RFC-BPR-0123) for
 /// the items one ask covers: the same verdicts (Fix, Reply only, Won't
@@ -28,6 +39,7 @@
 /// a file, runs an agent or talks to GitHub.
 
 #include "bpr/core/agent_follow_up.hpp"
+#include "bpr/core/author_tab.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/local_draft.hpp"
@@ -54,14 +66,101 @@ namespace bpr::core {
 	/// \brief Whether a report tab's key is Feedback's.
 	[[nodiscard]] auto is_feedback_report(std::string_view aKey) noexcept -> bool;
 
+	/// \brief [[BPR-2639]]. The report's tab is an Author document's tab
+	/// (`author_tab.hpp`): [[BPR-2644]] gave the tour's tab the same decision,
+	/// and these names are the report's for it.
+	using feedback_report_tab_step     = author_tab_step;
+	using feedback_report_tab_facts    = author_tab_facts;
+	using feedback_report_tab_decision = author_tab_decision;
+
+	/// \brief [[BPR-2639]]. The report's tab belongs to Author. Leaving
+	/// Author with it open closes it and keeps that it was open; coming back
+	/// opens it again, once. A tab the author closed in Author stays closed.
+	/// With no draft on GitHub there is no report: an open tab closes and
+	/// nothing is kept. Open Feedback Report and Address feedback open it
+	/// whatever was kept.
+	///
+	/// \details [[BPR-2643]]. The owner, 2026-12-15, rejecting a report
+	/// that closed for its code: "It should not close the report it should
+	/// stay open in author." Code asked for from the report opens in its own
+	/// tab and the report's tab stays in the strip, so a report can now
+	/// stand behind the code. Leaving Author keeps that too, and coming back
+	/// opens it behind the tab in front: the author returns to what they
+	/// were reading. [[BPR-2644]]: and where it stood among the code's tabs.
+	[[nodiscard]] inline auto decide_feedback_report_tab(const feedback_report_tab_facts& aFacts) noexcept -> feedback_report_tab_decision
+	{
+		return decide_author_tab(aFacts);
+	}
+
+	/// \brief Whether the report's page stands where the comparison stands:
+	/// its tab is the one in front, there is feedback to report, and the
+	/// window is in Author. In Review, Discuss and Overview it never does.
+	[[nodiscard]] inline auto feedback_report_stands(const bool aAuthor, const bool aOffered, const bool aTabInFront) noexcept -> bool
+	{
+		return author_tab_stands(aAuthor, aOffered, aTabInFront);
+	}
+
+	// --- What is left to decide --------------------------------------------------------
+
+	/// \brief [[BPR-2643]]. The control's name; it starts no run.
+	inline constexpr std::string_view next_undecided_words = "Next undecided";
+
+	/// \brief [[BPR-2643]]. The items with no disposition, in the report's
+	/// order.
+	///
+	/// \details The owner, 2026-12-15: "I wish I could jump to next not
+	/// decided. Right now it seems I have no way to even know that there is
+	/// one that wants my answer still unless I'm looking at it." An item is
+	/// undecided while the author has chosen no disposition for it, whatever
+	/// an agent proposed: a proposal is not a decision until it is accepted.
+	[[nodiscard]] auto undecided_feedback_items(const feedback_list& aList) -> std::vector<std::string>;
+
+	/// \brief Where Next undecided goes.
+	struct feedback_undecided_step
+	{
+		/// The item to show; none when every item is decided.
+		std::optional<std::string> Item;
+		/// The step passed the end of the report and began again at its top.
+		bool Wrapped                                           = false;
+		auto operator<=>(const feedback_undecided_step&) const = default;
+	};
+
+	/// \brief The first undecided item after `aAfter` in the report's order,
+	/// beginning again at the top past the end. `aAfter` is the item last
+	/// gone to; empty, or an item no longer listed, starts at the top. The
+	/// one undecided item is its own next.
+	[[nodiscard]] auto next_undecided_feedback_item(const feedback_list& aList, std::string_view aAfter) -> feedback_undecided_step;
+
+	/// \brief What the report's head says of them: "3 undecided", "1
+	/// undecided", "All decided" when every item has a disposition, and
+	/// nothing for a report with no items.
+	[[nodiscard]] auto undecided_feedback_words(const feedback_list& aList) -> std::string;
+
+	// --- Find on the report's page -----------------------------------------------------
+
+	/// \brief Where a step of Find lands among the page's matches.
+	struct report_find_step
+	{
+		std::optional<std::size_t> At;
+		/// The step passed the last match (or the first, going back).
+		bool Wrapped                                    = false;
+		auto operator<=>(const report_find_step&) const = default;
+	};
+
+	/// \brief [[BPR-2643]]. The match after (or before) `aCurrent` of
+	/// `aCount`, wrapping at either end. With no current match a step
+	/// forward is the first and a step back the last. No matches: none.
+	[[nodiscard]] auto step_report_find(std::size_t aCount, std::optional<std::size_t> aCurrent, bool aForward) noexcept -> report_find_step;
+
 	// --- A suggestion -----------------------------------------------------------------
 
 	/// \brief The controls' names. Each starts a run, so each wears the agent
-	/// accent.
-	inline constexpr std::string_view ask_for_suggestion_words = "Ask for a suggestion";
-	inline constexpr std::string_view ask_again_words          = "Ask again";
-	inline constexpr std::string_view ask_for_all_words        = "Ask for all";
-	inline constexpr std::string_view ask_again_for_all_words  = "Ask again for all";
+	/// accent. [[BPR-2639]]: an item's ask is a glyph beside its disposition,
+	/// named Suggest an answer; the report's ask for every item is Address
+	/// all.
+	inline constexpr std::string_view suggest_answer_words = "Suggest an answer";
+	inline constexpr std::string_view suggest_again_words  = "Suggest an answer again";
+	inline constexpr std::string_view address_all_words    = "Address all";
 
 	/// \brief What one ask covers.
 	enum class feedback_suggestion_scope : std::uint8_t {
@@ -72,7 +171,7 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(feedback_suggestion_scope aScope) noexcept -> std::string_view;
 
-	/// \brief Why Ask for all passed an item over.
+	/// \brief Why Address all passed an item over.
 	enum class feedback_suggestion_skip : std::uint8_t {
 		/// The author already chose its disposition.
 		resolved,
@@ -97,7 +196,7 @@ namespace bpr::core {
 		/// The item named is not one of the report's open items.
 		unknown_item,
 		/// Every open item has a disposition or a current suggestion (or
-		/// there is none): Ask again covers them.
+		/// there is none). An item's own ask still asks about it.
 		nothing_to_ask,
 		/// The answer names a request that is not the one in force.
 		stale,
@@ -108,26 +207,28 @@ namespace bpr::core {
 	/// the ones passed over.
 	struct feedback_suggestion_plan
 	{
-		feedback_suggestion_scope Scope = feedback_suggestion_scope::item;
-		/// The author asked again: nothing is passed over.
-		bool                                     Again = false;
+		feedback_suggestion_scope                Scope = feedback_suggestion_scope::item;
 		std::vector<std::string>                 Items;
 		std::vector<feedback_suggestion_skipped> Skipped;
 		auto                                     operator<=>(const feedback_suggestion_plan&) const = default;
 	};
 
-	/// \brief Ask for a suggestion on one item. It is asked whatever it has:
-	/// with a suggestion already, the press is Ask again. Refused as
-	/// `unknown_item` when the report does not list it as open.
-	[[nodiscard]] auto plan_feedback_suggestion(const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation, std::string_view aItem)
-		-> std::expected<feedback_suggestion_plan, feedback_suggestion_refusal>;
+	/// \brief Suggest an answer for one item. It is asked whatever it has: a
+	/// disposition, a suggestion, or neither. Refused as `unknown_item` when
+	/// the report does not list it as open.
+	[[nodiscard]] auto plan_feedback_suggestion(const feedback_list& aList, std::string_view aItem) -> std::expected<feedback_suggestion_plan, feedback_suggestion_refusal>;
 
-	/// \brief Ask for all: every open item, in the report's order. Unless
-	/// `aAgain`, an item with a disposition (`resolved`) or with a suggestion
-	/// made for its latest comment (`suggested`) is passed over; an item whose
-	/// suggestion a later comment made stale, or that was asked about and got
-	/// none, is asked. Refused as `nothing_to_ask` when no item is left.
-	[[nodiscard]] auto plan_feedback_suggestions(const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation, bool aAgain)
+	/// \brief Address all: every open item, in the report's order, that the
+	/// author has not decided and the agent has not suggested for. An item
+	/// with a disposition (`resolved`) or with a suggestion made for its
+	/// latest comment (`suggested`) is passed over; an item whose suggestion a
+	/// later comment made stale, or that was asked about and got none, is
+	/// asked. Refused as `nothing_to_ask` when no item is left.
+	///
+	/// [[BPR-2639]]. There is no asking every item again (the owner: "I also
+	/// don't much see the point of ask again for all"): an item's own ask
+	/// asks about it again.
+	[[nodiscard]] auto plan_feedback_suggestions(const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation)
 		-> std::expected<feedback_suggestion_plan, feedback_suggestion_refusal>;
 
 	/// \brief One ask as the host runs it: its identity, what it covers, and
@@ -139,7 +240,6 @@ namespace bpr::core {
 		/// by the state that minted it.
 		std::uint64_t                    Id    = 0U;
 		feedback_suggestion_scope        Scope = feedback_suggestion_scope::item;
-		bool                             Again = false;
 		std::vector<feedback_asked_item> Asked;
 		auto                             operator<=>(const feedback_suggestion_request&) const = default;
 	};
@@ -156,7 +256,7 @@ namespace bpr::core {
 	/// \brief Begins a request for `aAsked` (the brief's items, in identity
 	/// order). Refused as `busy` while one is in force and as
 	/// `nothing_to_ask` for no item; the state is then unchanged.
-	[[nodiscard]] auto begin_feedback_suggestions(feedback_suggestion_state& aState, feedback_suggestion_scope aScope, bool aAgain, std::vector<feedback_asked_item> aAsked)
+	[[nodiscard]] auto begin_feedback_suggestions(feedback_suggestion_state& aState, feedback_suggestion_scope aScope, std::vector<feedback_asked_item> aAsked)
 		-> std::expected<feedback_suggestion_request, feedback_suggestion_refusal>;
 
 	/// \brief Ends the request `aRequest`, answered, stopped or failed: it is
@@ -179,13 +279,13 @@ namespace bpr::core {
 
 	/// \brief What an item shows of its suggestion.
 	enum class feedback_suggestion_phase : std::uint8_t {
-		/// Never asked: Ask for a suggestion.
+		/// Never asked: Suggest an answer.
 		none,
 		/// The request in force asks about it.
 		asking,
 		/// A suggestion made for its latest comment.
 		suggested,
-		/// A suggestion a later comment made stale: Ask again.
+		/// A suggestion a later comment made stale: Suggest an answer again.
 		outdated,
 		/// Asked about, and the answer said nothing of it.
 		not_suggested,
@@ -197,8 +297,8 @@ namespace bpr::core {
 	[[nodiscard]] auto suggestion_phase_of(const std::optional<feedback_evaluation>& aEvaluation, const std::optional<feedback_suggestion_request>& aPending, const feedback_item& aItem)
 		-> feedback_suggestion_phase;
 
-	/// \brief The item's press: Ask for a suggestion, or Ask again once it
-	/// was asked about.
+	/// \brief The item's press, as its glyph is named: Suggest an answer, or
+	/// Suggest an answer again once it was asked about.
 	[[nodiscard]] auto suggestion_press_words(feedback_suggestion_phase aPhase) noexcept -> std::string_view;
 
 	// --- The chat about one item ------------------------------------------------------

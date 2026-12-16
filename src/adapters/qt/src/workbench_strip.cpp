@@ -1359,7 +1359,8 @@ namespace bpr::qt {
 			button->setIcon(glyphs ? modality_icon(modality, palette(), open) : QIcon{ });
 			button->setToolButtonStyle(!glyphs ? Qt::ToolButtonTextOnly : text.isEmpty() ? Qt::ToolButtonIconOnly
 																						 : Qt::ToolButtonTextBesideIcon);
-			button->setToolTip(fold_tooltip(text, title, modality_purpose(modality)));
+			const auto refused = modality == review_modality::discuss && !DiscussRefusal.isEmpty();
+			button->setToolTip(refused ? DiscussRefusal : fold_tooltip(text, title, modality_purpose(modality)));
 		}
 		updateGeometry();
 	}
@@ -1402,6 +1403,24 @@ namespace bpr::qt {
 	auto modality_control::author_offered() const noexcept -> bool
 	{
 		return Actions[static_cast<std::size_t>(review_modality::author)]->isEnabled();
+	}
+
+	void modality_control::set_discuss_refusal(const QString& aRefusal)
+	{
+		if (DiscussRefusal == aRefusal) {
+			return;
+		}
+		DiscussRefusal     = aRefusal;
+		const auto index   = static_cast<std::size_t>(review_modality::discuss);
+		const auto offered = aRefusal.isEmpty();
+		const auto purpose = modality_purpose(review_modality::discuss);
+		Actions[index]->setEnabled(offered);
+		Actions[index]->setToolTip(offered ? purpose : aRefusal);
+		Actions[index]->setStatusTip(Actions[index]->toolTip());
+		Buttons[index]->setEnabled(offered);
+		Buttons[index]->setStatusTip(offered ? purpose : aRefusal);
+		Buttons[index]->setAccessibleDescription(offered ? purpose : aRefusal);
+		relabel();
 	}
 
 	auto modality_control::current() const noexcept -> review_modality

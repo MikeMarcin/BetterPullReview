@@ -6,6 +6,7 @@
 #include <QAbstractButton>
 #include <QColor>
 #include <QFrame>
+#include <QIcon>
 #include <QPalette>
 #include <QPushButton>
 #include <QString>
@@ -19,6 +20,7 @@ class QEnterEvent;
 class QFocusEvent;
 class QMouseEvent;
 class QPaintEvent;
+class QPainter;
 
 /// \file
 /// \brief [[BPR-2607]]. The parts Author's Feedback tab is drawn from.
@@ -191,6 +193,76 @@ namespace bpr::qt::feedback_parts {
 	private:
 		std::optional<core::feedback_disposition> Disposition;
 		bool                                      KeyboardFocus = false;
+	};
+
+	/// \brief [[BPR-2639]]. The glyph of Suggest an answer: the agent's
+	/// four-point spark, solid, with a tick at its foot.
+	///
+	/// \details The owner, 2026-12-15: "a smaller AI glyph almost like
+	/// enhance but different". Enhance is the spark with what it works on, a
+	/// nib; this is the same spark with what it gives, an answer's tick. It
+	/// is not the Agent tab's pair of outlined sparks, which names a place.
+	/// Draws `aSide` logical pixels square at the painter's origin.
+	void               paint_suggest_glyph(QPainter& aPainter, qreal aSide, const QColor& aInk);
+	[[nodiscard]] auto suggest_icon(const QPalette& aPalette) -> QIcon;
+
+	/// \brief [[BPR-2639]]. An item's Suggest an answer: the glyph alone,
+	/// beside the item's disposition, as tall as its pill.
+	///
+	/// \details It starts a run, so it wears the Agent accent. While the
+	/// agent is asked about its item it is a stop square in the ordinary ink
+	/// and a press stops the question, as Enhance does. Its accessible name
+	/// and tooltip say which; the holder sets them.
+	class suggest_button final : public QToolButton
+	{
+	public:
+		explicit suggest_button(QWidget* aParent = nullptr);
+
+		/// \brief Whether the agent is being asked about this item: Stop.
+		void               set_asking(bool aAsking);
+		[[nodiscard]] auto asking() const noexcept -> bool { return Asking; }
+		[[nodiscard]] auto sizeHint() const -> QSize override;
+		[[nodiscard]] auto minimumSizeHint() const -> QSize override { return sizeHint(); }
+
+	protected:
+		void paintEvent(QPaintEvent* aEvent) override;
+		void focusInEvent(QFocusEvent* aEvent) override;
+		void changeEvent(QEvent* aEvent) override;
+
+	private:
+		void restyle();
+
+		bool Asking        = false;
+		bool KeyboardFocus = false;
+		bool Restyling     = false;
+	};
+
+	/// \brief [[BPR-2639]]. Address all: the report's one ask about every
+	/// item, at the head's right end, where each item's own ask stands on
+	/// its card.
+	///
+	/// \details The owner, 2026-12-15: "Like "Address all" in blue maybe."
+	/// The Agent accent as its words and its glyph on a wash of the same
+	/// accent, so it reads as the agent's action at a glance and the foot's
+	/// filled button stays the page's one decision. While it does not start
+	/// a run (no agent is chosen) it wears the ordinary roles.
+	class address_all_button final : public QPushButton
+	{
+	public:
+		explicit address_all_button(const QString& aText, QWidget* aParent = nullptr);
+
+		[[nodiscard]] auto sizeHint() const -> QSize override;
+		[[nodiscard]] auto minimumSizeHint() const -> QSize override { return sizeHint(); }
+		/// \brief The wash under its words at rest, as painted: the accent
+		/// over the window.
+		[[nodiscard]] auto wash() const -> QColor;
+
+	protected:
+		void paintEvent(QPaintEvent* aEvent) override;
+		void focusInEvent(QFocusEvent* aEvent) override;
+
+	private:
+		bool KeyboardFocus = false;
 	};
 
 	/// \brief An item's place (`path:line`), which is itself the way to its

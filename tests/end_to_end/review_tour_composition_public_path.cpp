@@ -1600,7 +1600,14 @@ auto main(int argc, char** argv) -> int
 			editor.show_stops();
 			editor.trigger(qt::tour_editor_action::navigate_stop);
 			QApplication::processEvents();
-			expect(editor.accept_button()->isVisible() && !editor.accept_reason()->isVisible(), "the stop offers Accept, with nothing beside it");
+			// [[BPR-2653]]. The follower is Review's: Author's drawer has no
+			// Tour tab, so the stop's place opens its file in Author and the
+			// author follows the tour, and accepts beside the code, in Review.
+			expect(window.current_modality() == qt::review_modality::author && !window.drawer_tabs().holds(core::drawer_tab::tour) && !editor.accept_button()->isVisible(),
+				   "in Author the stop's place opens its code with no follower beside it");
+			window.follow_tour();
+			QApplication::processEvents();
+			expect(window.current_modality() == qt::review_modality::review && editor.accept_button()->isVisible() && !editor.accept_reason()->isVisible(), "in Review the stop offers Accept, with nothing beside it");
 			editor.accept_button()->click();
 			saved(editor);
 			expect(accepted() && editor.selected_stop()->Id == generatedId && !editor.accept_button()->isVisible(), "Accept accepts the current stop and moves nowhere");
@@ -2003,19 +2010,30 @@ auto main(int argc, char** argv) -> int
 		key(write(editor), QKeySequence{ QKeySequence::Undo }[0]);
 		expect(editor.shown().Draft->Stops == beforeMenu, "standard Undo restores a context-menu structural edit");
 		// RFC-BPR-0133. Choosing a stop in the tour's tab moves nothing: its
-		// place opens its file, beside which the drawer follows the tour, and
-		// Edit tour there returns to the tab at that stop.
+		// place opens its file's tab. [[BPR-2653]]: in Author, whose drawer
+		// has no Tour tab, so no follower stands beside it; the tour's tab
+		// is one press back in the strip. In Review the author's follower
+		// offers Edit tour, which returns to the tab at that stop.
 		const auto backToTab = [&] {
-			expect(editor.mode() == qt::tour_editor_mode::route && editor.edit_tour_button()->isVisible(), "beside the code the author's follower offers Edit tour");
+			expect(window.current_modality() == qt::review_modality::author && !window.drawer_tabs().holds(core::drawer_tab::tour) && !editor.isVisible(), "beside the code Author's drawer has no Tour tab and no follower");
+			const auto& strip = window.document_tabs()->tabs();
+			const auto  tour  = std::ranges::find(strip, true, &qt::document_tab_presentation::Tour);
+			expect(tour != strip.end() && window.document_tabs()->index_of(tour->Id).has_value(), "the tour's tab stays in the strip");
+			window.document_tabs()->tab_bar()->setCurrentIndex(*window.document_tabs()->index_of(tour->Id));
+			wait([&] { return window.tour_tab_shown() && editor.mode() == qt::tour_editor_mode::document; }, "the tour's tab comes back in front");
+		};
+		const auto backFromReview = [&] {
+			window.follow_tour();
+			wait([&] { return window.current_modality() == qt::review_modality::review && editor.mode() == qt::tour_editor_mode::route && editor.edit_tour_button()->isVisible(); }, "in Review the author's follower offers Edit tour");
 			editor.edit_tour_button()->click();
-			wait([&] { return window.tour_tab_shown() && editor.mode() == qt::tour_editor_mode::document; }, "Edit tour returns to the tour's tab");
+			wait([&] { return window.tour_tab_shown() && editor.mode() == qt::tour_editor_mode::document && window.current_modality() == qt::review_modality::author; }, "Edit tour returns to the tour's tab, in Author");
 		};
 		editor.outline()->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
 		QApplication::processEvents();
 		expect(window.tour_tab_shown(), "choosing a stop leaves the tour's tab in front");
 		editor.trigger(qt::tour_editor_action::navigate_stop);
 		wait([&] { return !window.tour_tab_shown() && window.comparison_surface()->current_context() && window.comparison_surface()->current_context()->Key.File == core::file_identity_of("review.cpp") && window.comparison_surface()->selected_source_range() && window.comparison_surface()->selected_source_range()->first.Line == 2U; }, "the first stop's place returns to its source");
-		backToTab();
+		backFromReview();
 		expect(editor.selected_stop()->Id == firstId && editor.stop_body()->toPlainText() == QStringLiteral("First thought.\n\nSecond thought."), "stop text and native document survive excursions");
 		const auto beforeSplit = *editor.selected_stop();
 		// [[BPR-2013]], RFC-BPR-0106: the stop's context menu holds the route's
@@ -2149,6 +2167,8 @@ auto main(int argc, char** argv) -> int
 				if (window.tour_tab_shown()) {
 					editor.trigger(qt::tour_editor_action::navigate_stop);
 				}
+				// [[BPR-2653]]. And the follower is Review's.
+				window.follow_tour();
 				wait([&] {auto* surface=window.comparison_surface(); return surface->current_result() && surface->current_context() && surface->current_context()->Key.File==core::file_identity_of("secondary.cpp") && surface->current_semantic_index() && !surface->geometry_pending() && !surface->right_pane()->toPlainText().isEmpty(); }, "source and tour are both ready before rendering");
 				auto* scroll = window.findChild<QScrollArea*>(QStringLiteral("workbenchTourScroll"));
 				expect(scroll && scroll->horizontalScrollBar()->maximum() == 0 && editor.mode() == qt::tour_editor_mode::route && editor.isVisible() && window.comparison_surface()->isVisible(), "code and the followed tour fit together without horizontal drawer clipping");
@@ -2163,7 +2183,7 @@ auto main(int argc, char** argv) -> int
 			editor.setFont(large);
 			render(1100, 900, QStringLiteral("-large-font"));
 			editor.setFont(original);
-			backToTab();
+			backFromReview();
 		}
 		const auto* row = editor.outline()->item(0);
 		expect(!row->text().contains(QStringLiteral(" — ")) && row->data(Qt::AccessibleTextRole).toString().size() > row->text().size() && row->toolTip() == row->data(Qt::AccessibleTextRole).toString(), "visual title has no status suffix while spoken and hover labels retain it");

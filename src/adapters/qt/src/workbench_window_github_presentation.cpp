@@ -408,6 +408,8 @@ namespace bpr::qt {
 		if (ShowThreadsAction != nullptr) {
 			ShowThreadsAction->setEnabled(true);
 		}
+		// [[BPR-2652]]. A local draft's Discuss waits for this conversation.
+		apply_discuss_offer();
 		update_pull_request_queue_actions();
 		// [[BPR-0651]]. A pull request chosen from the repositories tree
 		// opens on its overview, as the design says it does.
@@ -1080,6 +1082,8 @@ namespace bpr::qt {
 		if (StatusLabel != nullptr && SessionPanel != nullptr && EpochSelectors != nullptr) {
 			update_status_text();
 		}
+		// [[BPR-2652]]. A local draft's Discuss had this conversation.
+		apply_discuss_offer();
 	}
 
 	void workbench_window::publish(

@@ -15,7 +15,9 @@
 
 #include "../support/present_while_editing.hpp"
 #include "../support/wait_for_state.hpp"
+#include "bpr/application/agent_launch.hpp"
 #include "bpr/application/writing_hooks.hpp"
+#include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/prompt_features.hpp"
 #include "bpr/core/prompt_request.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
@@ -37,6 +39,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -51,6 +54,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -1019,8 +1023,11 @@ namespace {
 		auto* const material = page.findChild<QLabel*>(QStringLiteral("promptsSentMaterial"));
 		auto* const frame    = page.findChild<QLabel*>(QStringLiteral("promptsSentFrame"));
 		auto* const size     = page.findChild<QLabel*>(QStringLiteral("promptsSentSize"));
+		// The bounds are written in the reader's locale: 24,576 and 8,388,608
+		// in English, 24576 and 8388608 under C.UTF-8 (Ubuntu's default).
+		const auto bound = [](const std::size_t aBytes) { return QLocale{ }.toString(static_cast<qulonglong>(aBytes)); };
 		expect(material != nullptr && material->text().contains(QStringLiteral("brief.*")) && frame != nullptr && frame->text().contains(QStringLiteral("ai-agent-boundary.md")) && size != nullptr
-				   && size->text().contains(QStringLiteral("24,576")) && size->text().contains(QStringLiteral("8,388,608")),
+				   && size->text().contains(bound(core::maximum_system_prompt_argument_bytes)) && size->text().contains(bound(application::maximum_agent_input_bytes)),
 			   "class 8 by field name, class 9 where it is documented, the size against both bounds");
 		auto headings = QStringList{ };
 		for (auto* const label : page.findChild<QWidget*>(QStringLiteral("promptsSentParts"))->findChildren<QLabel*>()) {

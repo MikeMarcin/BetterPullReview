@@ -147,7 +147,7 @@ foreach(pin IN ITEMS v0_23_4 master)
         SOURCES "${PROJECT_SOURCE_DIR}/tests/end_to_end/large_review_benchmark.cpp" "${PROJECT_SOURCE_DIR}/tests/end_to_end/large_review_native_memory.cpp"
         LIBRARIES BetterPullReview::Composition glaze::glaze
         INCLUDES "${PROJECT_SOURCE_DIR}/src/adapters/github/src"
-        DEFINITIONS BPR_BUILD_TESTING=1
+        DEFINITIONS BPR_BUILD_TESTING=1 BPR_SQLITE_TESTING=1
             "BPR_LARGE_REVIEW_FIXTURE_ROOT=\"${PROJECT_SOURCE_DIR}/tests/fixtures/github/pull-requests/large-review-v1\""
             "BPR_BENCH_BUILD_CONFIGURATION=\"$<CONFIG>\"")
     if(WIN32)

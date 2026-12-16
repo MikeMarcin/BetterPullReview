@@ -50,13 +50,14 @@ namespace bpr::qt {
 			return -1;
 		}
 
-		/// A tab's place in Author's own row; -1 for a tab it has not.
+		/// A tab's place in Author's own row; -1 for a tab it has not
+		/// ([[BPR-2653]]: Tour is not one of them).
 		[[nodiscard]] auto author_index_of(const core::drawer_tab aTab) noexcept -> int
 		{
 			switch (aTab) {
 			case core::drawer_tab::workflow: return author_workflow_tab;
-			case core::drawer_tab::tour:     return author_tour_tab;
 			case core::drawer_tab::agent:    return author_agent_tab;
+			case core::drawer_tab::tour:
 			case core::drawer_tab::comments:
 			case core::drawer_tab::chats:    break;
 			}
@@ -131,14 +132,20 @@ namespace bpr::qt {
 		// The tray's row: beside the code Comments and Agent with Tour while
 		// it holds something (Author's header covers the row, which still
 		// names the page behind it); beside a document, that context's one.
-		const auto shows = [&tabs, document](const int aIndex) {
+		// [[BPR-2653]]. Author's own row has no Tour tab; the tray's row
+		// behind it keeps Review's ("in review tour tab is still fine"), so
+		// a Review left on Tour comes back on it past Author's Workflow.
+		auto behind      = facts;
+		behind.Mode      = core::author_mode::review;
+		const auto row   = facts.Mode == core::author_mode::author && !document ? core::decide_drawer_tabs(behind) : tabs;
+		const auto shows = [&row, document](const int aIndex) {
 			switch (aIndex) {
-			case tray_comments_tab: return !document || tabs.holds(core::drawer_tab::chats);
-			case tray_tour_tab:     return tabs.holds(core::drawer_tab::tour);
+			case tray_comments_tab: return !document || row.holds(core::drawer_tab::chats);
+			case tray_tour_tab:     return row.holds(core::drawer_tab::tour);
 			default:                return !document;
 			}
 		};
-		const auto front   = core::drawer_tab_in_front(tabs, CodeDrawerTab);
+		const auto front   = core::drawer_tab_in_front(row, CodeDrawerTab);
 		const auto current = TrayTabs->currentIndex();
 		// A context that is new puts its own tab in front; so does a tab in
 		// front that the row no longer has. Within one context the tab in
@@ -194,6 +201,12 @@ namespace bpr::qt {
 			remember_code_drawer_tab(tab);
 		}
 		if (!route.Turn) {
+			// [[BPR-2653]]. Tour turned to behind Author's own row, which has
+			// none: the tray's row keeps it for Review, and Author's page
+			// stays in front.
+			if (DrawerTabs.Context == core::drawer_context::code) {
+				return;
+			}
 			// Turned to by its place in the row, beside a document that does
 			// not hold it: the tab is the code's, and shows when a file's tab
 			// is in front again.
@@ -317,7 +330,8 @@ namespace bpr::qt {
 
 	void workbench_window::leave_document_for_code(const core::drawer_tab aTab)
 	{
-		// A local draft's files are not tabs: its tour's tab closes for its code.
+		// In a local draft the tour's tab closes for its code (RFC-BPR-0133,
+		// as built); the draft's file tab ([[BPR-2642]]) is then in front.
 		if (LocalDraftShown && TourShown) {
 			close_local_tour_tab();
 			return;

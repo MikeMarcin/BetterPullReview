@@ -11,6 +11,7 @@
 #include <optional>
 #include <vector>
 
+class QAbstractButton;
 class QLabel;
 class QMenu;
 class QResizeEvent;
@@ -45,6 +46,9 @@ namespace bpr::qt {
 		/// RFC-BPR-0133 ([[BPR-2446]]). The pull request's tour: the
 		/// drawer's route glyph, and Close alone in its menu.
 		bool Tour = false;
+		/// [[BPR-2642]]. A local draft's file: a file's tab with no
+		/// comparison of its own, so Close and its path alone in its menu.
+		bool Local = false;
 
 		auto operator==(const document_tab_presentation&) const -> bool = default;
 	};
@@ -59,6 +63,8 @@ namespace bpr::qt {
 	/// position), in the core's order. Names elide from the left, where file
 	/// names differ; a tab with its own pair carries it in a pill. When the
 	/// tabs do not fit at their readable minimum, they scroll sideways. Each
+	/// tab has a close control of the strip's own, drawn at rest
+	/// ([[BPR-2639]]). Each
 	/// tab's menu offers Duplicate Tab, Close Tab, Close Other Tabs, returning
 	/// the tab to the window's comparison and making its pair the one new tabs
 	/// take. The comparison's status (loading, a refusal, an approximate
@@ -95,6 +101,11 @@ namespace bpr::qt {
 		[[nodiscard]] auto tab_at(int aIndex) const -> std::optional<core::document_tab_id>;
 		/// \brief The bar index of a shown tab.
 		[[nodiscard]] auto index_of(core::document_tab_id aTab) const -> std::optional<int>;
+		/// \brief [[BPR-2639]]. A shown tab's close control: a cross the
+		/// strip draws on every tab at rest, a file's, a report's and the
+		/// tour's alike. A press closes the tab through the dispatch. Null
+		/// for a tab not shown.
+		[[nodiscard]] auto close_button_of(core::document_tab_id aTab) const -> QAbstractButton*;
 		/// \brief A tab's menu, built as a right-click builds it; the caller
 		/// owns it.
 		[[nodiscard]] auto make_tab_menu(core::document_tab_id aTab, QWidget* aParent) -> QMenu*;

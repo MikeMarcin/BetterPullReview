@@ -47,6 +47,7 @@ namespace bpr::application {
 					.OwnComparison = core::has_own_comparison(State, tab),
 					.Report        = tab.Report,
 					.Tour          = tab.Tour,
+					.Local         = tab.Local,
 				});
 			}
 			return result;

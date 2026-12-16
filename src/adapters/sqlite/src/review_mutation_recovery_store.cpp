@@ -2333,8 +2333,38 @@ namespace bpr::adapters::sqlite {
 			const review_mutation_recovery_configuration Configuration;
 			std::mutex                                   Mutex;
 		};
+		/// \brief [[BPR-2651]]. Whether the journal already holds this build's
+		/// schema, found by reading alone.
+		///
+		/// \details A review opens the journal several times for every head
+		/// it reads, and `establish` wrote on each of them: it restamped the
+		/// version it had just read, so every open took the journal's write
+		/// lock and paid an fsync, behind whichever store was writing. A
+		/// current journal needs none of that. The schema only moves forward,
+		/// so a read that finds this version and this schema is final. Any
+		/// other answer, a failed read included, leaves the decision and its
+		/// failure to `establish` under the write lock, as before.
+		[[nodiscard]] auto established(::sqlite3* aDatabase) -> bool
+		{
+			if (!detail::execute(aDatabase, "BEGIN")) {
+				return false;
+			}
+			const auto version     = detail::scalar_integer(aDatabase, "PRAGMA user_version");
+			const auto application = detail::scalar_integer(aDatabase, "PRAGMA application_id");
+			auto       current     = version && application && *version == RecoverySchemaVersion && *application == RecoveryApplicationId;
+			if (current) {
+				const auto meta = detail::scalar_integer(aDatabase, "SELECT schema_format FROM recovery_meta WHERE singleton = 1");
+				current         = meta && *meta == RecoverySchemaVersion && validate_schema(aDatabase, RecoverySchemaVersion9).has_value();
+			}
+			// A read transaction holds nothing to keep or undo.
+			return detail::execute(aDatabase, "ROLLBACK").has_value() && current;
+		}
+
 		[[nodiscard]] auto establish(::sqlite3* aDatabase) -> std::expected<void, detail::failure>
 		{
+			if (established(aDatabase)) {
+				return { };
+			}
 			if (!detail::execute(aDatabase, "BEGIN IMMEDIATE")) {
 				return std::unexpected(detail::failure::unavailable);
 			}
@@ -2431,32 +2461,51 @@ namespace bpr::adapters::sqlite {
 			const review_mutation_recovery_configuration& aConfiguration)
 			-> std::expected<std::int64_t, detail::failure>
 		{
-			auto insert = detail::prepare(
-				aDatabase,
-				"INSERT INTO recovery_scope(host,account,repository,pull_request) "
-				"VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING");
-			if (!insert || !bind_text(insert->Value, 1, aConfiguration.Host)
-				|| !bind_text(insert->Value, 2, aConfiguration.Account)
-				|| !bind_text(insert->Value, 3, aConfiguration.Repository)
-				|| ::sqlite3_bind_int64(
-					   insert->Value, 4, aConfiguration.PullRequest)
-					!= SQLITE_OK
-				|| ::sqlite3_step(insert->Value) != SQLITE_DONE) {
+			const auto kept = [&]() -> std::expected<std::optional<std::int64_t>, detail::failure> {
+				auto query = detail::prepare(
+					aDatabase,
+					"SELECT scope_id FROM recovery_scope WHERE host = ?1 AND account = ?2 "
+					"AND repository = ?3 AND pull_request = ?4");
+				if (!query || !bind_text(query->Value, 1, aConfiguration.Host)
+					|| !bind_text(query->Value, 2, aConfiguration.Account)
+					|| !bind_text(query->Value, 3, aConfiguration.Repository)
+					|| ::sqlite3_bind_int64(query->Value, 4, aConfiguration.PullRequest)
+						!= SQLITE_OK) {
+					return std::unexpected(detail::failure::unavailable);
+				}
+				const auto step = ::sqlite3_step(query->Value);
+				if (step == SQLITE_DONE) {
+					return std::optional<std::int64_t>{ };
+				}
+				if (step != SQLITE_ROW) {
+					return std::unexpected(detail::failure::unavailable);
+				}
+				return std::optional{ static_cast<std::int64_t>(::sqlite3_column_int64(query->Value, 0)) };
+			};
+			// [[BPR-2651]]. A scope the journal keeps is found by reading. The
+			// insert takes the journal's write lock even when it changes
+			// nothing, so it runs only for a scope not kept yet.
+			auto found = kept();
+			if (found && !found->has_value()) {
+				auto insert = detail::prepare(
+					aDatabase,
+					"INSERT INTO recovery_scope(host,account,repository,pull_request) "
+					"VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING");
+				if (!insert || !bind_text(insert->Value, 1, aConfiguration.Host)
+					|| !bind_text(insert->Value, 2, aConfiguration.Account)
+					|| !bind_text(insert->Value, 3, aConfiguration.Repository)
+					|| ::sqlite3_bind_int64(
+						   insert->Value, 4, aConfiguration.PullRequest)
+						!= SQLITE_OK
+					|| ::sqlite3_step(insert->Value) != SQLITE_DONE) {
+					return std::unexpected(detail::failure::unavailable);
+				}
+				found = kept();
+			}
+			if (!found || !found->has_value()) {
 				return std::unexpected(detail::failure::unavailable);
 			}
-			auto query = detail::prepare(
-				aDatabase,
-				"SELECT scope_id FROM recovery_scope WHERE host = ?1 AND account = ?2 "
-				"AND repository = ?3 AND pull_request = ?4");
-			if (!query || !bind_text(query->Value, 1, aConfiguration.Host)
-				|| !bind_text(query->Value, 2, aConfiguration.Account)
-				|| !bind_text(query->Value, 3, aConfiguration.Repository)
-				|| ::sqlite3_bind_int64(query->Value, 4, aConfiguration.PullRequest)
-					!= SQLITE_OK
-				|| ::sqlite3_step(query->Value) != SQLITE_ROW) {
-				return std::unexpected(detail::failure::unavailable);
-			}
-			const auto result = ::sqlite3_column_int64(query->Value, 0);
+			const auto result = **found;
 			return result > 0 ? std::expected<std::int64_t, detail::failure>{ result }
 							  : std::unexpected(detail::failure::integrity_failure);
 		}

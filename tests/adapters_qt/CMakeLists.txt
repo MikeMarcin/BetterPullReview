@@ -3532,6 +3532,29 @@ if(APPLE)
         ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
         PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
 endif()
+# [[BPR-2645]]. Command-B hides and shows the drawers on the real core in
+# Review and Author, of a pull request and of a local draft, with the code, an
+# agent's report or Feedback's report in front and the keyboard in it.
+bpr_add_executable(test_hide_drawers_every_mode hide_drawers_every_mode_tests.cpp)
+target_link_libraries(test_hide_drawers_every_mode PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_hide_drawers_every_mode)
+bpr_enable_warnings(test_hide_drawers_every_mode)
+bpr_add_network_isolated_test(NAME qt_hide_drawers_every_mode COMMAND test_hide_drawers_every_mode)
+set_tests_properties(qt_hide_drawers_every_mode PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "hide-drawers-every-mode:pass" TIMEOUT 120)
+# [[BPR-2652]]. Command-3 and Discuss's segment enter Discuss from every mode,
+# keys delivered through the window system, on a pull request and on Address
+# feedback's local draft with Feedback's report in front; where Discuss means
+# nothing both are disabled and say why.
+bpr_add_executable(test_discuss_every_mode discuss_every_mode_tests.cpp)
+target_link_libraries(test_discuss_every_mode PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_discuss_every_mode)
+bpr_enable_warnings(test_discuss_every_mode)
+bpr_add_network_isolated_test(NAME qt_discuss_every_mode COMMAND test_discuss_every_mode)
+set_tests_properties(qt_discuss_every_mode PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "discuss-every-mode:pass" TIMEOUT 120)
 # Owner, 2026-11-15: the Settings item reads Settings… in every menu, the
 # macOS application menu (Qt's MAC_APPLICATION_MENU "Preferences...") included.
 bpr_add_executable(test_better_pull_review_qt_application_menu_wording_tests application_menu_wording_tests.cpp)

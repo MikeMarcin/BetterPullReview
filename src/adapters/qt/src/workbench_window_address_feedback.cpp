@@ -35,10 +35,34 @@
 /// stands while its tab (a report's tab, `core::feedback_report_key`) is in
 /// front, at the reports' reading measure, with the drawer holding its chats
 /// as it does beside an agent's report. Author's Feedback tab keeps a summary
-/// and Open Feedback Report. Each item offers Ask for a suggestion and Chat;
-/// the report's head offers Ask for all. What an ask covers, its request and
-/// how its answer joins the evaluation are the core's
+/// and Open Feedback Report. Each item offers a suggestion and Chat; the
+/// report's head offers one ask for every item. What an ask covers, its
+/// request and how its answer joins the evaluation are the core's
 /// (`feedback_report.hpp`); the host runs it; nothing here does.
+///
+/// [[BPR-2639]]. The owner rejected the first look at the asks: "These feel
+/// like the wrong questions in the wrong place. I would put it as a smaller
+/// AI glyph almost like enhance but different next to the answer dropdown in
+/// the top right corner where it's asking. Ask for all doesn't sound good
+/// either. Like "Address all" in blue maybe. I also don't much see the point
+/// of ask again for all. And why does this feedback document table follow me
+/// out of author into discuss and review? I can't even figure out how to
+/// close it." So an item's ask is the glyph beside its disposition
+/// (`feedback_parts::suggest_button`), the head's is Address all, there is no
+/// asking every item again, the head has Close report, and the report's tab
+/// stands in Author alone: `settle_feedback_report_tab` performs what
+/// `core::decide_feedback_report_tab` decides whenever the mode is applied.
+///
+/// [[BPR-2643]]. The owner's second look (2026-12-15) rejected a report that
+/// closed for its code ("It should not close the report it should stay open
+/// in author") and asked for two ways round the page: "I wish cmd+f find
+/// worked on this page", and "I wish I could jump to next not decided. Right
+/// now it seems I have no way to even know that there is one that wants my
+/// answer still unless I'm looking at it." So code asked for from the report
+/// opens in the file's own tab beside it, in Author; the head says how many
+/// items have no disposition and offers Next undecided
+/// (`core::next_undecided_feedback_item`); and View > Find finds in the page
+/// (`report_page_find`, the pane's Find bar over the page's words).
 
 #include "agent_card_frame.hpp"
 #include "bpr/core/address_feedback.hpp"
@@ -47,6 +71,7 @@
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
 #include "bpr/core/feedback_result.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/review_role.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -58,6 +83,7 @@
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
@@ -67,6 +93,7 @@
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "feedback_parts.hpp"
+#include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 #include "wrapping_row.hpp"
 
@@ -86,6 +113,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -122,60 +150,10 @@ namespace bpr::qt {
 		if (AuthorTabs == nullptr || TrayPages == nullptr) {
 			return;
 		}
-		// The tab: last in Author's row, shown only for a draft associated
-		// with a pull request (`feedback_tab_offered`).
-		const auto index = AuthorTabs->addTab(tr("Feedback"));
-		AuthorTabs->setTabToolTip(index, tr("The pull request's review, answered from your worktree. Nothing here changes GitHub."));
-		AuthorTabs->setTabVisible(index, false);
-		// [[BPR-2634]]. The drawer's tab holds a summary and the way to the
-		// report; the report itself stands where the comparison stands.
-		AuthorFeedbackSummary = new QWidget{ TrayPages };
-		AuthorFeedbackSummary->setObjectName(QStringLiteral("workbenchAuthorFeedbackSummary"));
-		AuthorFeedbackSummary->setAccessibleName(tr("Feedback"));
-		{
-			auto* const told = new QVBoxLayout{ AuthorFeedbackSummary };
-			told->setContentsMargins(14, 12, 14, 12);
-			told->setSpacing(6);
-			FeedbackSummaryStage = new QLabel{ AuthorFeedbackSummary };
-			FeedbackSummaryStage->setObjectName(QStringLiteral("workbenchFeedbackSummaryStage"));
-			FeedbackSummaryStage->setTextFormat(Qt::PlainText);
-			FeedbackSummaryStage->setWordWrap(true);
-			auto stageFont = FeedbackSummaryStage->font();
-			stageFont.setWeight(QFont::DemiBold);
-			FeedbackSummaryStage->setFont(stageFont);
-			told->addWidget(FeedbackSummaryStage);
-			FeedbackSummaryCounts = new QLabel{ AuthorFeedbackSummary };
-			FeedbackSummaryCounts->setObjectName(QStringLiteral("workbenchFeedbackSummaryCounts"));
-			FeedbackSummaryCounts->setTextFormat(Qt::PlainText);
-			FeedbackSummaryCounts->setWordWrap(true);
-			told->addWidget(FeedbackSummaryCounts);
-			// The branch's standing, said here too: a recovery task must not
-			// wait behind a tab.
-			FeedbackSummaryHead = new QLabel{ AuthorFeedbackSummary };
-			FeedbackSummaryHead->setObjectName(QStringLiteral("workbenchFeedbackSummaryHead"));
-			FeedbackSummaryHead->setTextFormat(Qt::PlainText);
-			FeedbackSummaryHead->setWordWrap(true);
-			FeedbackSummaryHead->setTextInteractionFlags(Qt::TextSelectableByMouse);
-			FeedbackSummaryHead->hide();
-			told->addWidget(FeedbackSummaryHead);
-			auto* const where = new QLabel{ tr("Feedback is a report beside your code: every item at the page's width, with its chats here while it is in front. Nothing there is sent to GitHub until you publish it."),
-											AuthorFeedbackSummary };
-			where->setObjectName(QStringLiteral("workbenchFeedbackSummaryNote"));
-			where->setTextFormat(Qt::PlainText);
-			where->setWordWrap(true);
-			where->setForegroundRole(QPalette::PlaceholderText);
-			told->addWidget(where);
-			auto* const tools = new QWidget{ AuthorFeedbackSummary };
-			auto* const row   = new detail::wrapping_row{ tools, 6, 6 };
-			row->setContentsMargins(0, 4, 0, 0);
-			FeedbackOpenReportButton = new feedback_parts::decision_button{ tr("Open Feedback Report"), tools };
-			FeedbackOpenReportButton->setObjectName(QStringLiteral("workbenchFeedbackOpenReport"));
-			FeedbackOpenReportButton->setToolTip(tr("Open the feedback as a report where the code stands. It changes nothing and sends nothing."));
-			connect(FeedbackOpenReportButton, &QPushButton::clicked, this, [this] { open_feedback_report(); });
-			row->addWidget(FeedbackOpenReportButton);
-			told->addWidget(tools);
-			told->addStretch(1);
-		}
+		// [[BPR-2634]]. The report stands where the comparison stands.
+		// [[BPR-2653]]. It has no tab in Author's drawer (owner, 2026-12-16:
+		// "Both could just be opened from a button in workflow"): Workflow's
+		// Feedback row says where it stands and opens it (`feedback_row_view`).
 		AuthorFeedbackPage = new QWidget{ ComparisonPage != nullptr ? ComparisonPage : static_cast<QWidget*>(this) };
 		AuthorFeedbackPage->setObjectName(QStringLiteral("workbenchAuthorFeedback"));
 		AuthorFeedbackPage->setAccessibleName(tr("Feedback report"));
@@ -222,7 +200,23 @@ namespace bpr::qt {
 			titleFont.setWeight(QFont::DemiBold);
 			FeedbackTitle->setFont(titleFont);
 		}
-		standing->addWidget(FeedbackTitle);
+		// [[BPR-2639]]. The owner: "I can't even figure out how to close it."
+		// The report's own way out ends its title's row, where the tour's
+		// document has Close tour; the tab's own cross closes it too.
+		{
+			auto* const row = new QHBoxLayout{ };
+			row->setContentsMargins(0, 0, 0, 0);
+			row->setSpacing(10);
+			row->addWidget(FeedbackTitle, 1);
+			FeedbackCloseButton = new quiet_push_button{ tr("Close report"), head };
+			FeedbackCloseButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			FeedbackCloseButton->setObjectName(QStringLiteral("workbenchFeedbackClose"));
+			FeedbackCloseButton->setToolTip(tr("Close the report's tab and go back to the code. Everything in it is kept; Open Feedback Report opens it again."));
+			FeedbackCloseButton->setAccessibleDescription(tr("Closes the report's tab. Everything in it is kept."));
+			connect(FeedbackCloseButton, &QPushButton::clicked, this, [this] { close_feedback_report(); });
+			row->addWidget(FeedbackCloseButton, 0, Qt::AlignTop);
+			standing->addLayout(row);
+		}
 		// RFC-BPR-0145 ([[BPR-2571]]). The stage: a rail of the four, and the
 		// name of the one Feedback stands at. The pull request's number is
 		// quiet at the row's end.
@@ -253,6 +247,10 @@ namespace bpr::qt {
 		// [[BPR-2106]]. How many there are; a count of none is not said.
 		// [[BPR-2634]]. Beside the counts, the report's one ask for every item:
 		// "Should also be one ask for all" (owner, 2026-12-15).
+		// [[BPR-2639]]. It is Address all, in the agent's accent on a wash of
+		// it ("Like "Address all" in blue maybe"), at the head's right end as
+		// each item's own ask is at its card's. Asking every item again is
+		// gone: "I also don't much see the point of ask again for all".
 		{
 			auto* const row = new QHBoxLayout{ };
 			row->setContentsMargins(0, 0, 0, 0);
@@ -262,22 +260,35 @@ namespace bpr::qt {
 			FeedbackCounts->setTextFormat(Qt::PlainText);
 			FeedbackCounts->setWordWrap(true);
 			row->addWidget(FeedbackCounts, 1);
-			// Quiet, in the agent's accent: the page's one filled button is
-			// the stage's decision in the foot. Ask for all is about the items
-			// with no decision and no suggestion; once some item has either,
-			// Ask again for all stands beside it, about every item.
-			FeedbackAskAllAgainButton = new quiet_push_button{ QString::fromUtf8(core::ask_again_for_all_words.data()), head };
-			FeedbackAskAllAgainButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-			FeedbackAskAllAgainButton->setObjectName(QStringLiteral("workbenchFeedbackAskAllAgain"));
-			connect(FeedbackAskAllAgainButton, &QPushButton::clicked, this, [this] { suggest_all_feedback(true); });
-			row->addWidget(FeedbackAskAllAgainButton, 0, Qt::AlignTop);
-			FeedbackAskAllAgainButton->hide();
-			FeedbackAskAllButton = new quiet_push_button{ QString::fromUtf8(core::ask_for_all_words.data()), head };
-			FeedbackAskAllButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-			FeedbackAskAllButton->setObjectName(QStringLiteral("workbenchFeedbackAskAll"));
-			connect(FeedbackAskAllButton, &QPushButton::clicked, this, [this] { suggest_all_feedback(false); });
-			row->addWidget(FeedbackAskAllButton, 0, Qt::AlignTop);
-			FeedbackAskAllButton->hide();
+			// [[BPR-2643]]. What still wants an answer, said where the
+			// counts are said, and the way to the next of them. Both are
+			// quiet: the row's one coloured thing stays Address all.
+			FeedbackUndecidedLabel = new QLabel{ head };
+			FeedbackUndecidedLabel->setObjectName(QStringLiteral("workbenchFeedbackUndecided"));
+			FeedbackUndecidedLabel->setTextFormat(Qt::PlainText);
+			FeedbackUndecidedLabel->hide();
+			FeedbackNextUndecidedButton = new quiet_push_button{ QString::fromUtf8(core::next_undecided_words.data()), head };
+			FeedbackNextUndecidedButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			FeedbackNextUndecidedButton->setObjectName(QStringLiteral("workbenchFeedbackNextUndecided"));
+			connect(FeedbackNextUndecidedButton, &QPushButton::clicked, this, [this] { go_to_next_undecided(); });
+			FeedbackNextUndecidedButton->hide();
+			// The count reads on the button's line: the pair is one group at
+			// the row's top, the count centred on the button beside it.
+			auto* const undecided = new QHBoxLayout{ };
+			undecided->setContentsMargins(0, 0, 0, 0);
+			undecided->setSpacing(10);
+			undecided->addWidget(FeedbackUndecidedLabel);
+			undecided->addWidget(FeedbackNextUndecidedButton);
+			row->addLayout(undecided);
+			row->setAlignment(undecided, Qt::AlignTop);
+			// The accent on its own wash, not filled: the page's one filled
+			// button is the stage's decision in the foot. It is about the
+			// items with no decision and no suggestion.
+			FeedbackAddressAllButton = new feedback_parts::address_all_button{ QString::fromUtf8(core::address_all_words.data()), head };
+			FeedbackAddressAllButton->setObjectName(QStringLiteral("workbenchFeedbackAddressAll"));
+			connect(FeedbackAddressAllButton, &QPushButton::clicked, this, [this] { suggest_all_feedback(); });
+			row->addWidget(FeedbackAddressAllButton, 0, Qt::AlignTop);
+			FeedbackAddressAllButton->hide();
 			standing->addLayout(row);
 		}
 		// [[BPR-2563]]. One provenance and discard control for the
@@ -308,10 +319,18 @@ namespace bpr::qt {
 		standing->addWidget(FeedbackHeadDetail);
 		column->addWidget(headBand);
 		column->addWidget(new feedback_parts::hairline{ AuthorFeedbackPage });
+		// [[BPR-2643]]. Find's row, between the head and the list, shown
+		// while Find is open: the bar stands at its trailing end, as the
+		// pane's stands at the pane's top right.
+		auto* const findRow = new QWidget{ AuthorFeedbackPage };
+		findRow->setObjectName(QStringLiteral("workbenchFeedbackFindRow"));
+		column->addWidget(findRow);
 
 		// The list: the fix run's changes, then the items.
 		auto* const scroll = new QScrollArea{ AuthorFeedbackPage };
 		scroll->setObjectName(QStringLiteral("workbenchFeedbackScroll"));
+		FeedbackFind = new report_page_find{ *AuthorFeedbackPage, *scroll, *findRow, tr("Feedback report") };
+		FeedbackFind->set_changed([this] { update_source_find_actions(); });
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
 		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -531,13 +550,33 @@ namespace bpr::qt {
 		FeedbackDraftRepliesButton->hide();
 		FeedbackRepliesButton->hide();
 		column->addWidget(footBand);
-		TrayPages->addWidget(AuthorFeedbackSummary);
 		// Where the comparison, an agent's report and the tour's document
 		// stand: shown while the report's tab is in front.
 		if (DocumentColumn != nullptr && DocumentColumn->layout() != nullptr) {
 			static_cast<QVBoxLayout*>(DocumentColumn->layout())->addWidget(AuthorFeedbackPage, 1);
 		}
 		set_feedback_reading_limit(FeedbackReadingLimit);
+
+		// [[BPR-2643]]. Next undecided's key, the window's while the report's
+		// page stands: Option-D (Alt+D), which no menu's mnemonic takes.
+		FeedbackNextUndecidedAction = new QAction{ QString::fromUtf8(core::next_undecided_words.data()), this };
+		FeedbackNextUndecidedAction->setObjectName(QStringLiteral("feedbackNextUndecidedAction"));
+		FeedbackNextUndecidedAction->setShortcuts(shortcut_keys(shortcut_command::feedback_next_undecided));
+		FeedbackNextUndecidedAction->setShortcutContext(Qt::WindowShortcut);
+		FeedbackNextUndecidedAction->setEnabled(false);
+		addAction(FeedbackNextUndecidedAction);
+		connect(FeedbackNextUndecidedAction, &QAction::triggered, this, [this] {
+			// The key is left to a field being typed in, on every platform.
+			if (const auto* const focused = QApplication::focusWidget(); focused != nullptr && isAncestorOf(focused) && takes_typed_text(focused)) {
+				return;
+			}
+			go_to_next_undecided();
+		});
+		{
+			const auto key = FeedbackNextUndecidedAction->shortcut().toString(QKeySequence::NativeText);
+			FeedbackNextUndecidedButton->setToolTip(tr("Go to the next item with no disposition, starting again at the top after the last (%1).").arg(key));
+			FeedbackNextUndecidedButton->setAccessibleDescription(tr("Scrolls to the next item with no disposition and puts the keyboard on its disposition. Shortcut: %1.").arg(key));
+		}
 
 		// Pull Request > Address Feedback, beside the author's other actions on it.
 		AddressFeedbackAction = new QAction{ tr("Address &Feedback"), this };
@@ -811,15 +850,42 @@ namespace bpr::qt {
 		if (current_modality() != review_modality::author) {
 			choose_modality(review_modality::author);
 		}
-		AuthorTabs->setTabVisible(author_feedback_tab, true);
-		if (AuthorTabs->currentIndex() != author_feedback_tab) {
-			AuthorTabs->setCurrentIndex(author_feedback_tab);
-		} else {
-			show_author_tab(author_feedback_tab);
+		// [[BPR-2653]]. Author's row has no Feedback tab to turn to: the
+		// drawer is the report's chats once the report is in front, and
+		// Workflow, whose Feedback row opens it again, beside the code.
+		if (AuthorTabs->currentIndex() != author_workflow_tab) {
+			AuthorTabs->setCurrentIndex(author_workflow_tab);
 		}
 		remember_author_mode();
 		// [[BPR-2634]]. Address feedback leads to the report itself.
 		open_feedback_report();
+	}
+
+	auto workbench_window::feedback_open_report_button() const -> QPushButton*
+	{
+		return LocalDraft == nullptr || LocalDraft->workflow() == nullptr ? nullptr : LocalDraft->workflow()->control(QStringLiteral("workbenchFeedbackOpenReport"));
+	}
+
+	auto workbench_window::feedback_row_view() const -> local_draft_feedback_view
+	{
+		// [[BPR-2653]]. What Author's Feedback tab said, for Workflow's row:
+		// the core's row (the stage, what is left, a recovery task), the
+		// read's counts in full and the branch's standing in the window's
+		// words.
+		auto view = local_draft_feedback_view{ };
+		if (AuthorFeedbackPage == nullptr || !feedback_tab_offered()) {
+			return view;
+		}
+		view.Row = core::decide_feedback_workflow_row(true, FeedbackOurs ? &FeedbackShown : nullptr, FeedbackStageShown, FeedbackHeadShown.recovery());
+		if (FeedbackCounts != nullptr) {
+			view.Counts = FeedbackCounts->text();
+		}
+		if (view.Row.Recovery) {
+			const auto words    = feedback_head_words_of(FeedbackHeadShown, QString::fromStdString(LocalDraft->projection().Draft->Branch));
+			view.Standing       = words.State;
+			view.StandingDetail = author_worktree_wrappable(words.Detail);
+		}
+		return view;
 	}
 
 	auto workbench_window::feedback_report_title() const -> QString
@@ -838,6 +904,20 @@ namespace bpr::qt {
 		}
 		close_review_composition(false);
 		close_review_sheet();
+		// [[BPR-2639]]. The report is Author's: whatever opens it puts the
+		// window there, as whatever opens the tour's tab does.
+		if (current_modality() != review_modality::author) {
+			choose_modality(review_modality::author);
+		}
+		if (!feedback_report_in_author()) {
+			return;
+		}
+		// Opened by the author: nothing kept from an earlier leave is owed.
+		FeedbackReportKeeping.Kept = false;
+		FeedbackReportKeeping.KeptFor.clear();
+		FeedbackReportKeeping.KeptBehind = false;
+		FeedbackReportKeeping.KeptPlace.reset();
+		FeedbackReportKeeping.Closing.reset();
 		DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key } });
 		apply_report_surface();
 	}
@@ -852,6 +932,101 @@ namespace bpr::qt {
 			DocumentTabDispatch(core::close_tab_intent{ .Tab = found->Id });
 		}
 	}
+
+	auto workbench_window::feedback_report_in_author() const -> bool
+	{
+		// The mode, not what covers it: Home over Author leaves the report
+		// where it was for the return.
+		return current_modality() == review_modality::author && author_case().has_value();
+	}
+
+	void workbench_window::settle_feedback_report_tab()
+	{
+		// [[BPR-2639]]. The owner: "why does this feedback document table
+		// follow me out of author into discuss and review?" The report's tab
+		// was one of the window's document tabs, which Review and Author
+		// share, and nothing took it out of the strip when the mode changed.
+		// The core decides what the mode means for it; this performs that
+		// through the tab host, as every other tab gesture goes.
+		if (AuthorFeedbackPage == nullptr) {
+			return;
+		}
+		settle_author_tab(author_document::feedback_report);
+	}
+
+	void workbench_window::present_feedback_undecided()
+	{
+		if (FeedbackUndecidedLabel == nullptr || FeedbackNextUndecidedButton == nullptr || FeedbackNextUndecidedAction == nullptr) {
+			return;
+		}
+		// The core's words: "3 undecided", "All decided", or nothing for a
+		// report with no items.
+		const auto undecided = core::undecided_feedback_items(FeedbackShown).size();
+		const auto words     = QString::fromStdString(core::undecided_feedback_words(FeedbackShown));
+		FeedbackUndecidedLabel->setText(words);
+		FeedbackUndecidedLabel->setVisible(!words.isEmpty());
+		// With none left the words are quiet and there is nowhere to go.
+		FeedbackUndecidedLabel->setForegroundRole(undecided == 0U ? QPalette::PlaceholderText : QPalette::WindowText);
+		FeedbackUndecidedLabel->setAccessibleName(undecided == 0U ? words : tr("%n item(s) with no disposition", nullptr, static_cast<int>(undecided)));
+		FeedbackNextUndecidedButton->setVisible(undecided != 0U);
+		FeedbackNextUndecidedAction->setEnabled(FeedbackReportShown && undecided != 0U);
+		// An item no longer listed is no place to step from.
+		if (!FeedbackUndecidedAt.empty() && std::ranges::find(FeedbackShown.Items, FeedbackUndecidedAt, &core::feedback_item::Id) == FeedbackShown.Items.end()) {
+			FeedbackUndecidedAt.clear();
+		}
+	}
+
+	void workbench_window::go_to_next_undecided()
+	{
+		if (!FeedbackReportShown || FeedbackItems == nullptr || AuthorFeedbackPage == nullptr) {
+			return;
+		}
+		// The core says which; this scrolls to it and moves the keyboard.
+		const auto step = core::next_undecided_feedback_item(FeedbackShown, FeedbackUndecidedAt);
+		if (!step.Item) {
+			return;
+		}
+		QWidget* card = nullptr;
+		for (auto* const candidate : FeedbackItems->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
+			if (candidate->property("bprFeedbackItem").toString().toStdString() == *step.Item) {
+				card = candidate;
+				break;
+			}
+		}
+		if (card == nullptr) {
+			return;
+		}
+		FeedbackUndecidedAt = *step.Item;
+		// The card's top near the list's top, so the item reads from its
+		// start; a card near the end goes as far up as the list scrolls.
+		if (auto* const scroll = AuthorFeedbackPage->findChild<QScrollArea*>(QStringLiteral("workbenchFeedbackScroll")); scroll != nullptr && scroll->widget() != nullptr) {
+			scroll->widget()->layout()->activate();
+			auto* const bar = scroll->verticalScrollBar();
+			bar->setValue(std::clamp(card->mapTo(scroll->widget(), QPoint{ 0, 0 }).y() - 12, bar->minimum(), bar->maximum()));
+		}
+		// The keyboard on the item's disposition: Space or Return opens its
+		// choices, and the key pressed again goes on to the next.
+		if (auto* const choice = card->findChild<QWidget*>(QStringLiteral("workbenchFeedbackDisposition")); choice != nullptr && choice->isEnabled() && choice->isVisibleTo(card)) {
+			choice->setFocus(Qt::ShortcutFocusReason);
+		} else {
+			card->setFocus(Qt::ShortcutFocusReason);
+		}
+		if (step.Wrapped && statusBar() != nullptr) {
+			statusBar()->showMessage(tr("Back at the first undecided item."), 4000);
+		}
+	}
+
+	auto workbench_window::feedback_find_bar() const -> source_find_bar* { return FeedbackFind == nullptr ? nullptr : FeedbackFind->bar(); }
+
+	auto workbench_window::feedback_find_shown() const -> bool { return FeedbackFind != nullptr && FeedbackFind->shown(); }
+
+	auto workbench_window::feedback_find_matches() const -> std::size_t { return FeedbackFind == nullptr ? std::size_t{ 0U } : FeedbackFind->match_count(); }
+
+	auto workbench_window::feedback_find_current() const -> std::optional<std::size_t> { return FeedbackFind == nullptr ? std::nullopt : FeedbackFind->current_match(); }
+
+	auto workbench_window::feedback_find_part() const -> QWidget* { return FeedbackFind == nullptr ? nullptr : FeedbackFind->current_part(); }
+
+	auto workbench_window::feedback_find_text() const -> QString { return FeedbackFind == nullptr ? QString{ } : FeedbackFind->current_text(); }
 
 	void workbench_window::set_feedback_reading_limit(const std::optional<std::uint32_t> aLimit)
 	{
@@ -966,7 +1141,7 @@ namespace bpr::qt {
 			return;
 		}
 		// The core says what the ask covers; the host begins its request.
-		auto plan = core::plan_feedback_suggestion(FeedbackShown, FeedbackEvaluationShown, aItem);
+		auto plan = core::plan_feedback_suggestion(FeedbackShown, aItem);
 		if (!plan) {
 			return;
 		}
@@ -975,14 +1150,13 @@ namespace bpr::qt {
 		}
 	}
 
-	void workbench_window::suggest_all_feedback(const bool aAgain)
+	void workbench_window::suggest_all_feedback()
 	{
 		if (LocalDraft == nullptr || !FeedbackSource || !FeedbackOurs || !LocalDraft->projection().Draft || LocalDraft->projection().Asking || application::running(FeedbackFixShown)) {
 			return;
 		}
-		// One request for every open item: those decided or already suggested
-		// for are left out unless it asks again.
-		auto plan = core::plan_feedback_suggestions(FeedbackShown, FeedbackEvaluationShown, aAgain);
+		// One request for every open item not decided and not suggested for.
+		auto plan = core::plan_feedback_suggestions(FeedbackShown, FeedbackEvaluationShown);
 		if (!plan) {
 			return;
 		}
@@ -993,66 +1167,67 @@ namespace bpr::qt {
 
 	void workbench_window::present_feedback_suggestions()
 	{
-		if (FeedbackAskAllButton == nullptr || FeedbackItems == nullptr || LocalDraft == nullptr) {
+		if (FeedbackAddressAllButton == nullptr || FeedbackItems == nullptr || LocalDraft == nullptr) {
 			return;
 		}
 		const auto& projection = LocalDraft->projection();
 		const auto  offered    = FeedbackOurs && FeedbackSource.has_value() && projection.Draft.has_value() && LocalDraft->suggestions_offered();
 		const auto  ready      = offered && LocalDraft->feedback_agent_ready();
 		const auto  busy       = projection.Asking || application::running(FeedbackFixShown);
-		const auto  why        = !ready ? tr("Choose an agent in the status bar to ask for a suggestion.") : QString{ };
-		// Ask for all: the items with no decision and no suggestion. Ask again
-		// for all: every item, offered once the two differ.
-		const auto refused = std::expected<core::feedback_suggestion_plan, core::feedback_suggestion_refusal>{ std::unexpected{ core::feedback_suggestion_refusal::nothing_to_ask } };
-		const auto fresh   = offered ? core::plan_feedback_suggestions(FeedbackShown, FeedbackEvaluationShown, false) : refused;
-		const auto again   = offered ? core::plan_feedback_suggestions(FeedbackShown, FeedbackEvaluationShown, true) : refused;
-		const auto all     = projection.Suggesting && projection.Suggesting->Scope == core::feedback_suggestion_scope::all;
-		// What the button of the request in force says while it runs.
-		const auto running = [&](const bool aAgain) {
-			if (!all || projection.Suggesting->Again != aAgain) {
-				return QString{ };
+		const auto  why        = !ready ? tr("Choose an agent in the status bar to have it suggest an answer.") : QString{ };
+		// [[BPR-2639]]. Address all: the items with no decision and no
+		// suggestion, as the core plans them. While its own request runs it
+		// stays, saying how many items the agent is asked about.
+		const auto all  = projection.Suggesting && projection.Suggesting->Scope == core::feedback_suggestion_scope::all;
+		const auto plan = offered ? core::plan_feedback_suggestions(FeedbackShown, FeedbackEvaluationShown)
+								  : std::expected<core::feedback_suggestion_plan, core::feedback_suggestion_refusal>{ std::unexpected{ core::feedback_suggestion_refusal::nothing_to_ask } };
+		FeedbackAddressAllButton->setVisible(offered && (plan.has_value() || all));
+		if (offered && (plan.has_value() || all)) {
+			const auto asked = all ? projection.Suggesting->Asked.size() : plan->Items.size();
+			const auto named = QString::fromUtf8(core::address_all_words.data());
+			FeedbackAddressAllButton->setText(!all ? named : asked == 1U ? tr("Addressing 1 item…")
+																		 : tr("Addressing %1 items…").arg(asked));
+			FeedbackAddressAllButton->setProperty("bprAsking", all);
+			FeedbackAddressAllButton->setProperty("bprItems", static_cast<int>(asked));
+			FeedbackAddressAllButton->setEnabled(ready && !busy);
+			FeedbackAddressAllButton->setAccessibleName(named);
+			const auto about = asked == 1U ? tr("One question to the agent about the 1 item you have not decided and it has not suggested an answer for.")
+										   : tr("One question to the agent about the %1 items you have not decided and it has not suggested an answer for.").arg(asked);
+			FeedbackAddressAllButton->setToolTip(!ready ? why : about + QLatin1Char(' ') + tr("Each item shows its own suggestion and reason; you accept or change each. It changes nothing and sends nothing."));
+			FeedbackAddressAllButton->setAccessibleDescription(FeedbackAddressAllButton->toolTip());
+			// It starts a run only with an agent to ask.
+			if (ready) {
+				wear_agent_accent(*FeedbackAddressAllButton, palette());
+			} else {
+				wear_ordinary_roles(*FeedbackAddressAllButton);
 			}
-			const auto asked = projection.Suggesting->Asked.size();
-			return asked == 1U ? tr("Asking about 1 item…") : tr("Asking about %1 items…").arg(asked);
-		};
-		FeedbackAskAllButton->setVisible(fresh.has_value());
-		if (fresh) {
-			const auto words = running(false);
-			FeedbackAskAllButton->setText(words.isEmpty() ? tr("%1 (%2)").arg(QString::fromUtf8(core::ask_for_all_words.data())).arg(fresh->Items.size()) : words);
-			FeedbackAskAllButton->setProperty("bprAsking", !words.isEmpty());
-			FeedbackAskAllButton->setEnabled(ready && !busy);
-			FeedbackAskAllButton->setToolTip(!ready ? why
-													: tr("One question to the agent about every item you have not decided and it has not suggested for. Each item shows its own "
-														 "suggestion and reason; you accept or change each. It changes nothing and sends nothing."));
-			wear_agent_accent(*FeedbackAskAllButton, palette());
+			FeedbackAddressAllButton->updateGeometry();
+			FeedbackAddressAllButton->update();
 		}
-		const auto differs = again && (!fresh || fresh->Items.size() != again->Items.size());
-		FeedbackAskAllAgainButton->setVisible(differs);
-		if (differs) {
-			const auto words = running(true);
-			FeedbackAskAllAgainButton->setText(words.isEmpty() ? tr("%1 (%2)").arg(QString::fromUtf8(core::ask_again_for_all_words.data())).arg(again->Items.size()) : words);
-			FeedbackAskAllAgainButton->setProperty("bprAsking", !words.isEmpty());
-			FeedbackAskAllAgainButton->setEnabled(ready && !busy);
-			FeedbackAskAllAgainButton->setToolTip(!ready ? why
-														 : tr("One question to the agent about every item, the ones you decided and the ones it already suggested for included. "
-															  "Your decisions stay as they are; it changes nothing and sends nothing."));
-			wear_agent_accent(*FeedbackAskAllAgainButton, palette());
-		}
-		// Each item's own ask, as the core names it for where the item stands.
-		for (auto* const button : FeedbackItems->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk"))) {
-			const auto item = std::ranges::find(FeedbackShown.Items, button->property("bprFeedbackItem").toString().toStdString(), &core::feedback_item::Id);
+		// Each item's own ask, as the core names it for where the item
+		// stands. While the agent is asked about the item it is Stop.
+		for (auto* const found : FeedbackItems->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackItemSuggest"))) {
+			auto* const button = static_cast<feedback_parts::suggest_button*>(found);
+			const auto  item   = std::ranges::find(FeedbackShown.Items, button->property("bprFeedbackItem").toString().toStdString(), &core::feedback_item::Id);
 			if (item == FeedbackShown.Items.end()) {
 				continue;
 			}
 			const auto phase  = core::suggestion_phase_of(FeedbackEvaluationShown, projection.Suggesting, *item);
 			const auto asking = phase == core::feedback_suggestion_phase::asking;
-			button->setText(asking ? tr("Asking…") : QString::fromUtf8(core::suggestion_press_words(phase).data()));
+			const auto title  = feedback_item_words(item->Id);
+			button->set_asking(asking);
 			button->setProperty("bprPhase", QString::fromUtf8(core::stable_name(phase).data()));
-			button->setEnabled(ready && !busy);
-			button->setToolTip(!ready                                                   ? why
-								   : phase == core::feedback_suggestion_phase::outdated ? tr("The item changed since the agent's suggestion. Ask again about it as it stands now.")
-																						: tr("The agent reads this item and the candidate and suggests how to resolve it (fix, reply only, "
-																							 "won't change and the rest), with its reason. It changes nothing and sends nothing."));
+			button->setEnabled(asking || (ready && !busy));
+			button->setAccessibleName(asking ? tr("Stop asking about %1").arg(title) : tr("%1 for %2").arg(QString::fromUtf8(core::suggestion_press_words(phase).data()), title));
+			button->setToolTip(asking                                                   ? tr("Stop asking. The suggestions already made stay.")
+								   : !ready                                             ? why
+								   : phase == core::feedback_suggestion_phase::outdated ? tr("Suggest an answer again: the item changed since the agent's suggestion.")
+								   : phase == core::feedback_suggestion_phase::none     ? tr("Suggest an answer with the agent.")
+																						: tr("Suggest an answer again with the agent."));
+			// The longer account stays for a screen reader; the tooltip is one sentence.
+			button->setAccessibleDescription(asking ? button->toolTip()
+													: button->toolTip() + QLatin1Char(' ')
+													 + tr("The agent reads this item and the candidate and suggests how to resolve it, with its reason. You accept it or choose another; it changes nothing and sends nothing."));
 		}
 	}
 
@@ -1062,24 +1237,17 @@ namespace bpr::qt {
 			return;
 		}
 		const auto offered = feedback_tab_offered();
-		if (AuthorTabs->isTabVisible(author_feedback_tab) != offered) {
-			AuthorTabs->setTabVisible(author_feedback_tab, offered);
-		}
 		if (!offered) {
-			if (AuthorTabs->currentIndex() == author_feedback_tab) {
-				AuthorTabs->setCurrentIndex(author_workflow_tab);
-			}
 			FeedbackHeadShown = { };
 			FeedbackBuilt     = false;
 			// [[BPR-2634]]. With no associated draft there is no report: its
 			// tab closes and the comparison stands again.
-			if (FeedbackReportShown) {
-				close_feedback_report();
-				apply_report_surface();
-			}
+			settle_feedback_report_tab();
 			// A draft shown again asks again where its conversations are.
 			FeedbackAnchorsAsked.clear();
 			FeedbackAskedFor = 0U;
+			// [[BPR-2653]]. And Workflow has no Feedback row.
+			present_author_mode();
 			return;
 		}
 		const auto& draft = *LocalDraft->projection().Draft;
@@ -1117,14 +1285,12 @@ namespace bpr::qt {
 		FeedbackHeadState->setFont(stateFont);
 		FeedbackHeadState->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
 		FeedbackHeadDetail->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
-		// [[BPR-2634]]. The drawer's summary says the same of the branch.
-		FeedbackSummaryHead->setText(words.Detail.isEmpty() ? words.State : words.State + QStringLiteral("\n") + author_worktree_wrappable(words.Detail));
-		FeedbackSummaryHead->setVisible(!words.State.isEmpty());
-		FeedbackSummaryHead->setPalette(statePalette);
-		FeedbackSummaryHead->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
 		present_feedback_items();
 		// Feedback's dispositions show on the replies.
 		present_replies();
+		// [[BPR-2653]]. Workflow's Feedback row says the same in one line,
+		// and a recovery task under it.
+		present_author_mode();
 	}
 
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------
@@ -1715,9 +1881,6 @@ namespace bpr::qt {
 			}
 			FeedbackCounts->setText(counts.isEmpty() ? tr("Nothing to answer.") : counts.join(QStringLiteral(", ")) + QStringLiteral("."));
 		}
-		if (FeedbackSummaryCounts != nullptr) {
-			FeedbackSummaryCounts->setText(FeedbackCounts->text());
-		}
 		// [[BPR-2607]]. A card's face selects while an agent can be asked.
 		const auto selectable = ours && LocalDraft->evaluation_offered();
 		const auto changed    = !FeedbackBuilt || list != FeedbackShown || placements != FeedbackPlacementsShown || draft.Evaluation != FeedbackEvaluationShown
@@ -1733,7 +1896,12 @@ namespace bpr::qt {
 		if (changed) {
 			FeedbackBuilt = true;
 			build_feedback_items(FeedbackShown);
+			// [[BPR-2643]]. Find looks again in the cards just built.
+			if (FeedbackFind != nullptr) {
+				FeedbackFind->page_changed();
+			}
 		}
+		present_feedback_undecided();
 		// RFC-BPR-0145 AC01. A press from Home, the header or the menu, now
 		// that its items are read: Evaluate feedback starts, or nothing does.
 		if (FeedbackEvaluationWanted && ours) {
@@ -1879,10 +2047,6 @@ namespace bpr::qt {
 		FeedbackStages->setVisible(aOurs);
 		FeedbackStageRail->setVisible(aOurs);
 		FeedbackStageRail->setToolTip(FeedbackStages->toolTip());
-		// [[BPR-2634]]. The drawer's summary says where the report stands.
-		if (FeedbackSummaryStage != nullptr) {
-			FeedbackSummaryStage->setText(aOurs ? tr("Stage: %1").arg(QString::fromUtf8(core::stage_words(FeedbackStageShown).data())) : tr("Feedback"));
-		}
 
 		// The stage's decision; while the agent works, only Stop.
 		const auto agent    = LocalDraft->feedback_agent_ready();
@@ -1951,6 +2115,8 @@ namespace bpr::qt {
 																	: tr("About the whole proposal. Return sends it; select an item to make it about that item."))
 										  : selected == 1 ? tr("About the 1 selected item. Return sends it.")
 														  : tr("About the %1 selected items. Return sends it.").arg(selected));
+		// [[BPR-2653]]. Workflow's Feedback row follows the stage.
+		present_author_mode();
 	}
 
 	void workbench_window::press_address_feedback(const bool aWithoutAgent)
@@ -2193,7 +2359,34 @@ namespace bpr::qt {
 			naming->addWidget(where);
 			whoRow->addLayout(naming, 1);
 			headRow->addWidget(who);
-			auto* const choice = new feedback_parts::disposition_pill{ head };
+			// [[BPR-2639]]. The card's top right corner is where it asks: the
+			// disposition, and beside it the glyph that has the agent suggest
+			// one (the owner: "a smaller AI glyph almost like enhance but
+			// different next to the answer dropdown in the top right corner
+			// where it's asking"). One holder, so the two wrap together.
+			auto* const answer = new QWidget{ head };
+			answer->setObjectName(QStringLiteral("workbenchFeedbackItemAnswer"));
+			auto* const answerRow = new QHBoxLayout{ answer };
+			answerRow->setContentsMargins(0, 0, 0, 0);
+			answerRow->setSpacing(6);
+			if (LocalDraft->suggestions_offered()) {
+				auto* const suggest = new feedback_parts::suggest_button{ answer };
+				suggest->setObjectName(QStringLiteral("workbenchFeedbackItemSuggest"));
+				suggest->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
+				// Its name, tooltip and state: `present_feedback_suggestions`.
+				suggest->setAccessibleName(tr("%1 for %2").arg(QString::fromUtf8(core::suggest_answer_words.data()), title));
+				connect(suggest, &QToolButton::clicked, this, [this, suggest, id = item.Id] {
+					if (suggest->asking()) {
+						if (LocalDraft != nullptr) {
+							LocalDraft->stop_asking();
+						}
+						return;
+					}
+					suggest_feedback(id);
+				});
+				answerRow->addWidget(suggest, 0, Qt::AlignVCenter);
+			}
+			auto* const choice = new feedback_parts::disposition_pill{ answer };
 			choice->setObjectName(QStringLiteral("workbenchFeedbackDisposition"));
 			choice->set_disposition(item.Disposition);
 			choice->setAccessibleName(tr("Disposition: %1").arg(choice->text()));
@@ -2217,7 +2410,10 @@ namespace bpr::qt {
 				}
 				choice->setMenu(menu);
 			}
-			headRow->addWidget(choice);
+			answerRow->addWidget(choice, 0, Qt::AlignVCenter);
+			headRow->addWidget(answer);
+			// The corner, not the middle of the head: level with the name.
+			headRow->setAlignment(answer, Qt::AlignTop);
 			lines->addWidget(head);
 
 			// What they said.
@@ -2299,26 +2495,17 @@ namespace bpr::qt {
 
 			// [[BPR-2634]]. The item's own tools in one quiet row, under what
 			// the agent last said of it: its Fix until a run reports on it
-			// (then Fix again stands with the report), Ask for a suggestion
-			// for how to resolve it, and Chat about it beside the report.
+			// (then Fix again stands with the report), and Chat about it
+			// beside the report. [[BPR-2639]]: the ask for a suggestion is the
+			// glyph beside the disposition, not a button here.
 			const auto fixHere = fixable && fix == nullptr;
-			if (fixHere || LocalDraft->suggestions_offered() || FeedbackChatDispatch) {
+			if (fixHere || FeedbackChatDispatch) {
 				auto* const tools = new QWidget{ card };
 				tools->setObjectName(QStringLiteral("workbenchFeedbackItemTools"));
 				auto* const row = new detail::wrapping_row{ tools, 6, 4 };
 				row->setContentsMargins(0, 0, 0, 0);
 				if (fixHere) {
 					row->addWidget(fixButton(tools));
-				}
-				if (LocalDraft->suggestions_offered()) {
-					auto* const button = new quiet_push_button{ QString::fromUtf8(core::ask_for_suggestion_words.data()), tools };
-					button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-					button->setObjectName(QStringLiteral("workbenchFeedbackItemAsk"));
-					button->setProperty("bprFeedbackItem", QString::fromStdString(item.Id));
-					button->setAccessibleDescription(title);
-					wear_agent_accent(*button, palette());
-					connect(button, &QPushButton::clicked, this, [this, id = item.Id] { suggest_feedback(id); });
-					row->addWidget(button);
 				}
 				if (FeedbackChatDispatch) {
 					auto* const button = new quiet_push_button{ tr("Chat"), tools };

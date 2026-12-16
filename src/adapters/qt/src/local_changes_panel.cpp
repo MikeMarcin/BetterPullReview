@@ -229,6 +229,15 @@ namespace bpr::qt {
 					Dispatch.OpenFile(utf8(aItem->data(0, path_role).toString()));
 				}
 			});
+			// [[BPR-2642]]. A press or an activation is a person asking for
+			// the file, also when it is the current one already.
+			const auto gesture = [this](const QTreeWidgetItem* const aItem) {
+				if (!Presenting && aItem != nullptr && !aItem->data(0, path_role).toString().isEmpty() && FileGesture) {
+					FileGesture(utf8(aItem->data(0, path_role).toString()));
+				}
+			};
+			connect(made, &QTreeWidget::itemClicked, this, gesture);
+			connect(made, &QTreeWidget::itemActivated, this, gesture);
 			return made;
 		};
 		const auto header = [](QLabel* const aTitle, QPushButton* const aButton) {
@@ -403,6 +412,7 @@ namespace bpr::qt {
 		present_commit();
 	}
 	void local_changes_panel::set_consent_question(std::function<bool()> aQuestion) { ConsentQuestion = std::move(aQuestion); }
+	void local_changes_panel::set_file_gesture(std::function<void(const std::string& aPath)> aGesture) { FileGesture = std::move(aGesture); }
 
 	auto local_changes_panel::select_file(const std::string& aPath) -> bool
 	{

@@ -59,6 +59,55 @@ namespace bpr::core {
 
 	auto is_feedback_report(const std::string_view aKey) noexcept -> bool { return aKey == feedback_report_key; }
 
+	auto undecided_feedback_items(const feedback_list& aList) -> std::vector<std::string>
+	{
+		auto undecided = std::vector<std::string>{ };
+		for (const auto& item : aList.Items) {
+			if (!item.Disposition) {
+				undecided.push_back(item.Id);
+			}
+		}
+		return undecided;
+	}
+
+	auto next_undecided_feedback_item(const feedback_list& aList, const std::string_view aAfter) -> feedback_undecided_step
+	{
+		const auto& items = aList.Items;
+		const auto  from  = aAfter.empty() ? items.end() : std::ranges::find(items, aAfter, &feedback_item::Id);
+		// After the item last gone to, then from the top up to and including it.
+		const auto start = from == items.end() ? std::size_t{ 0U } : static_cast<std::size_t>(std::distance(items.begin(), from)) + 1U;
+		for (auto offset = std::size_t{ 0U }; offset < items.size(); ++offset) {
+			const auto index = (start + offset) % items.size();
+			if (!items[index].Disposition) {
+				return { .Item = items[index].Id, .Wrapped = from != items.end() && start + offset >= items.size() };
+			}
+		}
+		return { };
+	}
+
+	auto undecided_feedback_words(const feedback_list& aList) -> std::string
+	{
+		if (aList.Items.empty()) {
+			return { };
+		}
+		const auto count = undecided_feedback_items(aList).size();
+		return count == 0U ? std::string{ "All decided" } : std::to_string(count) + " undecided";
+	}
+
+	auto step_report_find(const std::size_t aCount, const std::optional<std::size_t> aCurrent, const bool aForward) noexcept -> report_find_step
+	{
+		if (aCount == 0U) {
+			return { };
+		}
+		if (!aCurrent || *aCurrent >= aCount) {
+			return { .At = aForward ? std::size_t{ 0U } : aCount - 1U, .Wrapped = false };
+		}
+		if (aForward) {
+			return *aCurrent + 1U < aCount ? report_find_step{ .At = *aCurrent + 1U, .Wrapped = false } : report_find_step{ .At = std::size_t{ 0U }, .Wrapped = true };
+		}
+		return *aCurrent > 0U ? report_find_step{ .At = *aCurrent - 1U, .Wrapped = false } : report_find_step{ .At = aCount - 1U, .Wrapped = true };
+	}
+
 	auto stable_name(const feedback_suggestion_scope aScope) noexcept -> std::string_view
 	{
 		switch (aScope) {
@@ -101,30 +150,28 @@ namespace bpr::core {
 		return "none";
 	}
 
-	auto plan_feedback_suggestion(const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation, const std::string_view aItem)
-		-> std::expected<feedback_suggestion_plan, feedback_suggestion_refusal>
+	auto plan_feedback_suggestion(const feedback_list& aList, const std::string_view aItem) -> std::expected<feedback_suggestion_plan, feedback_suggestion_refusal>
 	{
 		const auto* const item = listed(aList, aItem);
 		if (item == nullptr) {
 			return std::unexpected{ feedback_suggestion_refusal::unknown_item };
 		}
-		auto plan  = feedback_suggestion_plan{ .Scope = feedback_suggestion_scope::item };
-		plan.Again = evaluation_of(aEvaluation, *item).State != feedback_evaluation_state::not_asked;
+		auto plan = feedback_suggestion_plan{ .Scope = feedback_suggestion_scope::item };
 		plan.Items.push_back(item->Id);
 		return plan;
 	}
 
-	auto plan_feedback_suggestions(const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation, const bool aAgain)
+	auto plan_feedback_suggestions(const feedback_list& aList, const std::optional<feedback_evaluation>& aEvaluation)
 		-> std::expected<feedback_suggestion_plan, feedback_suggestion_refusal>
 	{
-		auto plan = feedback_suggestion_plan{ .Scope = feedback_suggestion_scope::all, .Again = aAgain };
+		auto plan = feedback_suggestion_plan{ .Scope = feedback_suggestion_scope::all };
 		for (const auto& item : aList.Items) {
-			if (!aAgain && item.Disposition) {
+			if (item.Disposition) {
 				plan.Skipped.push_back({ .Item = item.Id, .Why = feedback_suggestion_skip::resolved });
 				continue;
 			}
 			const auto state = evaluation_of(aEvaluation, item);
-			if (!aAgain && state.State == feedback_evaluation_state::proposed && state.Current) {
+			if (state.State == feedback_evaluation_state::proposed && state.Current) {
 				plan.Skipped.push_back({ .Item = item.Id, .Why = feedback_suggestion_skip::suggested });
 				continue;
 			}
@@ -136,7 +183,7 @@ namespace bpr::core {
 		return plan;
 	}
 
-	auto begin_feedback_suggestions(feedback_suggestion_state& aState, const feedback_suggestion_scope aScope, const bool aAgain, std::vector<feedback_asked_item> aAsked)
+	auto begin_feedback_suggestions(feedback_suggestion_state& aState, const feedback_suggestion_scope aScope, std::vector<feedback_asked_item> aAsked)
 		-> std::expected<feedback_suggestion_request, feedback_suggestion_refusal>
 	{
 		if (aState.Pending) {
@@ -150,7 +197,7 @@ namespace bpr::core {
 		const auto repeated = std::ranges::unique(aAsked, std::equal_to<>{ }, &feedback_asked_item::Item);
 		aAsked.erase(repeated.begin(), repeated.end());
 		++aState.Last;
-		aState.Pending = feedback_suggestion_request{ .Id = aState.Last, .Scope = aScope, .Again = aAgain, .Asked = std::move(aAsked) };
+		aState.Pending = feedback_suggestion_request{ .Id = aState.Last, .Scope = aScope, .Asked = std::move(aAsked) };
 		return *aState.Pending;
 	}
 
@@ -247,7 +294,7 @@ namespace bpr::core {
 
 	auto suggestion_press_words(const feedback_suggestion_phase aPhase) noexcept -> std::string_view
 	{
-		return aPhase == feedback_suggestion_phase::none ? ask_for_suggestion_words : ask_again_words;
+		return aPhase == feedback_suggestion_phase::none ? suggest_answer_words : suggest_again_words;
 	}
 
 	auto feedback_chat_key(const std::string_view aItem) -> std::string

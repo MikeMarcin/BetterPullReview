@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2652",
+    "BPR-2653"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Discuss Cmd+3 does nothing; Workflow buttons in place of the Tour and Feedback drawer tabs",
+  "created": "2026-12-16T16:00:19.157878+00:00",
+  "base": "d4f8042e253488d1e555ba97351b6b86b4d279c3"
+}

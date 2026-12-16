@@ -2089,17 +2089,28 @@ auto main(int argc, char** argv) -> int
 			window->resize(size);
 			settle();
 		}
-		// The follower. The first stop's place opens its file's tab at its
-		// lines: the tour's tab stays in the strip, and beside the code the
-		// drawer's Tour tab follows the tour, with none of the writer's
-		// controls. Accept and Edit tour are the author's.
+		// The first stop's place opens its file's tab at its lines, in
+		// Author: the tour's tab stays in the strip. [[BPR-2653]] (the owner,
+		// 2026-12-16: "I'm not sure that the tour drawer tab or feedback
+		// drawer tab justify their existence anymore"; "in author that is, in
+		// review tour tab is still fine"): Author's drawer beside that code
+		// is Workflow and Agent, with no Tour tab and no follower.
 		editor->go_to_stop(stop.Stop);
 		{
 			auto* const place = editor->findChild<QLabel*>(QStringLiteral("tourStopSource"));
 			expect(place != nullptr && place->isVisibleTo(page), "the open stop shows its place");
 			place->linkActivated(QStringLiteral("stop"));
 			wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path; }, "the stop's place opens its file's tab");
-			wait([&] { return editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); }, "and the drawer's Tour tab follows the tour beside it");
+			settle();
+			expect(window->current_modality() == qt::review_modality::author && window->drawer_tabs().Context == core::drawer_context::code && !window->drawer_tabs().holds(core::drawer_tab::tour)
+					   && window->author_tabs()->isVisibleTo(run.drawer()) && window->author_tabs()->count() == 2 && window->author_tabs()->currentIndex() == 0 && !editor->isVisibleTo(run.drawer())
+					   && std::ranges::any_of(window->document_tabs()->tabs(), [](const qt::document_tab_presentation& aTab) { return aTab.Tour; }),
+				   "the place keeps Author: Workflow and Agent beside the code, no Tour tab, and the tour's tab one press back in the strip");
+			// The follower is Review's: its Tour tab follows the tour beside
+			// the code, with none of the writer's controls. Accept and Edit
+			// tour are the author's.
+			window->follow_tour();
+			wait([&] { return window->current_modality() == qt::review_modality::review && editor->mode() == qt::tour_editor_mode::route && editor->isVisibleTo(run.drawer()); }, "and Review's Tour tab follows the tour beside it");
 			expect(window->tour_drawer_content() == core::tour_drawer_content::follower, "beside a file's tab the drawer holds the follower");
 			const auto hidden = [&](const QString& aName) {
 				const auto parts = run.drawer()->findChildren<QWidget*>(aName);
@@ -2155,16 +2166,25 @@ auto main(int argc, char** argv) -> int
 			const auto isTour   = [](const qt::document_tab_presentation& aTab) { return aTab.Tour; };
 			const auto isFile   = [](const qt::document_tab_presentation& aTab) { return !aTab.Report && !aTab.Tour; };
 			const auto context  = [&] { return window->drawer_tabs().Context; };
-			// The tour's tab is in front, in Review, with the whole tour's
-			// chat open: Tour alone.
+			// [[BPR-2644]]. The owner, 2026-12-16: "The tour tab closes but
+			// tour tab stays open in review and discuss when it should be
+			// author only." Review has no tour's tab; Author brings it back
+			// in front, with the whole tour's chat open: Tour alone.
+			expect(!window->tour_tab_shown() && std::ranges::none_of(strip->tabs(), isTour) && !chat->isVisibleTo(run.drawer()), "Review takes the tour's tab out of the strip, and its chat with it");
+			window->choose_modality(qt::review_modality::author);
+			wait([&] { return window->tour_tab_shown(); }, "Author brings the tour's tab back in front");
+			settle();
 			expect(window->tour_tab_shown() && context() == core::drawer_context::tour && shown_tray_tabs(*window) == std::vector{ 1 } && chat->isVisibleTo(run.drawer()) && chat->current() == std::optional{ whole },
-				   "in Review too the tour's tab has Tour alone beside it, with the whole tour's chat");
+				   "back in Author the tour's tab has Tour alone beside it, with the whole tour's chat");
 			chat->composer()->setPlainText(QStringLiteral("A tour question half typed"));
 			auto width = run.drawer()->width();
 
-			// The file's tab: Review's tabs. The tour was last followed
-			// beside the code, so Tour is in front there; then the Agent tab,
-			// its thread read from its start and a question half typed.
+			// The file's tab, in Review: Review's tabs. The tour was last
+			// followed beside the code, so Tour is in front there; then the
+			// Agent tab, its thread read from its start and a question half
+			// typed.
+			window->choose_modality(qt::review_modality::review);
+			settle();
 			front("a file's tab", isFile);
 			wait([&] { return !window->tour_tab_shown() && !window->report_shown() && window->active_document_path() == path; }, "the renderer's tab comes in front");
 			settle();
@@ -2202,8 +2222,10 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::chat; }, "the report's chat opens from its row");
 			item->composer()->setPlainText(QStringLiteral("A follow-up half typed"));
 
-			// The tour's tab: Tour alone, with the whole tour's chat open as
-			// it was left and its words half typed.
+			// The tour's tab, in Author: Tour alone, with the whole tour's
+			// chat open as it was left and its words half typed.
+			window->choose_modality(qt::review_modality::author);
+			settle();
 			front("the tour's tab", isTour);
 			wait([&] { return window->tour_tab_shown() && !window->report_shown(); }, "the tour's tab comes in front");
 			settle();
@@ -2226,8 +2248,11 @@ auto main(int argc, char** argv) -> int
 			item->close_button()->click();
 			wait([&] { return !item->isVisibleTo(run.drawer()) && reportList->page() == core::report_chats_page::list; }, "the report's chat closes to its list");
 
-			// The file again: on the Agent tab, its thread where it was read
-			// and the question half typed.
+			// The file again, in Review: on the Agent tab, its thread where it
+			// was read and the question half typed.
+			window->choose_modality(qt::review_modality::review);
+			settle();
+			expect(std::ranges::none_of(strip->tabs(), isTour), "Review takes the tour's tab out of the strip again");
 			front("a file's tab", isFile);
 			wait([&] { return !window->tour_tab_shown() && !window->report_shown() && window->active_document_path() == path; }, "the renderer's tab comes in front again");
 			settle();
@@ -2239,6 +2264,8 @@ auto main(int argc, char** argv) -> int
 			// A person's gesture for a tab the document's drawer does not
 			// hold: Open Agent beside the tour's tab brings the file's tab in
 			// front, with the Agent beside it. Nothing else leaves a document.
+			window->choose_modality(qt::review_modality::author);
+			settle();
 			front("the tour's tab", isTour);
 			wait([&] { return window->tour_tab_shown(); }, "the tour's tab comes in front once more");
 			settle();
@@ -2253,6 +2280,9 @@ auto main(int argc, char** argv) -> int
 		window->open_agent_question();
 		wait([&] { return !window->tour_tab_shown() && window->active_document_path() == path && window->drawer_tabs().Context == core::drawer_context::code && tab->isVisibleTo(run.drawer()); },
 			 "Open Agent beside the tour's tab brings the file's tab in front with the Agent beside it");
+		// The rest of the course is the reviewer's side of the window again.
+		window->choose_modality(qt::review_modality::review);
+		settle();
 		const auto mode      = [&] { return tab->session_notice(); };
 		const auto historyIn = [&] { return mode() != nullptr && !tab->ask_button()->property("conversationLoading").toBool(); };
 		const auto selected  = [&] {

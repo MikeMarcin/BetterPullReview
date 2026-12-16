@@ -42,9 +42,24 @@ run on the draft's `feedback` conversation, the same quoted data and the
 same proposals. Its answer replaces the proposals of the items it asked
 about and no others, where Evaluate feedback and Iterate… replace the whole
 evaluation. Ask for all passes over an item with a disposition or a current
-suggestion; Ask again for all does not. Details and the report they are
-shown in are in
+suggestion; Ask again for all does not. The owner rejected that look the
+same day ([[BPR-2639]]): the item's ask is a glyph beside its disposition,
+Ask for all is **Address all**, and Ask again for all is removed. Details
+and the report they are shown in are in
 [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-feedback-is-a-report-in-a-document-tab-2026-12-15).
+
+## Owner correction: the report opens from the Workflow (2026-12-16)
+
+The owner: "I'm not sure that the tour drawer tab or feedback drawer tab
+justify their existence anymore. Both could just be opened from a button in
+workflow I think." And: "in author that is, in review tour tab is still
+fine." [[BPR-2653]] removes Author's Feedback tab from the drawer; the
+report this RFC's evaluation, fixes and replies are read in opens from the
+**Feedback** row of Author's Workflow checklist, which says the stage and
+what is left. Evaluate feedback, Fix accepted items and Draft replies, their
+prompts and what each run may read or change are unchanged, and no run is
+started from the row. Details are in
+[RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-authors-drawer-has-no-feedback-tab-the-report-opens-from-the-workflow-2026-12-16).
 
 ## Problem and grounded current behavior
 

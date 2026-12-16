@@ -167,6 +167,10 @@ namespace bpr::app {
 		if (PrivateReview) {
 			PrivateReview->shutdown();
 		}
+		// [[BPR-2651]]. No card changes after this; the store closes on its lane.
+		if (ServerOffHunkFacts) {
+			ServerOffHunkFacts->shutdown();
+		}
 		Profile->WorkbenchPreferences->unsubscribe(WritingHookSubscription);
 #if defined(BPR_AGENT_INTEGRATIONS)
 		if (ClaudeWrapperEditor) {
@@ -336,6 +340,7 @@ namespace bpr::app {
 			|| (TourHost && !TourHost->is_quiescent())
 			|| (DraftDesktop && !DraftDesktop->is_quiescent())
 			|| (DescriptionDraft && !DescriptionDraft->is_quiescent()) || (FollowUp && !FollowUp->is_quiescent())
+			|| (ServerOffHunkFacts && !ServerOffHunkFacts->is_quiescent())
 #if defined(BPR_AGENT_INTEGRATIONS)
 			|| (ClaudeWrapperEditor && !ClaudeWrapperEditor->is_quiescent())
 			|| (AgentSetup && !AgentSetup->is_quiescent())

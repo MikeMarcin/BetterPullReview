@@ -320,13 +320,16 @@ try {
 	auto* const changes = page->local_changes();
 	auto* const tabs    = window.file_search_tabs();
 	auto* const viewer  = window.comparison_surface();
-	// [[BPR-2196]]. A local draft opens in Author, the author's mode: This
-	// update (the Changes tab) in place of Files and Search, and the picker's Edit.
+	// [[BPR-2196]]. A local draft opens in Author, the author's mode, on This
+	// update (the Changes tab), with the picker's Edit.
+	// [[BPR-2642]]. Files and Search stand beside it (the owner, 2026-12-15:
+	// "I also seemingly don't have files or search in author anymore").
 	expect(window.showing_local_draft() && page->projection().Draft && window.current_modality() == qt::review_modality::author,
 		   "the local draft opens in the pull request window's own review surface, in Author");
 	expect(window.local_changes_tab() > 1 && tabs->isTabVisible(window.local_changes_tab()) && tabs->currentIndex() == window.local_changes_tab()
-			   && tabs->tabText(window.local_changes_tab()) == QStringLiteral("This update") && !tabs->isTabVisible(0) && !tabs->isTabVisible(1),
-		   "Author's left drawer is This update");
+			   && tabs->tabText(window.local_changes_tab()) == QStringLiteral("This update") && tabs->isTabVisible(0) && tabs->isTabVisible(1) && tabs->tabText(0) == QStringLiteral("Files")
+			   && tabs->tabText(1) == QStringLiteral("Search"),
+		   "Author's left drawer opens on This update, with Files and Search beside it");
 	expect(window.review_view_picker()->author() && page->branch_button()->isVisible(), "author state: the branch and the picker's Edit");
 	// Review is for reading again: the pull request's Files and Search, no Changes and no Edit.
 	window.choose_modality(qt::review_modality::review, core::workbench_modality_entry::choose);

@@ -1146,6 +1146,7 @@ namespace bpr::qt {
 	{
 		AuthorMode = aAuthorMode;
 		WorkflowArea->present_tour(aAuthorMode.Tour);
+		WorkflowArea->present_feedback(aAuthorMode.Feedback);
 		WorkflowArea->present_checklist(aAuthorMode.Checklist, aAuthorMode.Case);
 		present_handoff();
 	}

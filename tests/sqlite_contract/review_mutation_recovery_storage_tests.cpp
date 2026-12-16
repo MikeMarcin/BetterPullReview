@@ -1090,11 +1090,52 @@ namespace {
 			expect(std::ranges::all_of(results, [](const int aResult) { return aResult == -1; }), "every concurrent first open of one journal succeeds");
 		}
 	}
+
+	/// [[BPR-2651]]. A journal already at this build's schema is opened by
+	/// reading: no store's open commits a change to it. Each open used to
+	/// restamp the version it had read, a write transaction and an fsync on
+	/// every open, taken behind the journal's writers. SQLite's
+	/// `PRAGMA data_version` moves on a connection only when another
+	/// connection commits a change, so a connection held across the opens
+	/// counts them.
+	void test_reopening_a_current_journal_writes_nothing()
+	{
+		temporary_directory directory;
+		const auto          config = configuration(directory);
+		expect(adapters::sqlite::make_review_mutation_recovery_store(config).has_value(), "the first open establishes the journal and its scope");
+		::sqlite3* watcher = nullptr;
+		expect(::sqlite3_open_v2(database_path(directory).string().c_str(), &watcher, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK, "a watching connection opens the journal");
+		const auto dataVersion = [watcher] {
+			auto statement = static_cast<::sqlite3_stmt*>(nullptr);
+			expect(::sqlite3_prepare_v2(watcher, "PRAGMA data_version", -1, &statement, nullptr) == SQLITE_OK && ::sqlite3_step(statement) == SQLITE_ROW, "the journal's data version reads");
+			const auto version = ::sqlite3_column_int64(statement, 0);
+			static_cast<void>(::sqlite3_finalize(statement));
+			return version;
+		};
+		const auto established = dataVersion();
+		{
+			const auto profile    = adapters::sqlite::make_profile_off_hunk_fact_store(directory.Path);
+			const auto facts      = adapters::sqlite::make_off_hunk_fact_store(config);
+			const auto mutation   = adapters::sqlite::make_review_mutation_recovery_store(config);
+			const auto submission = adapters::sqlite::make_review_submission_recovery_store(config);
+			expect(profile.has_value() && facts.has_value() && mutation.has_value() && submission.has_value(), "every store reopens the current journal");
+			expect(dataVersion() == established, "and none of the opens commits a change to it");
+		}
+		// The control: the same watcher does see a store's write.
+		{
+			const auto facts = adapters::sqlite::make_off_hunk_fact_store(config);
+			const auto key   = application::off_hunk_fact_key{ .Scope = { .Profile = 2U, .Host = "ghe.example.com", .Account = 21U, .RepositoryDatabaseId = 7U }, .Operation = core::off_hunk_fact_operation::single_comment, .ProfileRevision = 4U, .Product = core::github_server_product::github_enterprise_server, .ServerVersion = "3.20.8", .ApiVersion = 20221128U, .ClassifierRevision = 2U };
+			const auto fact  = application::off_hunk_fact{ .Observation = *core::learn_off_hunk_fact(core::off_hunk_answer::created, 1'000), .Repository = "octo-org/review-repository", .PullRequest = 125U, .Path = "src/review.cpp", .Line = 13U };
+			expect(facts.has_value() && (*facts)->record(key, fact).has_value() && dataVersion() != established, "a recorded fact moves the journal's data version");
+		}
+		static_cast<void>(::sqlite3_close_v2(watcher));
+	}
 } // namespace
 
 auto main() -> int
 try {
 	test_concurrent_first_opens_of_one_journal();
+	test_reopening_a_current_journal_writes_nothing();
 	test_logical_publication_transitions_and_restart();
 	test_a_base_side_publication_keeps_its_side();
 	test_a_placed_publication_keeps_its_remote_line();

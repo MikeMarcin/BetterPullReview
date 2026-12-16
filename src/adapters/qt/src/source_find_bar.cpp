@@ -256,7 +256,7 @@ namespace bpr::qt {
 		Compact = false;
 		layout()->setSpacing(2);
 		adapt_font();
-		Selection->setVisible(true);
+		Selection->setVisible(!Page);
 		if (measure() <= aAvailable) {
 			return minimumSizeHint().width();
 		}
@@ -350,7 +350,7 @@ namespace bpr::qt {
 		// (owner, 2026-10-14), so only Whole Word and Find in Selection have keys.
 		case Qt::Key_W: return toggle_option(source_find_option::whole_word);
 		case Qt::Key_L:
-			if (Files || !Selection->isEnabled()) {
+			if (Files || Page || !Selection->isEnabled()) {
 				return false;
 			}
 			Selection->toggle();
@@ -462,6 +462,19 @@ namespace bpr::qt {
 		setAccessibleDescription(ScopeText + QStringLiteral(" source"));
 		Selection->setEnabled(aHasSelection || Selection->isChecked());
 		Selection->setToolTip(aHasSelection ? QStringLiteral("Find in Selection") : QStringLiteral("Find in Selection: %1").arg(std::move(aReason)));
+	}
+	void source_find_bar::set_page_scope(const QString& aName)
+	{
+		// The same panel over a page of words: no pattern language and no
+		// selection scope, which are a source pane's.
+		Page      = true;
+		ScopeText = aName;
+		setAccessibleName(tr("Find in the %1").arg(aName));
+		setAccessibleDescription(aName);
+		Query->setAccessibleDescription(tr("Find words in the %1. Enter next match; Shift+Enter previous; Option+W toggles Whole Word; Escape closes Find.").arg(aName));
+		Regex->hide();
+		Selection->hide();
+		Selection->setEnabled(false);
 	}
 	auto source_find_bar::query() const -> std::string
 	{
@@ -591,7 +604,7 @@ namespace bpr::qt {
 		Next->setEnabled(aProjection.CurrentMatch.has_value());
 		if (StatusText != words || Error != error) {
 			set_status(words, compact, error);
-			Count->setAccessibleDescription(ScopeText + QStringLiteral(" source. ") + words);
+			Count->setAccessibleDescription(ScopeText + (Page ? QStringLiteral(". ") : QStringLiteral(" source. ")) + words);
 			if (!Files) {
 				auto announcement = QAccessibleAnnouncementEvent{ Count, Count->accessibleDescription() };
 				announcement.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);

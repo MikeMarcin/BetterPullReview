@@ -22,6 +22,7 @@
 #include "workbench_window_support.hpp"
 
 #include <QAbstractButton>
+#include <QAbstractScrollArea>
 #include <QAccessible>
 #include <QAccessibleAnnouncementEvent>
 #include <QAction>
@@ -532,9 +533,44 @@ namespace bpr::qt {
 		// The action flips its own check when triggered; the core decides,
 		// so what it last decided is shown again and only the gesture leaves.
 		apply_drawers_toggle();
-		if (Dispatch && ToggleDrawersAction->isEnabled()) {
+		if (!ToggleDrawersAction->isEnabled()) {
+			return;
+		}
+		// [[BPR-2645]]. A local draft's drawers are the window's own and
+		// nothing of them reaches the core, so its Hide Drawers was never
+		// offered: Command-B did nothing in a draft in any mode. The core
+		// still decides: its own transition runs on the draft's drawers and
+		// what it hid, and the window keeps what it decided.
+		if (LocalDraftShown) {
+			auto       drawers = local_drawers_state();
+			const auto output  = core::transition(drawers, core::toggle_workbench_drawers_intent{ });
+			if (output.Reason == core::workbench_reason_code::none) {
+				auto* const held           = drawer_holding_focus();
+				DrawerStates.Files         = drawers.FilesDrawer;
+				DrawerStates.Conversations = drawers.ConversationsDrawer;
+				LocalHiddenDrawers         = drawers.HiddenDrawers;
+				apply_drawer_layout();
+				keep_focus_out_of_hidden_drawers(held);
+				update_action_state();
+			}
+			return;
+		}
+		if (Dispatch) {
 			Dispatch(core::toggle_workbench_drawers_intent{ });
 		}
+	}
+
+	auto workbench_window::local_drawers_state() const -> core::workbench_interaction_state
+	{
+		// A draft has Files and Comments; Repositories stay closed in it.
+		auto state                = core::workbench_interaction_state{ };
+		state.Modality            = core::workbench_modality::review;
+		state.ReviewEntered       = true;
+		state.FilesDrawer         = DrawerStates.Files;
+		state.ConversationsDrawer = DrawerStates.Conversations;
+		state.RepositoriesDrawer  = core::workbench_drawer_state::collapsed;
+		state.HiddenDrawers       = LocalHiddenDrawers;
+		return state;
 	}
 
 	void workbench_window::apply_drawers_toggle()
@@ -559,14 +595,15 @@ namespace bpr::qt {
 			&& !open(DrawerStates.Repositories);
 		ToggleDrawersAction->setChecked(hidden);
 		// The tooltip names what Show brings back, left to right.
-		auto names = QStringList{ };
-		if (open(DrawerRestore.Drawers.Repositories)) {
+		const auto restore = LocalDraftShown ? core::project_workbench_drawer_restore(local_drawers_state()) : DrawerRestore;
+		auto       names   = QStringList{ };
+		if (open(restore.Drawers.Repositories)) {
 			names.push_back(QStringLiteral("Repositories"));
 		}
-		if (open(DrawerRestore.Drawers.Files)) {
+		if (open(restore.Drawers.Files)) {
 			names.push_back(QStringLiteral("Files"));
 		}
-		if (open(DrawerRestore.Drawers.Conversations)) {
+		if (open(restore.Drawers.Conversations)) {
 			names.push_back(QStringLiteral("Comments"));
 		}
 		const auto last   = names.isEmpty() ? QStringLiteral("the drawers") : names.takeLast();
@@ -613,6 +650,17 @@ namespace bpr::qt {
 		// [[BPR-1295]]. Hiding the drawer that held focus would otherwise hand
 		// it to whatever Qt finds next; the code is where the room went.
 		if (aHeld == nullptr || aHeld->isVisible() || ComparisonSurface == nullptr) {
+			return;
+		}
+		// [[BPR-2645]]. With a report's page in front the code is hidden, so
+		// the page takes the keyboard: its scrolling list, where it reads.
+		for (auto* const page : { static_cast<QWidget*>(ReportView), AuthorFeedbackPage }) {
+			if (page == nullptr || !page->isVisible()) {
+				continue;
+			}
+			const auto lists = page->findChildren<QAbstractScrollArea*>();
+			const auto found = std::ranges::find_if(lists, [](const QAbstractScrollArea* aList) { return aList->isVisible() && aList->focusPolicy() != Qt::NoFocus; });
+			(found != lists.end() ? static_cast<QWidget*>(*found) : page)->setFocus(Qt::OtherFocusReason);
 			return;
 		}
 		for (auto* const pane : { static_cast<QWidget*>(ComparisonSurface->right_pane()), static_cast<QWidget*>(ComparisonSurface->left_pane()) }) {
@@ -681,6 +729,9 @@ namespace bpr::qt {
 		if (LocalDraftShown && aIndex < 2U) {
 			auto& state = aIndex == 0U ? DrawerStates.Files : DrawerStates.Conversations;
 			state       = state == core::workbench_drawer_state::expanded ? core::workbench_drawer_state::collapsed : core::workbench_drawer_state::expanded;
+			// As in the core: a drawer opened or closed by hand drops what
+			// Hide Drawers hid ([[BPR-2645]]).
+			LocalHiddenDrawers.reset();
 			apply_drawer_layout();
 			update_action_state();
 			return;
@@ -1902,9 +1953,20 @@ namespace bpr::qt {
 		// A local draft has no core workbench: its arrows, drawers and layout
 		// are the window's own while it shows.
 		if (LocalDraftShown) {
-			using id         = core::workbench_command_id;
+			using id = core::workbench_command_id;
+			// [[BPR-2645]]. Hide Drawers is the draft's too, in Review and
+			// Author; its Overview shows no drawer, as a pull request's keeps
+			// every one closed.
+			if (aId == id::toggle_drawers && local_overview()) {
+				return core::workbench_command_projection{ .Id = aId, .Enabled = false, .DisabledReason = core::workbench_reason_code::overview_keeps_drawers_collapsed };
+			}
+			// [[BPR-2652]]. In the draft's Discuss, as in a pull request's,
+			// the conversation is the page.
+			if (aId == id::toggle_drawers && !showing_home() && Modality != nullptr && Modality->current() == review_modality::discuss) {
+				return core::workbench_command_projection{ .Id = aId, .Enabled = false, .DisabledReason = core::workbench_reason_code::discuss_shows_the_conversation };
+			}
 			const auto local = aId == id::previous_file || aId == id::next_file || aId == id::previous_change || aId == id::next_change || aId == id::toggle_files_drawer
-				|| aId == id::toggle_conversations_drawer || aId == id::toggle_one_pane || aId == id::toggle_line_numbers
+				|| aId == id::toggle_conversations_drawer || aId == id::toggle_drawers || aId == id::toggle_one_pane || aId == id::toggle_line_numbers
 				|| ((aId == id::first_change || aId == id::last_change) && ComparisonSurface != nullptr && ComparisonSurface->current_result());
 			return core::workbench_command_projection{ .Id = aId, .Enabled = local, .DisabledReason = local ? core::workbench_reason_code::none : core::workbench_reason_code::no_active_workbench };
 		}

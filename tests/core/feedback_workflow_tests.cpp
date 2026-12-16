@@ -222,6 +222,86 @@ namespace {
 		expect(core::decode_local_draft(core::encode_local_draft(*revised))->Evaluation == revised->Evaluation, "the stored form keeps the rounds");
 		expect(core::encode_local_draft(first_round()).find("\"words\"") == std::string::npos, "a first round is stored as before");
 	}
+
+	/// [[BPR-2653]]. The owner, 2026-12-16, of Author's Tour and Feedback
+	/// drawer tabs: "Both could just be opened from a button in workflow I
+	/// think." Feedback's row of the Workflow checklist says what the tab's
+	/// summary said: the stage, what is left, and a recovery task.
+	void test_the_workflow_row()
+	{
+		using row       = core::feedback_workflow_row;
+		const auto read = source();
+		const auto list = core::select_feedback_items(read, { });
+		expect(list.Items.size() == 4U, "the read lists four items to answer");
+
+		expect(core::decide_feedback_workflow_row(false, &list, feedback_stage::proposal, true) == row{ }, "a draft not on GitHub has no Feedback row");
+		expect(core::feedback_row_words(row{ }).empty(), "and nothing to say");
+
+		const auto unread = core::decide_feedback_workflow_row(true, nullptr, feedback_stage::feedback, false);
+		expect(unread.Shown && !unread.Read && unread.ToAnswer == 0U && core::feedback_row_words(unread) == "Not read yet", "before the pull request's feedback is read the row says so");
+
+		const auto first = core::decide_feedback_workflow_row(true, &list, feedback_stage::feedback, false);
+		expect(first.Shown && first.Read && first.Conversations && first.Stage == feedback_stage::feedback && first.ToAnswer == 4U && first.Undecided == 4U && !first.Recovery,
+			   "the items as read: four to answer, none decided");
+		expect(core::feedback_row_words(first) == "The feedback, 4 to answer", "with nothing decided the row counts what is to answer");
+
+		// One disposition chosen by hand: three are left to decide.
+		const auto start = draft();
+		const auto hand  = core::set_feedback_disposition(start, start.Version, "check:build", feedback_disposition::fix, "run-1", 250);
+		expect(hand.has_value(), "a disposition set by hand");
+		const auto some     = core::select_feedback_items(read, hand->Feedback);
+		const auto proposal = core::decide_feedback_workflow_row(true, &some, feedback_stage::proposal, false);
+		expect(proposal.ToAnswer == 4U && proposal.Undecided == 3U && core::feedback_row_words(proposal) == "The proposal, 4 to answer, 3 undecided", "the stage, what is to answer and what is undecided");
+
+		auto decided = some;
+		for (auto& item : decided.Items) {
+			item.Disposition = feedback_disposition::fix;
+		}
+		const auto changes = core::decide_feedback_workflow_row(true, &decided, feedback_stage::changes_and_replies, false);
+		expect(changes.Undecided == 0U && core::feedback_row_words(changes) == "Changes and replies, 4 to answer, all decided", "every item decided");
+
+		auto none        = core::feedback_list{ };
+		none.ThreadsRead = true;
+		expect(core::feedback_row_words(core::decide_feedback_workflow_row(true, &none, feedback_stage::feedback, false)) == "Nothing to answer", "a read with nothing to answer");
+		expect(core::feedback_row_words(core::decide_feedback_workflow_row(true, &none, feedback_stage::published, false)) == "Published", "a response published, nothing new since");
+		expect(core::feedback_row_words(core::decide_feedback_workflow_row(true, &none, feedback_stage::changes_and_replies, false)) == "Changes and replies", "commits not pushed with nothing left to answer");
+		none.ThreadsRead = false;
+		const auto blind = core::decide_feedback_workflow_row(true, &none, feedback_stage::feedback, false);
+		expect(!blind.Conversations && core::feedback_row_words(blind) == "Conversations not read", "a read GitHub gave no conversations claims nothing");
+
+		// In the checklist: at the head of what is on GitHub, before the
+		// update and the push that send what answering it makes.
+		auto checklist          = core::author_checklist{ };
+		checklist.Rows          = { { .Id = "context", .Task = "Gather context", .Section = core::checklist_section::prepare },
+									{ .Id = "tour", .Task = "Review tour", .Section = core::checklist_section::prepare },
+									{ .Id = "update-from-target", .Task = "Update from main", .Section = core::checklist_section::publish },
+									{ .Id = "push", .Task = "Your commits are on GitHub", .Section = core::checklist_section::publish },
+									{ .Id = "pull-request", .Task = "The pull request is on GitHub", .Section = core::checklist_section::publish } };
+		checklist.Ready         = true;
+		checklist.RequiredUnmet = 0U;
+		const auto listed       = core::with_feedback_row(checklist, first);
+		expect(listed.Rows.size() == 6U && listed.Rows[2].Id == core::feedback_checklist_row_id && listed.Rows[2].Task == "Feedback" && listed.Rows[2].Section == core::checklist_section::publish
+				   && listed.Rows[2].Runner == core::checklist_runner::author && !listed.Rows[2].Required && listed.Rows[3].Id == "update-from-target",
+			   "the Feedback row heads what is on GitHub, after preparation and before the update and the push");
+		expect(listed.Ready && listed.RequiredUnmet == 0U, "and holds nothing back");
+		expect(core::with_feedback_row(checklist, row{ }) == checklist, "no row where it is not shown");
+		const auto mark = [&checklist](const row& aRow) { return core::with_feedback_row(checklist, aRow).Rows[2].Mark; };
+		expect(mark(unread) == core::checklist_mark::not_yet && mark(first) == core::checklist_mark::not_yet, "nothing read, or items waiting at the first stage: not yet");
+		expect(mark(proposal) == core::checklist_mark::in_hand && mark(changes) == core::checklist_mark::in_hand, "a proposal, or changes and replies: under way");
+		expect(mark(core::decide_feedback_workflow_row(true, &none, feedback_stage::published, false)) == core::checklist_mark::observed, "published is seen done");
+		expect(mark(blind) == core::checklist_mark::not_yet, "conversations not read: nothing is seen done");
+		none.ThreadsRead = true;
+		expect(mark(core::decide_feedback_workflow_row(true, &none, feedback_stage::feedback, false)) == core::checklist_mark::observed, "a read that found nothing to answer is seen done");
+		const auto recovery = core::decide_feedback_workflow_row(true, &list, feedback_stage::proposal, true);
+		expect(recovery.Recovery && mark(recovery) == core::checklist_mark::stopped && core::feedback_row_words(recovery) == "The proposal, 4 to answer, 4 undecided",
+			   "a recovery task stops the row, whatever the stage, and the row still says where Feedback stands");
+		expect(mark(core::decide_feedback_workflow_row(true, nullptr, feedback_stage::feedback, true)) == core::checklist_mark::stopped, "also before anything is read");
+		// A checklist of preparation alone: the row goes last.
+		auto bare = core::author_checklist{ };
+		bare.Rows = { { .Id = "worktree", .Task = "Your worktree", .Section = core::checklist_section::prepare } };
+		expect(core::with_feedback_row(bare, first).Rows.back().Id == core::feedback_checklist_row_id, "with nothing on GitHub listed the row goes last");
+		expect(core::open_feedback_report_words == "Open Feedback Report", "the row's one button's name");
+	}
 } // namespace
 
 int main()
@@ -230,6 +310,7 @@ int main()
 	test_currency_and_press();
 	test_fix_the_failure();
 	test_iteration();
+	test_the_workflow_row();
 	std::cout << "feedback-workflow-tests:pass\n";
 	return EXIT_SUCCESS;
 }

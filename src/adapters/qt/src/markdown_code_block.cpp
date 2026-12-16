@@ -308,10 +308,35 @@ namespace bpr::qt::detail {
 		return headerFont;
 	}
 
-	auto markdown_code_block::header_height() const -> int
+	auto markdown_code_block::header_row_height() const -> int
 	{
 		return std::max(tool_side, static_cast<int>(std::ceil(QFontMetricsF{ header_font() }.height()))) + 8;
 	}
+
+	auto markdown_code_block::actions_width() const -> int
+	{
+		auto wide = 0;
+		for (auto* const action : Actions) {
+			wide += std::max(tool_side, action->sizeHint().width()) + 2;
+		}
+		return std::max(0, wide - 2);
+	}
+
+	auto markdown_code_block::actions_below(const int aWidth) const -> bool
+	{
+		// The actions sit right to left before Wrap while the code glyph keeps
+		// its place; past that a large text or a narrow drawer cut the first
+		// off at the box's edge, and they take a row under the name instead.
+		const auto wrapLeft = aWidth - 6 - 2 * tool_side - 2;
+		return !Actions.empty() && wrapLeft - 4 - actions_width() < inset + static_cast<int>(std::ceil(glyph_side));
+	}
+
+	auto markdown_code_block::header_height_for(const int aWidth) const -> int
+	{
+		return header_row_height() + (actions_below(aWidth) ? tool_side + 6 : 0);
+	}
+
+	auto markdown_code_block::header_height() const -> int { return header_height_for(width()); }
 
 	auto markdown_code_block::height_for(const int aWidth) const -> int
 	{
@@ -335,7 +360,7 @@ namespace bpr::qt::detail {
 			const auto transient = Editor->style()->styleHint(QStyle::SH_ScrollBar_Transient, nullptr, Editor->horizontalScrollBar()) != 0;
 			bar                  = transient ? 4 : Editor->horizontalScrollBar()->sizeHint().height();
 		}
-		return header_height() + code_top + static_cast<int>(std::ceil(content)) + bar + code_foot;
+		return header_height_for(aWidth) + code_top + static_cast<int>(std::ceil(content)) + bar + code_foot;
 	}
 
 	void markdown_code_block::copy_code()
@@ -364,16 +389,22 @@ namespace bpr::qt::detail {
 	void markdown_code_block::arrange()
 	{
 		const auto header = header_height();
-		const auto top    = (header - tool_side) / 2;
+		const auto row    = header_row_height();
+		const auto top    = (row - tool_side) / 2;
 		Copy->move(width() - 6 - tool_side, top);
 		Wrap->move(width() - 6 - 2 * tool_side - 2, top);
-		// [[BPR-2227]]. A Feature block's actions, right to left before Wrap.
-		auto right = Wrap->x() - 4;
+		// [[BPR-2227]]. A Feature block's actions, right to left before Wrap,
+		// or on their own row under it when they do not fit there.
+		for (auto* const action : Actions) {
+			action->setFont(header_font());
+		}
+		const auto below     = actions_below(width());
+		auto       right     = below ? width() - 6 : Wrap->x() - 4;
+		const auto actionTop = below ? row + 3 : top;
 		for (auto action = Actions.rbegin(); action != Actions.rend(); ++action) {
-			(*action)->setFont(header_font());
 			const auto wide = std::max(tool_side, (*action)->sizeHint().width());
 			right -= wide;
-			(*action)->setGeometry(right, top, wide, tool_side);
+			(*action)->setGeometry(right, actionTop, wide, tool_side);
 			right -= 2;
 		}
 		const auto gutter = gutter_width();
@@ -421,9 +452,10 @@ namespace bpr::qt::detail {
 		painter.setBrush(Qt::NoBrush);
 		painter.drawPath(shape);
 		// The code glyph and the language.
+		const auto row  = static_cast<qreal>(header_row_height());
 		const auto unit = glyph_side / 24.0;
 		const auto left = static_cast<qreal>(inset);
-		const auto top  = (header - glyph_side) / 2.0;
+		const auto top  = (row - glyph_side) / 2.0;
 		painter.save();
 		painter.translate(left, top);
 		painter.setPen(QPen{ muted, glyph_side / 13.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin });
@@ -435,13 +467,13 @@ namespace bpr::qt::detail {
 		painter.restore();
 		const auto headerFont = header_font();
 		const auto textLeft   = left + glyph_side + 6.0;
-		const auto textRight  = static_cast<qreal>(Actions.empty() ? Wrap->x() : Actions.front()->x()) - 6.0;
+		const auto textRight  = static_cast<qreal>(Actions.empty() || actions_below(width()) ? Wrap->x() : Actions.front()->x()) - 6.0;
 		painter.setFont(headerFont);
 		const auto metrics = QFontMetricsF{ headerFont };
 		if (Title.isEmpty()) {
 			painter.setPen(muted);
 			const auto shown = metrics.elidedText(Language, Qt::ElideRight, std::max(0.0, textRight - textLeft));
-			painter.drawText(QRectF{ textLeft, 0.0, std::max(0.0, textRight - textLeft), header }, Qt::AlignLeft | Qt::AlignVCenter, shown);
+			painter.drawText(QRectF{ textLeft, 0.0, std::max(0.0, textRight - textLeft), row }, Qt::AlignLeft | Qt::AlignVCenter, shown);
 		} else {
 			// [[BPR-2227]]. A Feature block names itself in the code's own ink,
 			// then its place in the header's muted ink; the place gives way
@@ -449,11 +481,11 @@ namespace bpr::qt::detail {
 			const auto room  = std::max(0.0, textRight - textLeft);
 			const auto title = metrics.elidedText(Title, Qt::ElideRight, room);
 			painter.setPen(ink);
-			painter.drawText(QRectF{ textLeft, 0.0, room, header }, Qt::AlignLeft | Qt::AlignVCenter, title);
+			painter.drawText(QRectF{ textLeft, 0.0, room, row }, Qt::AlignLeft | Qt::AlignVCenter, title);
 			const auto used = metrics.horizontalAdvance(title) + 8.0;
 			if (!Place.isEmpty() && room - used > metrics.averageCharWidth() * 4.0) {
 				painter.setPen(muted);
-				painter.drawText(QRectF{ textLeft + used, 0.0, room - used, header }, Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(Place, Qt::ElideMiddle, room - used));
+				painter.drawText(QRectF{ textLeft + used, 0.0, room - used, row }, Qt::AlignLeft | Qt::AlignVCenter, metrics.elidedText(Place, Qt::ElideMiddle, room - used));
 			}
 		}
 		// The gutter: each line's number at its line's top, right-aligned
@@ -569,7 +601,14 @@ namespace bpr::qt::detail {
 			if (entry.Framed && found != Boxes.end() && !found->second.isNull()) {
 				const auto dress = Dresser ? Dresser(entry.Fence) : std::nullopt;
 				changed |= aCode.set_change_path(entry.Fence.Ordinal, dress ? dress->SyntaxPath : std::string{ });
-				found->second->set_dress(dress);
+				auto* const box    = found->second.data();
+				const auto  before = box->height_for(box->width());
+				box->set_dress(dress);
+				// A new action's words can move the actions to a row of their
+				// own, or back: the box's place is measured again.
+				if (box->height_for(box->width()) != before) {
+					reflow(static_cast<int>(entry.Fence.Ordinal));
+				}
 			}
 		}
 		return changed;

@@ -159,8 +159,13 @@ class QToolBar;
 class QToolButton;
 class QVBoxLayout;
 
+namespace bpr::core {
+	enum class find_key_owner : std::uint8_t;
+}
+
 namespace bpr::qt {
 	class compose_review_sheet;
+	class report_page_find;
 	class replies_sheet;
 	class home_babysitting_section;
 	class prepared_answer_mark;
@@ -1444,9 +1449,13 @@ namespace bpr::qt {
 		void close_tour_tab();
 		/// \brief RFC-BPR-0133 ([[BPR-2448]]). Follows the tour in the
 		/// drawer's Tour tab, beside the code: the drawer open on Tour, in
-		/// Review or, where the window already is, Author.
-		/// \param aKeepStep Arriving from the follower itself: the keyboard
-		/// stays where it is.
+		/// Review. [[BPR-2653]]: Author's drawer has no Tour tab, so a tour
+		/// followed from Author is followed in Review
+		/// (`core::tour_follow_mode`).
+		/// \param aKeepStep Arriving from the tour's own surface (the
+		/// follower, or a stop's place in the tour's tab): the keyboard stays
+		/// where it is, and in Author the window stays there with no
+		/// follower.
 		void follow_tour(bool aKeepStep = false);
 		/// \brief RFC-BPR-0133. Whether tour writing is offered to the
 		/// viewer: `core::tour_writing_offered` of the window's author case.
@@ -1803,21 +1812,62 @@ namespace bpr::qt {
 		/// worktree is asked for.
 		void               address_feedback_from_home(const core::queue_item& aItem, bool aWithoutAgent = false);
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
-		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
+		/// \brief RFC-BPR-0122. Feedback's report's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
 		/// \brief [[BPR-2634]]. Feedback is a report in a document tab
 		/// (`core::feedback_report_key`): `author_feedback_page` is that
-		/// report's page, in front while its tab is. Author's Feedback tab
-		/// holds a summary with Open Feedback Report, which opens the tab as
-		/// Address feedback does. The page offers Ask for all (and Ask again
-		/// for all once some item is decided or suggested for), each item Ask
-		/// for a suggestion and Chat; a chat is the report's item chat, opened
-		/// through `set_feedback_chat_dispatch` with the item as its subject.
-		[[nodiscard]] auto author_feedback_summary() const noexcept -> QWidget* { return AuthorFeedbackSummary; }
-		[[nodiscard]] auto feedback_open_report_button() const noexcept -> QPushButton* { return FeedbackOpenReportButton; }
+		/// report's page, in front while its tab is. A chat is the report's
+		/// item chat, opened through `set_feedback_chat_dispatch` with the
+		/// item as its subject; the drawer beside the report lists them
+		/// ("Chats about this feedback").
+		///
+		/// [[BPR-2653]]. Author's drawer has no Feedback tab (owner,
+		/// 2026-12-16: "Both could just be opened from a button in
+		/// workflow"). Workflow's Feedback row says the stage and what is
+		/// left in one line (`core::feedback_row_words`), the branch's
+		/// standing under it when that is a recovery task, and holds Open
+		/// Feedback Report, which opens the tab as Address feedback does.
+		/// `feedback_open_report_button` is that row's button: the rows are
+		/// made anew by a presentation, so ask again after one. Null while
+		/// the row is not shown.
+		///
+		/// [[BPR-2639]]. The page's head offers Address all (one ask about
+		/// every item not decided and not suggested for) and Close report;
+		/// each item has its own ask as a glyph beside its disposition
+		/// (`workbenchFeedbackItemSuggest`). The report's tab is Author's: it
+		/// leaves the strip when the window leaves Author and is back when
+		/// the window returns, if it was open (`core::decide_feedback_report_tab`).
+		[[nodiscard]] auto feedback_open_report_button() const -> QPushButton*;
 		[[nodiscard]] auto feedback_report_shown() const noexcept -> bool { return FeedbackReportShown; }
-		[[nodiscard]] auto feedback_ask_all_button() const noexcept -> QPushButton* { return FeedbackAskAllButton; }
-		[[nodiscard]] auto feedback_ask_all_again_button() const noexcept -> QPushButton* { return FeedbackAskAllAgainButton; }
+		[[nodiscard]] auto feedback_address_all_button() const noexcept -> QPushButton* { return FeedbackAddressAllButton; }
+		[[nodiscard]] auto feedback_close_report_button() const noexcept -> QPushButton* { return FeedbackCloseButton; }
+		/// \brief [[BPR-2643]]. What is left to decide, and the way to it.
+		///
+		/// \details The owner, 2026-12-15: "I wish I could jump to next not
+		/// decided. Right now it seems I have no way to even know that there
+		/// is one that wants my answer still unless I'm looking at it." The
+		/// head's counts row says how many items have no disposition ("3
+		/// undecided", "All decided"); Next undecided, and its key, scroll to
+		/// the next of them in the report's order and put the keyboard on
+		/// its disposition, beginning again at the top past the last
+		/// (`core::next_undecided_feedback_item`).
+		[[nodiscard]] auto feedback_undecided_label() const noexcept -> QLabel* { return FeedbackUndecidedLabel; }
+		[[nodiscard]] auto feedback_next_undecided_button() const noexcept -> QPushButton* { return FeedbackNextUndecidedButton; }
+		[[nodiscard]] auto feedback_next_undecided_action() const noexcept -> QAction* { return FeedbackNextUndecidedAction; }
+		/// \brief The item Next undecided last went to; empty before any.
+		[[nodiscard]] auto feedback_undecided_at() const noexcept -> const std::string& { return FeedbackUndecidedAt; }
+		/// \brief [[BPR-2643]]. Find on the report's page ("I wish cmd+f
+		/// find worked on this page"): the pane's Find bar in its page scope,
+		/// opened by View > Find while the report's page stands. Null until
+		/// the page is built.
+		[[nodiscard]] auto feedback_find_bar() const -> source_find_bar*;
+		[[nodiscard]] auto feedback_find_shown() const -> bool;
+		[[nodiscard]] auto feedback_find_matches() const -> std::size_t;
+		/// \brief The ordinal of the match in front, and the widget and
+		/// words it marks.
+		[[nodiscard]] auto feedback_find_current() const -> std::optional<std::size_t>;
+		[[nodiscard]] auto feedback_find_part() const -> QWidget*;
+		[[nodiscard]] auto feedback_find_text() const -> QString;
 		void               open_feedback_report();
 		void               set_feedback_chat_dispatch(std::function<void(core::follow_up_subject)> aOpen);
 		/// \brief The subject of the item a feedback chat's key names, as the
@@ -1984,8 +2034,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_response_tick(const std::string& aName) const -> QCheckBox*;
 		/// \brief The words the page says about the response (what failed, what to do).
 		[[nodiscard]] auto feedback_response_note() const noexcept -> QLabel* { return FeedbackResponseNote; }
-		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
-		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
+		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow and Agent.
+		/// [[BPR-2653]]: its Tour and Feedback tabs are gone; Workflow's rows
+		/// open the tour's tab and Feedback's report.
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
 		/// \brief [[BPR-2280]]. The pull request's description in Author's
 		/// Workflow tab: read, edited and saved by its author.
@@ -2914,6 +2965,13 @@ namespace bpr::qt {
 		void build_author_slots();
 		/// \brief [[BPR-2196]]. Shows or removes Author in the switcher, as the core decides.
 		void apply_author_offer();
+		/// \brief [[BPR-2652]]. Whether Discuss is offered where the window
+		/// stands, as the core decides from the draft shown and the pull
+		/// request whose conversation the window read.
+		[[nodiscard]] auto discuss_refusal() const -> core::discuss_refusal;
+		/// \brief [[BPR-2652]]. Offers Discuss in the switcher, or disables
+		/// its segment and key and says why; leaves a Discuss no longer offered.
+		void apply_discuss_offer();
 		/// \brief [[BPR-2196]]. Author's left drawer, drawer tabs and bar, or the other modes'.
 		void apply_author_surface();
 		/// \brief [[BPR-2196]]. The case's handoff and checklist, from the core, to the parts.
@@ -2939,6 +2997,50 @@ namespace bpr::qt {
 		void step_local_file(bool aNext);
 		/// \brief Shows the comparison of the source the open tab names.
 		void apply_local_comparison();
+		/// \brief [[BPR-2642]]. A local draft's file has a document tab.
+		///
+		/// \details The owner, 2026-12-15: "then I have a file open without
+		/// a document tab." A draft's file is presented by the draft's own
+		/// host and never reached the tab host, so the strip had no tab for
+		/// it and a report had nothing to stand beside. The core holds the
+		/// tab (`core::show_local_file_tab_intent`); these perform it.
+		/// `show_local_code` is a person's gesture for \p aPath: its tab
+		/// comes in front once the draft shows it, and a tab the author
+		/// closed opens again. `sync_local_file_tab` names the tab after the
+		/// file the draft shows, behind whatever is in front.
+		/// `settle_local_file_tab` reads what the host published: a tab the
+		/// author closed leaves the comparison with no file open.
+		void               show_local_code(const std::string& aPath);
+		void               sync_local_file_tab();
+		void               settle_local_file_tab();
+		[[nodiscard]] auto local_file_path() const -> std::string;
+		[[nodiscard]] auto local_file_tab() const -> const application::document_tab_entry*;
+		/// The path asked of the tab host and not yet published; the path a
+		/// person asked for and the draft does not show yet; the path whose
+		/// tab the author closed; and the stray tab told to close.
+		std::optional<std::string>           LocalTabAsked;
+		std::optional<std::string>           LocalFrontWanted;
+		std::string                          LocalTabClosedFor;
+		std::optional<core::document_tab_id> LocalTabClosing;
+		bool                                 LocalTabSeen = false;
+		/// \brief [[BPR-2642]]. What stands in the document column: a
+		/// document whose tab is in front, else Author's Edit view, else the
+		/// comparison. One place, so the three never disagree.
+		void               place_document_column();
+		[[nodiscard]] auto local_edit_shown() const -> bool;
+		/// \brief The mode a local draft's code is read in when a person
+		/// asks for it now (`core::local_code_mode`).
+		[[nodiscard]] auto local_code_modality() const -> review_modality;
+		/// \brief The mode code is read in when a command asks for it: a
+		/// local draft's by `local_code_modality`, a pull request's in Review.
+		[[nodiscard]] auto code_modality() const -> review_modality;
+		/// \brief Whether the comparison's panes are what the centre shows:
+		/// Review, or Author on a local draft with no document or Edit view
+		/// over them. The pane's Find and Go to line read this.
+		[[nodiscard]] auto reading_code() const -> bool;
+		/// [[BPR-2642]]. The left drawer's tabs as the core last decided
+		/// them: the mode's own tab comes in front when they change.
+		std::optional<core::left_drawer_tabs> LeftTabsApplied;
 		/// \brief [[BPR-1331]] v003. Paints the review bar's progress button
 		/// with the selected file's mark and each of its menu's actions with
 		/// the mark it names, all from one painter in the theme's colours.
@@ -3342,6 +3444,9 @@ namespace bpr::qt {
 		/// \brief [[BPR-1295]]. Re-asserts the drawers the core decided and
 		/// sends the hide-and-show gesture.
 		void dispatch_drawers_toggle();
+		/// \brief [[BPR-2645]]. A local draft's drawers, and what Hide Drawers
+		/// hid of them, as a core state the core's own transition decides.
+		[[nodiscard]] auto local_drawers_state() const -> core::workbench_interaction_state;
 		/// \brief [[BPR-1295]]. The command's check, glyph, words and
 		/// enablement, from the core's projection.
 		void apply_drawers_toggle();
@@ -3922,22 +4027,60 @@ namespace bpr::qt {
 		void                                    present_address_feedback_offer();
 		void                                    present_author_feedback();
 		void                                    open_feedback_tab();
+		/// [[BPR-2653]]. Workflow's Feedback row, as the window knows it.
+		[[nodiscard]] auto feedback_row_view() const -> local_draft_feedback_view;
 		/// [[BPR-2634]]. The report's tab, the asks and an item's chat.
-		void                                         close_feedback_report();
-		[[nodiscard]] auto                           feedback_report_title() const -> QString;
-		void                                         set_feedback_reading_limit(std::optional<std::uint32_t> aLimit);
-		void                                         suggest_feedback(const std::string& aItem);
-		void                                         suggest_all_feedback(bool aAgain);
-		void                                         chat_feedback(const std::string& aItem);
-		void                                         present_feedback_suggestions();
-		QWidget*                                     AuthorFeedbackSummary     = nullptr;
-		QLabel*                                      FeedbackSummaryStage      = nullptr;
-		QLabel*                                      FeedbackSummaryCounts     = nullptr;
-		QLabel*                                      FeedbackSummaryHead       = nullptr;
-		QPushButton*                                 FeedbackOpenReportButton  = nullptr;
-		QLabel*                                      FeedbackTitle             = nullptr;
-		QPushButton*                                 FeedbackAskAllButton      = nullptr;
-		QPushButton*                                 FeedbackAskAllAgainButton = nullptr;
+		void               close_feedback_report();
+		[[nodiscard]] auto feedback_report_title() const -> QString;
+		void               set_feedback_reading_limit(std::optional<std::uint32_t> aLimit);
+		void               suggest_feedback(const std::string& aItem);
+		void               suggest_all_feedback();
+		/// [[BPR-2639]]. Performs `core::decide_feedback_report_tab` for the
+		/// mode the window is in: the report's tab is Author's.
+		void               settle_feedback_report_tab();
+		[[nodiscard]] auto feedback_report_in_author() const -> bool;
+		void               chat_feedback(const std::string& aItem);
+		void               present_feedback_suggestions();
+		QLabel*            FeedbackTitle            = nullptr;
+		QPushButton*       FeedbackAddressAllButton = nullptr;
+		QPushButton*       FeedbackCloseButton      = nullptr;
+		/// [[BPR-2643]]. The undecided count, the way to the next of them,
+		/// the item last gone to, and the page's Find.
+		QLabel*           FeedbackUndecidedLabel      = nullptr;
+		QPushButton*      FeedbackNextUndecidedButton = nullptr;
+		QAction*          FeedbackNextUndecidedAction = nullptr;
+		std::string       FeedbackUndecidedAt;
+		report_page_find* FeedbackFind = nullptr;
+		void              present_feedback_undecided();
+		void              go_to_next_undecided();
+		/// \brief Who Find's key belongs to now (`core::decide_find_key`).
+		[[nodiscard]] auto find_key_owner() const -> core::find_key_owner;
+		/// [[BPR-2639]], [[BPR-2644]]. What the window keeps of an Author
+		/// document's tab (Feedback's report, the tour) across a leave of
+		/// Author: the pull request or draft (`author_key`) whose tab was
+		/// open when Author was left, whether it stood behind the code
+		/// ([[BPR-2643]]) and where among the code's tabs; the close this
+		/// window sent and the host has not yet published; and the guard
+		/// against settling within a settle.
+		struct author_tab_keeping
+		{
+			bool                                    Kept = false;
+			QString                                 KeptFor;
+			bool                                    KeptBehind = false;
+			std::optional<core::document_tab_place> KeptPlace;
+			std::optional<core::document_tab_id>    Closing;
+			bool                                    Settling = false;
+		};
+		/// The two Author documents a tab can hold.
+		enum class author_document : std::uint8_t {
+			feedback_report,
+			tour,
+		};
+		/// \brief Performs `core::decide_author_tab` for one Author
+		/// document's tab, through the tab host.
+		void                                         settle_author_tab(author_document aDocument);
+		author_tab_keeping                           FeedbackReportKeeping;
+		author_tab_keeping                           TourTabKeeping;
 		std::vector<QWidget*>                        FeedbackMeasured;
 		std::optional<std::uint32_t>                 FeedbackReadingLimit;
 		bool                                         FeedbackReportShown = false;
@@ -4032,9 +4175,16 @@ namespace bpr::qt {
 		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
 		void                      apply_tour_drawer_content();
 		void                      show_followed_stop();
-		/// \brief RFC-BPR-0133. A local draft's files are not tabs: its
-		/// tour's tab is the one tab, and showing the draft's code closes it.
+		/// \brief RFC-BPR-0133, as built. In a local draft, showing the
+		/// draft's code closes the tour's tab and the drawer follows the
+		/// tour. [[BPR-2642]]: the file shown has a tab of its own.
+		/// [[BPR-2643]]: Feedback's report stays beside it; the tour's tab is
+		/// unchanged.
 		void close_local_tour_tab();
+		/// \brief [[BPR-2644]]. The tour's tab is Author's, as Feedback's
+		/// report is: it leaves the strip when the window leaves Author and
+		/// is back where it stood when the window returns, if it was open.
+		void settle_tour_tab();
 		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
 		/// entry points exist for them alone.
 		void apply_tour_authoring();
@@ -5120,7 +5270,11 @@ namespace bpr::qt {
 		core::workbench_drawer_delta  DrawerStates;
 		/// [[BPR-1295]]. What showing the drawers would open, as published.
 		core::workbench_drawer_restore_delta DrawerRestore;
-		core::workbench_line_numbers_delta   LineNumberState;
+		/// [[BPR-2645]]. A local draft's drawers are the window's own, so the
+		/// drawers Hide Drawers hid there are held here, as the core holds a
+		/// pull request's.
+		std::optional<core::workbench_drawer_delta> LocalHiddenDrawers;
+		core::workbench_line_numbers_delta          LineNumberState;
 		/// [[BPR-1130]]. The fold the core decided; folded until it says otherwise.
 		core::workbench_updates_line_delta                    UpdatesLineState;
 		core::workbench_one_pane_delta                        OnePaneState;

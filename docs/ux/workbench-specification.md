@@ -870,7 +870,7 @@ name and keeps it whole in its tooltip. A drawer's scroll area shows no
 horizontal bar and has no sideways range, since a trackpad pans one whose bar
 is only hidden. This holds for every tab of every drawer: Overview's Status,
 Commits, Comments, Tour and Agent; Review's Comments, Tour and Agent;
-Author's Workflow, Tour and Agent; a local draft's tabs; and the one tab the
+Author's Workflow and Agent ([[BPR-2653]]); a local draft's tabs; and the one tab the
 drawer has beside a report (Chats) or the tour's tab (Tour), [[BPR-2458]].
 `qt_drawer_surfaces_fit_scale_100`, `_125` and `_200` hold each of them to it
 at the narrowest and a wide width in all four themes.
@@ -1012,6 +1012,13 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   again. Esc does not close it: inside the tab Esc already cancels a stop's
   edit, keeps a stop being removed and restores an expanded chat, and a
   second Esc would take the author out of the tab.
+- **The tour's tab is Author's** ([[BPR-2644]]; the owner, 2026-12-16: "The
+  tour tab closes but tour tab stays open in review and discuss when it
+  should be author only."). Choosing Overview, Review or Discuss takes it out
+  of the strip; Author brings it back if it was open, in front or behind as
+  it was left, right after the code tab it stood after. A tour's tab closed
+  in Author stays closed. `core::decide_author_tab` decides, as for
+  Feedback's report.
 - **Publishing from the tour's tab.** The owner, 2026-12-08: "I don't even
   see how to publish a tour anymore". On a pull request's tour, the head's
   action (Publish…, Update on GitHub…, Resume or Details) stands on the
@@ -2042,9 +2049,10 @@ never invents enabled state.
 | Next file ([[BPR-1328]]); in Discuss, the next file it lists (RFC-BPR-0146) | `Ctrl+Alt+Down` (⌥⌘↓) |
 | View > Go to header/source ([[BPR-1416]]) | `Alt+O` (⌥O) |
 | View > Go to line… ([[BPR-1948]]) | Physical Control-G on macOS; Ctrl+G on Windows/Linux |
-| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
+| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146); on Feedback's report, Find in the report's page ([[BPR-2643]]). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
 | Filter Home from one of its lists ([[BPR-1865]]) | `/`, or start typing |
-| View > Find > Next / Previous Match ([[BPR-1422]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
+| View > Find > Next / Previous Match ([[BPR-1422]]); on Feedback's report, the report's matches ([[BPR-2643]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
+| Next undecided item, on Feedback's report ([[BPR-2643]]); left to a field being typed in | `Alt+D` (⌥D) |
 | In the pane Find query ([[BPR-1422]], [[BPR-1503]]) | `Enter` / `Shift+Enter` navigate; `Ctrl+Enter` inserts a newline; `Escape` closes; `Alt+W` (⌥W) toggles Whole Word and `Alt+L` (⌥L) Find in Selection, claimed only while the query has focus; `Alt+C` and `Alt+R` stay Comment and Compose review (owner, 2026-10-14) |
 | Previous review change ([[BPR-1328]]) | `Alt+Up` (⌥↑), or `Alt+PgUp` |
 | Next review change ([[BPR-1328]]) | `Alt+Down` (⌥↓), or `Alt+PgDown` |
@@ -2940,7 +2948,7 @@ in front, and the core decides them (`core::decide_drawer_tabs`):
 
 | In front, in Review or Author | The drawer's tabs | What they hold |
 |---|---|---|
-| A file's tab, or no tab | The mode's own: Comments, Tour and Agent in Review; Workflow, Tour and Agent in Author. Tour only while there is a tour to follow or an author to invite. | As described below. |
+| A file's tab, or no tab | The mode's own: Comments, Tour and Agent in Review; Workflow and Agent in Author. Review's Tour only while there is a tour to follow or an author to invite. | As described below. |
 | A report's tab | **Chats**, alone | The report's chats: none yet, the list, or one chat ([[BPR-2443]]). |
 | The tour's tab | **Tour**, alone | The tour's chats: none yet, the list, or one chat (RFC-BPR-0133). |
 
@@ -2950,7 +2958,29 @@ in front, and the core decides them (`core::decide_drawer_tabs`):
   report the row holds no file comments' tools and no count of new comments:
   both are the Comments tab's. Beside the tour's tab the Tour tab keeps its
   count of parts with a chat. In Author the document's one tab stands in the
-  same row; Author's own Workflow, Tour and Agent are the code's.
+  same row; Author's own Workflow and Agent are the code's.
+- **Author has no Tour and no Feedback tab** ([[BPR-2653]]; the owner,
+  2026-12-16: "I'm not sure that the tour drawer tab or feedback drawer tab
+  justify their existence anymore. Both could just be opened from a button
+  in workflow I think.", and "in author that is, in review tour tab is still
+  fine."). Two rows of the Workflow checklist open the documents and say
+  where each stands. **Review tour**, under Prepare, says "Not started",
+  "Draft, 2 stops, 1 to accept" or "Published" and has **Prepare tour** or
+  **Open tour**. **Feedback**, at the head of On GitHub for a draft
+  associated with a pull request, says the stage and what is left ("The
+  proposal, 4 to answer, 3 undecided"), keeps the read's counts in its
+  tooltip, writes a branch that must be recovered under itself in the
+  danger ink, and has **Open Feedback Report**. Each button's tooltip is
+  one short sentence, as every Workflow control's is. The tour's chats and
+  the report's chats stay the drawer's one tab beside their document. A
+  tour is followed in Review, where the Tour tab is: Start tour, a tour's
+  link or Open in tour asked for in Author puts the window there
+  (`core::tour_follow_mode`). A stop's place pressed in the tour's own tab
+  opens that file's tab in Author as before, with Workflow and Agent beside
+  it and no follower; the tour's tab is one press back in the strip, and
+  Accept is on each stop's card there. The Tour tab asked for while
+  Author's row shows is remembered for Review and turns nothing
+  (`core::route_drawer_tab`).
 - **Overview and Discuss** (either layout) show no document tab: their drawers and
   pages are their own, whatever tab is active behind them.
 - **Each context comes back as it was left.** The tab in front beside the

@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSizePolicy>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -252,7 +253,12 @@ namespace bpr::qt {
 		for (const auto& report : aProjection.Report) {
 			auto* const moved = line(from(report), Body, QStringLiteral("localChangeReport"));
 			if (aProjection.PreviousHead) {
-				moved->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				// A long line never widens the narrow chat, and still wraps there
+				// at its full height: a policy set whole drops the word wrap's
+				// height for width, and a second line was cut to the first's.
+				auto policy = QSizePolicy{ QSizePolicy::Ignored, QSizePolicy::Preferred };
+				policy.setHeightForWidth(true);
+				moved->setSizePolicy(policy);
 				moved->setToolTip(from(report));
 			} else {
 				moved->setToolTip(tr("Found after the run by comparing branches and tags with what was recorded before it."));

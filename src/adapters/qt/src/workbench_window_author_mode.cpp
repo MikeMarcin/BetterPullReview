@@ -12,9 +12,12 @@
 /// (`bpr/core/author_mode.hpp`); this file presents them.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/author_tab.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
+#include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -22,6 +25,7 @@
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/source_search_panel.hpp"
 #include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -314,6 +318,53 @@ namespace bpr::qt {
 		return modality_of(mode);
 	}
 
+	auto workbench_window::local_code_modality() const -> review_modality
+	{
+		return modality_of(core::local_code_mode(mode_of(current_modality()), TourShown));
+	}
+
+	auto workbench_window::code_modality() const -> review_modality
+	{
+		return LocalDraftShown ? local_code_modality() : review_modality::review;
+	}
+
+	auto workbench_window::reading_code() const -> bool
+	{
+		if (showing_home() || CompositionPage != nullptr) {
+			return false;
+		}
+		if (current_modality() == review_modality::review) {
+			return true;
+		}
+		// [[BPR-2642]]. Author reads a local draft's code in its own tab.
+		return LocalDraftShown && current_modality() == review_modality::author && !ReportShown && !TourShown && !local_edit_shown();
+	}
+
+	auto workbench_window::local_edit_shown() const -> bool
+	{
+		// Author's Edit view: the author's own worktree, in Author, with
+		// Edit picked. Review is for reading again ([[BPR-2196]]).
+		return LocalDraftShown && LocalDraft != nullptr && LocalDraft->author() && current_modality() == review_modality::author && ReviewViewPicker != nullptr
+			&& ReviewViewPicker->view() == review_view::edit;
+	}
+
+	void workbench_window::place_document_column()
+	{
+		if (ComparisonSurface == nullptr) {
+			return;
+		}
+		// A document whose tab is in front stands alone; else Author's Edit
+		// view; else the comparison.
+		const auto document = ReportShown || TourShown;
+		const auto editing  = !document && LocalEditHolder != nullptr && local_edit_shown();
+		if (LocalEditHolder != nullptr && LocalEditHolder->isVisibleTo(DocumentColumn) != editing) {
+			LocalEditHolder->setVisible(editing);
+		}
+		if (ComparisonSurface->isVisibleTo(DocumentColumn) == (document || editing)) {
+			ComparisonSurface->setVisible(!document && !editing);
+		}
+	}
+
 	void workbench_window::open_local_draft_mode()
 	{
 		// Once per draft shown: where the core says it opens (Author, or the
@@ -342,6 +393,41 @@ namespace bpr::qt {
 		}
 		apply_strip_width();
 		apply_tour_authoring();
+		apply_discuss_offer();
+	}
+
+	auto workbench_window::discuss_refusal() const -> core::discuss_refusal
+	{
+		if (!LocalDraftShown) {
+			return core::discuss_refusal::none;
+		}
+		// A draft not presented yet has no pull request the window knows of.
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft) {
+			return core::discuss_refusal::no_pull_request;
+		}
+		const auto owner      = HasGithubPullRequest ? IdentityOwner.toStdString() : std::string{ };
+		const auto repository = HasGithubPullRequest ? IdentityRepository.toStdString() : std::string{ };
+		const auto number     = HasGithubPullRequest ? IdentityNumber.toULongLong() : 0U;
+		return core::discuss_refusal_of({ .Draft = &*LocalDraft->projection().Draft, .ReadOwner = owner, .ReadRepository = repository, .ReadNumber = number });
+	}
+
+	void workbench_window::apply_discuss_offer()
+	{
+		if (Modality == nullptr) {
+			return;
+		}
+		const auto refusal = discuss_refusal();
+		Modality->set_discuss_refusal([refusal] {
+			switch (refusal) {
+			case core::discuss_refusal::none:                return QString{ };
+			case core::discuss_refusal::no_pull_request:     return tr("Discuss waits until the pull request exists.");
+			case core::discuss_refusal::conversation_unread: return tr("Discuss waits until the pull request's conversation is read.");
+			}
+			return QString{ };
+		}());
+		if (refusal != core::discuss_refusal::none && Modality->current() == review_modality::discuss) {
+			choose_modality(review_modality::review);
+		}
 	}
 
 	auto workbench_window::tour_writing_offered() const -> bool
@@ -369,13 +455,92 @@ namespace bpr::qt {
 		}
 		// A tour's tab left in the strip once its writing is no longer
 		// offered (the pull request closed) closes: the tour is followed.
-		if (!writing && TabsProjection && DocumentTabDispatch) {
-			const auto tour = std::ranges::find(TabsProjection->Tabs, true, &application::document_tab_entry::Tour);
-			if (tour != TabsProjection->Tabs.end()) {
-				DocumentTabDispatch(core::close_tab_intent{ .Tab = tour->Id });
+		settle_tour_tab();
+		refresh_overview_tour();
+	}
+
+	void workbench_window::settle_tour_tab()
+	{
+		// [[BPR-2644]]. The owner, 2026-12-16, rejecting the tour's tab on
+		// its second look: "The tour tab closes but tour tab stays open in
+		// review and discuss when it should be author only." It is Author's,
+		// as Feedback's report is ([[BPR-2639]]), by the same decision.
+		settle_author_tab(author_document::tour);
+	}
+
+	void workbench_window::settle_author_tab(const author_document aDocument)
+	{
+		const auto feedback = aDocument == author_document::feedback_report;
+		auto&      keeping  = feedback ? FeedbackReportKeeping : TourTabKeeping;
+		if (keeping.Settling) {
+			return;
+		}
+		const auto        is    = [feedback](const application::document_tab_entry& aTab) { return feedback ? core::is_feedback_report(aTab.Report) : aTab.Tour; };
+		const auto* const entry = [&]() -> const application::document_tab_entry* {
+			if (!TabsProjection) {
+				return nullptr;
+			}
+			const auto found = std::ranges::find_if(TabsProjection->Tabs, is);
+			return found == TabsProjection->Tabs.end() ? nullptr : &*found;
+		}();
+		const auto tab = entry != nullptr ? std::optional{ entry->Id } : std::nullopt;
+		// A close already sent stands until the host publishes it: the tab
+		// it names is as good as gone, and it is not asked for twice.
+		if (keeping.Closing && tab != keeping.Closing) {
+			keeping.Closing.reset();
+		}
+		const auto key  = author_key();
+		const auto open = tab.has_value() && tab != keeping.Closing;
+		// Kept for the pull request or draft the window showed when Author
+		// was left; another one owes nothing.
+		const auto kept = keeping.Kept && keeping.KeptFor == key;
+		// [[BPR-2643]]. A document can stand behind the code it cited; it is
+		// then left, and comes back, behind it. [[BPR-2644]]. And where it
+		// stood among the code's tabs.
+		const auto behind = open && !entry->Active;
+		auto       place  = std::optional<core::document_tab_place>{ };
+		if (open) {
+			auto strip = std::vector<core::document_tab_slot>{ };
+			strip.reserve(TabsProjection->Tabs.size());
+			for (const auto& each : TabsProjection->Tabs) {
+				strip.push_back({ .Id = each.Id, .Code = !each.Tour && each.Report.empty() });
+			}
+			place = core::document_tab_place_of(strip, *tab);
+		}
+		const auto decision = core::decide_author_tab({ .Author     = current_modality() == review_modality::author && author_case().has_value(),
+														.Offered    = feedback ? feedback_tab_offered() : tour_writing_offered(),
+														.Open       = open,
+														.Kept       = kept,
+														.Behind     = behind,
+														.KeptBehind = kept && keeping.KeptBehind,
+														.Place      = place,
+														.KeptPlace  = kept ? keeping.KeptPlace : std::nullopt });
+		keeping.Kept        = decision.Kept;
+		keeping.KeptFor     = decision.Kept ? key : QString{ };
+		keeping.KeptBehind  = decision.Kept && decision.Behind;
+		keeping.KeptPlace   = decision.Kept ? decision.Place : std::nullopt;
+		keeping.Settling    = true;
+		if (DocumentTabDispatch) {
+			switch (decision.Step) {
+			case core::author_tab_step::none: break;
+			case core::author_tab_step::close:
+				keeping.Closing = tab;
+				DocumentTabDispatch(core::close_tab_intent{ .Tab = *tab });
+				break;
+			case core::author_tab_step::open:
+				keeping.Closing.reset();
+				if (feedback) {
+					DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key }, .Front = !decision.Behind, .Place = decision.Place });
+				} else {
+					DocumentTabDispatch(core::open_tour_tab_intent{ .Front = !decision.Behind, .Place = decision.Place });
+				}
+				break;
 			}
 		}
-		refresh_overview_tour();
+		keeping.Settling = false;
+		// The page itself stands in Author alone, whatever the strip holds
+		// until the host answers.
+		apply_report_surface();
 	}
 
 	void workbench_window::build_author_slots()
@@ -394,11 +559,14 @@ namespace bpr::qt {
 		tabs->setObjectName(QStringLiteral("workbenchAuthorTabs"));
 		tabs->setAccessibleName(QStringLiteral("Author drawer"));
 		configure_drawer_tabs(*tabs);
+		// [[BPR-2653]]. Workflow and Agent. The owner, 2026-12-16, of the Tour
+		// and Feedback tabs this row had: "I'm not sure that the tour drawer
+		// tab or feedback drawer tab justify their existence anymore. Both
+		// could just be opened from a button in workflow I think." Workflow's
+		// Review tour and Feedback rows open them.
 		tabs->addTab(tr("Workflow"));
-		tabs->addTab(tr("Tour"));
 		tabs->addTab(drawer_icon(drawer_glyph::agent, palette()), tr("Agent"));
-		tabs->setTabToolTip(author_workflow_tab, tr("Your checklist before the handoff: the workflow's steps and getting the pull request onto GitHub."));
-		tabs->setTabToolTip(author_tour_tab, tr("Your tour, stop by stop. Nothing in it is published until you publish it."));
+		tabs->setTabToolTip(author_workflow_tab, tr("Your checklist before the handoff: the workflow's steps, your tour, the pull request's feedback and getting it all onto GitHub."));
 		tabs->setTabToolTip(author_agent_tab, tr("Agent conversations. Nothing here is published."));
 		AuthorTabs = tabs;
 		headerRow->addWidget(tabs, 0, Qt::AlignBottom | Qt::AlignLeft);
@@ -487,6 +655,8 @@ namespace bpr::qt {
 		apply_worktree_row_dispatch();
 		// RFC-BPR-0133. The Review tour row: the tour's tab.
 		LocalDraft->workflow()->set_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::workflow_row); });
+		// [[BPR-2653]]. The Feedback row: Feedback's report.
+		LocalDraft->workflow()->set_feedback_dispatch([this] { open_feedback_report(); });
 		LocalDraft->HandedOff = [this](const core::author_handoff aHandoff) {
 			if (aHandoff == core::author_handoff::ready_for_review && DraftStateDispatch && DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review }) {
 				DraftStateDispatch(core::draft_state_change::ready_for_review);
@@ -533,28 +703,23 @@ namespace bpr::qt {
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
 			}
-		} else if (aIndex == author_feedback_tab && AuthorFeedbackSummary != nullptr) {
-			// RFC-BPR-0122. Feedback, Author's own page as Workflow is.
-			TrayPages->setCurrentWidget(AuthorFeedbackSummary);
-			if (CommentsTools != nullptr) {
-				CommentsTools->hide();
-			}
 		} else {
-			const auto tray = aIndex == author_tour_tab ? tray_tour_tab : tray_findings_tab;
-			if (TrayTabs->currentIndex() != tray) {
-				TrayTabs->setCurrentIndex(tray);
+			// [[BPR-2653]]. The row's only other tab: the tray's Agent page.
+			if (TrayTabs->currentIndex() != tray_findings_tab) {
+				TrayTabs->setCurrentIndex(tray_findings_tab);
 			}
-			TrayPages->setCurrentIndex(tray);
+			TrayPages->setCurrentIndex(tray_findings_tab);
 		}
 		AuthorApplying = false;
 	}
 
 	void workbench_window::show_tour_drawer_tab()
 	{
-		// The drawer's Tour tab, in whichever header the drawer wears. It is
-		// a person's gesture (a chat's toggle, Start tour, a stop gone to):
-		// beside a report, which has no Tour tab, a file's tab comes in front
-		// with the tour to follow ([[BPR-2458]]).
+		// The drawer's Tour tab. It is a person's gesture (a chat's toggle,
+		// Start tour, a stop gone to): beside a report, which has no Tour tab,
+		// a file's tab comes in front with the tour to follow ([[BPR-2458]]).
+		// [[BPR-2653]]. Author's own row has none: the core remembers the tab
+		// for Review and nothing turns (`follow_tour` goes there first).
 		request_drawer_tab(core::drawer_tab::tour, core::drawer_tab_ask::gesture);
 	}
 
@@ -578,7 +743,15 @@ namespace bpr::qt {
 	void workbench_window::enter_author_mode()
 	{
 		// The drawers Author needs: This update on the left, Workflow on the right.
-		if (Dispatch) {
+		// [[BPR-2645]]. A local draft's drawers are the window's own: the core
+		// does not see them, and a core left in a pull request's Overview
+		// would refuse to open them.
+		if (LocalDraftShown) {
+			DrawerStates.Files         = core::workbench_drawer_state::expanded;
+			DrawerStates.Conversations = core::workbench_drawer_state::expanded;
+			LocalHiddenDrawers.reset();
+			apply_drawer_layout();
+		} else if (Dispatch) {
 			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::files, .State = core::workbench_drawer_state::expanded });
 			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
 		}
@@ -705,6 +878,10 @@ namespace bpr::qt {
 			presented.Tour      = core::decide_tour_workflow_row(tour.Loading ? nullptr : tour.Draft.get(), shownCase);
 			presented.Checklist = core::with_tour_row(std::move(presented.Checklist), presented.Tour);
 		}
+		// [[BPR-2653]]. The Feedback row, at the head of what is on GitHub:
+		// what Author's Feedback tab said, and the one way to the report.
+		presented.Feedback  = feedback_row_view();
+		presented.Checklist = core::with_feedback_row(std::move(presented.Checklist), presented.Feedback.Row);
 		switch (presented.Handoff) {
 		case core::author_handoff::ready_for_review:
 			presented.HandoffEnabled = DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review };
@@ -717,7 +894,7 @@ namespace bpr::qt {
 			break;
 		}
 		if (presented.Case == LocalDraft->author_mode().Case && presented.Handoff == LocalDraft->author_mode().Handoff && presented.HandoffEnabled == LocalDraft->author_mode().HandoffEnabled
-			&& presented.Checklist == LocalDraft->author_mode().Checklist && presented.Tour == LocalDraft->author_mode().Tour) {
+			&& presented.Checklist == LocalDraft->author_mode().Checklist && presented.Tour == LocalDraft->author_mode().Tour && presented.Feedback == LocalDraft->author_mode().Feedback) {
 			return;
 		}
 		LocalDraft->present_author_mode(presented);
@@ -731,11 +908,7 @@ namespace bpr::qt {
 		AuthorApplying       = true;
 		const auto authoring = current_modality() == review_modality::author && author_case().has_value() && !showing_home();
 		const auto author    = authoring && LocalDraftShown && LocalDraft->author();
-		// A pull request with no worktree asks for one; a draft read without
-		// the author's Git keeps its candidate's Files.
-		const auto asking = authoring && !LocalDraftShown;
-		const auto files  = authoring && LocalDraftShown && !author;
-		AuthorShown       = authoring;
+		AuthorShown          = authoring;
 		// The bar's right end: the one handoff, in Author only. On a pull
 		// request the reviewer's own controls (progress, Compose review and
 		// its chip) step aside: the author does not review their own work.
@@ -758,29 +931,48 @@ namespace bpr::qt {
 			// [[BPR-2503]]. The review bar's Seen is the reviewer's too.
 			present_review_seen();
 		}
-		// The left drawer: This update in Author, Files and Search elsewhere.
+		// The left drawer's tabs, as the core decides them ([[BPR-2642]]):
+		// Author has Files and Search beside This update. The owner,
+		// 2026-12-15: "I also seemingly don't have files or search in author
+		// anymore."
 		if (FileSearchTabs != nullptr) {
 			const auto changes = local_changes_tab();
 			const auto ask     = AuthorAskPage == nullptr ? -1 : FileSearchTabs->indexOf(AuthorAskPage);
+			const auto search  = SearchPanel == nullptr ? -1 : FileSearchTabs->indexOf(SearchPanel);
 			if (changes >= 0) {
 				FileSearchTabs->setTabText(changes, tr("This update"));
 				FileSearchTabs->setTabToolTip(changes, tr("The files that would go: stage, commit and push."));
 			}
-			const auto shown = [&](const int aIndex) {
-				const auto own = aIndex == changes || aIndex == ask;
-				return authoring ? (aIndex == changes && author) || (aIndex == ask && asking) || (aIndex == 0 && files) : !own;
+			const auto tabs  = core::decide_left_drawer_tabs({ .Authoring = authoring, .Draft = LocalDraftShown, .AuthorGit = author });
+			const auto tabOf = [&](const int aIndex) {
+				return aIndex == changes ? core::left_drawer_tab::this_update : aIndex == ask ? core::left_drawer_tab::worktree
+					: aIndex == search                                                        ? core::left_drawer_tab::search
+																							  : core::left_drawer_tab::files;
 			};
-			const auto wanted  = authoring ? (author ? changes : asking ? ask
-																		: 0)
-										   : 0;
+			const auto indexOf = [&](const core::left_drawer_tab aTab) {
+				switch (aTab) {
+				case core::left_drawer_tab::files:       return 0;
+				case core::left_drawer_tab::search:      return search;
+				case core::left_drawer_tab::this_update: return changes;
+				case core::left_drawer_tab::worktree:    return ask;
+				}
+				return 0;
+			};
+			const auto shown = [&](const int aIndex) { return aIndex >= 0 && tabs.holds(tabOf(aIndex)); };
+			// The mode's own tab comes in front when Author's tabs change
+			// (Author entered, the author's worktree read) and whenever the
+			// tab in front is one the mode does not have. Inside Author the
+			// author's pick of Files or Search stays.
+			const auto entered = authoring && LeftTabsApplied != std::optional{ tabs };
+			LeftTabsApplied    = authoring ? std::optional{ tabs } : std::nullopt;
+			const auto wanted  = indexOf(tabs.Entry);
 			const auto current = FileSearchTabs->currentIndex();
-			const auto stray   = authoring ? current != wanted : current == changes || current == ask;
 			// Owner, 2026-12-08: "the left drawer defaults to search for some
 			// reason". Hiding the tab in front makes Qt bring its neighbour
 			// forward, which is Search, and that is a search's gesture too.
 			// The wanted tab is shown and brought forward first; only then
 			// are the others hidden.
-			if (wanted >= 0 && stray) {
+			if (wanted >= 0 && current != wanted && (entered || !shown(current))) {
 				FileSearchTabs->setTabVisible(wanted, true);
 				FileSearchTabs->setCurrentIndex(wanted);
 			}
@@ -795,11 +987,15 @@ namespace bpr::qt {
 		apply_drawer_tabs();
 		if (authoring && DrawerTabs.Context == core::drawer_context::code) {
 			show_author_tab(AuthorTabs->currentIndex());
-		} else if (TrayPages != nullptr && TrayTabs != nullptr
-				   && (TrayPages->currentWidget() == AuthorWorkflowHolder || (AuthorFeedbackSummary != nullptr && TrayPages->currentWidget() == AuthorFeedbackSummary))) {
+		} else if (TrayPages != nullptr && TrayTabs != nullptr && TrayPages->currentWidget() == AuthorWorkflowHolder) {
 			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();
+		// [[BPR-2639]]. Feedback's report is Author's: its tab leaves the
+		// strip with the mode and is back with it.
+		settle_feedback_report_tab();
+		// [[BPR-2644]]. And so is the tour's.
+		settle_tour_tab();
 		present_author_feedback();
 		present_address_feedback_offer();
 		// Overview: a local draft has no Status tab until its pull request exists.

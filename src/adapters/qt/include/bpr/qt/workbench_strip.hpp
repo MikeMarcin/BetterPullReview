@@ -499,6 +499,10 @@ namespace bpr::qt {
 		/// its key does nothing and the other three keep theirs.
 		void               set_author_offered(bool aOffered);
 		[[nodiscard]] auto author_offered() const noexcept -> bool;
+		/// \brief [[BPR-2652]]. Offers Discuss, or disables its segment and
+		/// its key with `aRefusal` as their tooltip: a key that cannot act
+		/// says why rather than doing nothing. Empty offers it.
+		void               set_discuss_refusal(const QString& aRefusal);
 		[[nodiscard]] auto current() const noexcept -> review_modality;
 		[[nodiscard]] auto action(review_modality aModality) const noexcept
 			-> QAction*;
@@ -517,6 +521,7 @@ namespace bpr::qt {
 		std::function<void()>                           ReshapeObserver;
 		review_modality                                 Current = review_modality::review;
 		fold_face                                       Face    = fold_face::names_keyed;
+		QString                                         DiscussRefusal;
 		std::array<QAction*, review_modality_count>     Actions{ };
 		std::array<QToolButton*, review_modality_count> Buttons{ };
 	};

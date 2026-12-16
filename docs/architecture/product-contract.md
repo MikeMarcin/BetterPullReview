@@ -513,7 +513,7 @@ at Home:
 - **The tour.** The pull request's own tour when one is kept here: not
   published (its stops), or published with changes since (each change). With
   none, the draft's own tour, which waits to be carried onto the pull
-  request and published from its Tour tab.
+  request and published from the tour's tab.
 - **The description.** The draft's description when it differs from the body
   BetterPullReview published when it created the pull request, or, for a pull
   request it did not create, whenever the draft has one.
@@ -553,12 +553,88 @@ Feedback is a **report in a document tab** ([[BPR-2634]]; the owner,
 I have to scroll forever to get to the bottom, I think it needs to move to a
 document tab report style"). The tab is named **Feedback on #N**, stands
 where the comparison stands, keeps the reading width of the agent's review
-report and follows Text zoom. A window has one. Author's **Feedback** tab in
-the drawer, shown only for a draft associated with a pull request, is a
-summary: the stage, the counts, how the branch stands and **Open Feedback
-Report**. Beside the report the drawer holds the report's **Chats**. A local
-draft has no file tabs, so showing code closes the report's tab and Open
-Feedback Report brings it back as it was scrolled.
+report and follows Text zoom. A window has one. It opens from the
+**Feedback** row of Author's Workflow (below), shown only for a draft
+associated with a pull request, with **Open Feedback Report**. Beside the
+report the drawer holds the report's **Chats**. Showing
+code from the report (a cited line, Show lines, a file) opens the file's own
+tab in front of the report's, in Author, and the report's tab stays in the
+strip ([[BPR-2643]]; the owner, 2026-12-15, rejecting a report that closed
+for its code: "It should not close the report it should stay open in
+author.").
+
+Author's drawer beside the code is **Workflow** and **Agent**
+([[BPR-2653]]; the owner, 2026-12-16: "I'm not sure that the tour drawer tab
+or feedback drawer tab justify their existence anymore. Both could just be
+opened from a button in workflow I think.", and "in author that is, in
+review tour tab is still fine."). It has no Tour tab and no Feedback tab.
+Two rows of the Workflow checklist open the two documents and say where
+each stands:
+
+- **Review tour**, under Prepare: "Not started", "Draft, 2 stops, 1 to
+  accept" or "Published", with **Prepare tour** or **Open tour**, which
+  opens the tour's tab.
+- **Feedback**, at the head of On GitHub, for a draft associated with a pull
+  request: the stage and what is left ("The feedback, 4 to answer", "The
+  proposal, 4 to answer, 3 undecided", "Changes and replies, 4 to answer,
+  all decided", "Published"), the read's counts in its tooltip, and **Open
+  Feedback Report**. While the branch must be recovered before feedback can
+  be answered, the row is marked stopped and says how the branch stands and
+  what to do under it.
+
+Each document's own chats are in the drawer beside it, as before: **Chats**
+beside the Feedback report, **Tour** beside the tour's tab. Review keeps
+Comments, Tour and Agent, and a tour is followed there: Start tour, a
+tour's link or Open in tour asked for in Author puts the window in Review.
+A stop's place pressed in the tour's tab opens its file's tab in Author,
+with no follower beside it; the tour's tab stays one press back.
+
+A local draft's file is a **document tab** ([[BPR-2642]]; the owner,
+2026-12-15: "If I click open first file it goes to review tab, not author,
+and then I have a file open without a document tab"). A window has one such
+tab; it names the file the draft shows, and closing it leaves no file open,
+with **Open first file** offered as on a pull request. Asking for a draft's
+file keeps the mode that reads it: Author stays Author and Review stays
+Review, and from Overview or Discuss the file is read in Review. Author's
+left drawer has **Files**, **Search** and **This update**, opening on This
+update; its Edit view stands where the comparison stands, under the tabs.
+
+The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
+the first look on 2026-12-15: "And why does this feedback document table
+follow me out of author into discuss and review? I can't even figure out how
+to close it."). Leaving Author for Overview, Review or Discuss takes the tab
+out of the strip and the report off the page; returning to Author brings it
+back if it was open when Author was left, and a report the author closed
+stays closed. A report that stood behind the code when Author was left comes
+back behind the code ([[BPR-2643]]). Opening the report
+from any mode enters Author. It closes three
+ways: the tab's own close control, **Close report** at the end of the
+report's title row, and **Close Tab** (Ctrl+W, Cmd+W on macOS). Every
+document tab, a file's, an agent report's, Feedback's and the tour's, has
+that close control drawn on it at rest, not only under the pointer.
+
+The tour's tab belongs to **Author** too ([[BPR-2644]]; the owner, rejecting
+the tour's tab on 2026-12-16: "The tour tab closes but tour tab stays open in
+review and discuss when it should be author only.", which corrects
+RFC-BPR-0133's "the author who chooses Review with the tab in front keeps the
+tab and its chats"). It leaves and returns with the mode by the same rule as
+Feedback's report: back if it was open, in front or behind as it was left, at
+its place after the code tab it stood after; a tour's tab the author closed
+stays closed; opening the tour from any mode enters Author. A reader's
+following of a published tour is the drawer's Tour tab in Review and is
+unchanged.
+
+The report can be searched and walked ([[BPR-2643]]; the owner, 2026-12-15:
+"I wish cmd+f find worked on this page", and "I wish I could jump to next
+not decided. Right now it seems I have no way to even know that there is one
+that wants my answer still unless I'm looking at it."). **Find** (Cmd+F,
+Ctrl+F) finds the words on the report's page with the pane's Find bar: a
+count, the match in front marked and scrolled to, Next and Previous wrapping,
+Match Case and Whole Word. The counts' row says how many items have no
+disposition (**3 undecided**, or **All decided**), and **Next undecided**
+(Option-D, Alt+D) goes to the next of them in the report's order, with the
+keyboard on its disposition, beginning again at the top after the last. An
+agent's proposal does not decide an item; the author's disposition does.
 
 The report says how
 the worktree's branch stands to the pull request: **At the pull request's
@@ -610,17 +686,36 @@ decided and keeps a disposition set by hand. The latest evaluation is kept
 with the draft and a new one replaces it; Stop ends a run and keeps the last.
 The agent resolves nothing, posts nothing and marks nothing Done.
 
-Each item also offers **Ask for a suggestion** ([[BPR-2634]]): the same
-question about that item alone. The answer is a proposal on the item, with
-its reason, and it joins the evaluation, so every other item keeps what it
-had; the press then says **Ask again**. **Ask for all (N)**, beside the
-counts (the owner: "Should also be one ask for all"), is one request for the
-N open items that have neither a disposition nor a suggestion made for their
-latest comment. **Ask again for all (N)** asks about every open item. Neither
-changes a disposition: Accept, Accept all (N) and the disposition menu do.
-One request runs at a time and the core names it; an answer for any other
-request is dropped, an item the answer leaves out reads Not evaluated, and a
-run that fails or is stopped leaves every suggestion as it was.
+Each item also offers a suggestion ([[BPR-2634]]): the same question about
+that item alone. The answer is a proposal on the item, with its reason, and
+it joins the evaluation, so every other item keeps what it had. The report
+offers one ask for every item (the owner: "Should also be one ask for all"):
+one request for the open items that have neither a disposition nor a
+suggestion made for their latest comment. Neither changes a disposition:
+Accept, Accept all (N) and the disposition menu do. One request runs at a
+time and the core names it; an answer for any other request is dropped, an
+item the answer leaves out reads Not evaluated, and a run that fails or is
+stopped leaves every suggestion as it was.
+
+Where the two asks stand and what they are called is the owner's correction
+of 2026-12-15 ([[BPR-2639]]), rejecting the first look: "These feel like the
+wrong questions in the wrong place. I would put it as a smaller AI glyph
+almost like enhance but different next to the answer dropdown in the top
+right corner where it's asking. Ask for all doesn't sound good either. Like
+"Address all" in blue maybe. I also don't much see the point of ask again
+for all." So an item's ask is a small glyph button (a spark with a tick,
+in the agent accent) immediately left of the item's disposition menu, at the
+card's top right corner. Its name and tooltip are **Suggest an answer**,
+then **Suggest an answer again** once the item was asked about; while the
+agent is asked about the item the glyph is a stop square and a press stops
+the question. The report's ask is **Address all**, at the right end of the
+counts' row, its words and glyph in the agent accent on a wash of it. Its
+tooltip says how many items it asks about; while its request runs it reads
+**Addressing N items…**. It is shown while some item is left to ask about.
+There is no asking every item again: an item's own glyph asks about that
+item again. **Accept all (N)** stays in the report's foot: the asks propose
+and change nothing, Accept all takes what was proposed, and an author who
+wants no run keeps a way to take every proposal at once.
 
 Each item offers **Chat**: the side chat the agent's review report opens on
 a finding, about this item (the conversation and its lines, the review's
@@ -702,7 +797,10 @@ press of its own to be sent.
 ## Discuss: one page for the conversation (RFC-BPR-0146)
 
 The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4
-on my own pull request or local draft. Discuss is the one page for the whole
+on my own pull request or local draft. A local draft has Discuss once its
+pull request exists and the window has read that pull request's conversation,
+as Address feedback leaves it; until then Discuss's segment and ⌘3 are
+disabled and say why ([[BPR-2652]]). Discuss is the one page for the whole
 pull request's conversation, with two layouts of the same conversations:
 **Tree**, one line per post on rails, grouped by file (the page that was
 Threads), and **Cards**, each thread a card that reads and answers in place.

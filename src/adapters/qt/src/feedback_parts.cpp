@@ -5,6 +5,7 @@
 #include "bpr/qt/identity_avatar.hpp"
 #include "bpr/qt/keyboard_focus_ring.hpp"
 #include "button_surface.hpp"
+#include "painted_glyph_icon.hpp"
 
 #include <QApplication>
 #include <QEnterEvent>
@@ -468,6 +469,227 @@ namespace bpr::qt::feedback_parts {
 			painter.setPen(QPen{ focus_ring_colour(palette(), QPalette::Window), focus_ring_width });
 			painter.setBrush(Qt::NoBrush);
 			painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0), radius, radius);
+		}
+	}
+
+	// --- suggest_button ---------------------------------------------------------------
+
+	namespace {
+		constexpr auto suggest_glyph_side = 15.0;
+		constexpr auto address_glyph_side = 14.0;
+		constexpr auto address_padding    = 11;
+		constexpr auto address_glyph_gap  = 6;
+
+		/// The agent's spark, as Enhance and the Agent tab draw it: four
+		/// points on quadratic curves through its centre.
+		[[nodiscard]] auto spark_path(const qreal aUnit, const qreal aX, const qreal aY, const qreal aReach) -> QPainterPath
+		{
+			auto path = QPainterPath{ QPointF{ aX * aUnit, (aY - aReach) * aUnit } };
+			path.quadTo(QPointF{ aX * aUnit, aY * aUnit }, QPointF{ (aX + aReach) * aUnit, aY * aUnit });
+			path.quadTo(QPointF{ aX * aUnit, aY * aUnit }, QPointF{ aX * aUnit, (aY + aReach) * aUnit });
+			path.quadTo(QPointF{ aX * aUnit, aY * aUnit }, QPointF{ (aX - aReach) * aUnit, aY * aUnit });
+			path.quadTo(QPointF{ aX * aUnit, aY * aUnit }, QPointF{ aX * aUnit, (aY - aReach) * aUnit });
+			path.closeSubpath();
+			return path;
+		}
+
+		/// The height of the disposition's pill in `aFont`: what stands
+		/// beside it is as tall.
+		[[nodiscard]] auto pill_height(const QFont& aFont) -> int { return static_cast<int>(std::ceil(QFontMetricsF{ pill_font(aFont) }.height())) + 6; }
+	} // namespace
+
+	void paint_suggest_glyph(QPainter& aPainter, const qreal aSide, const QColor& aInk)
+	{
+		const auto unit = aSide / 24.0;
+		aPainter.save();
+		aPainter.setRenderHint(QPainter::Antialiasing, true);
+		// The spark, solid, in the upper left.
+		aPainter.setPen(Qt::NoPen);
+		aPainter.setBrush(aInk);
+		aPainter.drawPath(spark_path(unit, 9.5, 10.0, 8.2));
+		// The answer's tick at its foot.
+		aPainter.setPen(QPen{ aInk, 2.1 * unit, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin });
+		aPainter.setBrush(Qt::NoBrush);
+		auto tick = QPainterPath{ QPointF{ 13.6 * unit, 18.3 * unit } };
+		tick.lineTo(QPointF{ 16.4 * unit, 21.0 * unit });
+		tick.lineTo(QPointF{ 21.6 * unit, 14.7 * unit });
+		aPainter.drawPath(tick);
+		aPainter.restore();
+	}
+
+	auto suggest_icon(const QPalette& aPalette) -> QIcon
+	{
+		return painted_glyph_icon([](QPainter& aPainter, const qreal aSide, const QColor& aInk) { paint_suggest_glyph(aPainter, aSide, aInk); },
+								  aPalette.color(QPalette::Active, QPalette::ButtonText), aPalette.color(QPalette::Disabled, QPalette::ButtonText));
+	}
+
+	suggest_button::suggest_button(QWidget* const aParent)
+		: QToolButton{ aParent }
+	{
+		setToolButtonStyle(Qt::ToolButtonIconOnly);
+		setAutoRaise(true);
+		setFocusPolicy(Qt::TabFocus);
+		setCursor(Qt::PointingHandCursor);
+		setAttribute(Qt::WA_Hover, true);
+		setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		restyle();
+	}
+
+	void suggest_button::set_asking(const bool aAsking)
+	{
+		if (Asking != aAsking) {
+			Asking = aAsking;
+			restyle();
+		}
+	}
+
+	auto suggest_button::sizeHint() const -> QSize
+	{
+		// As tall as the pill beside it, and square.
+		const auto side = pill_height(font());
+		return { side, side };
+	}
+
+	void suggest_button::restyle()
+	{
+		if (Restyling) {
+			return;
+		}
+		Restyling         = true;
+		const auto ground = parentWidget() != nullptr ? parentWidget()->palette() : palette();
+		// It starts a run, so it wears the accent; while it stops one, the
+		// ordinary roles.
+		if (Asking) {
+			wear_ordinary_roles(*this);
+		} else {
+			wear_agent_accent(*this, ground);
+		}
+		setIcon(suggest_icon(palette()));
+		Restyling = false;
+		update();
+	}
+
+	void suggest_button::changeEvent(QEvent* const aEvent)
+	{
+		QToolButton::changeEvent(aEvent);
+		if (aEvent->type() == QEvent::PaletteChange || aEvent->type() == QEvent::StyleChange) {
+			restyle();
+		}
+	}
+
+	void suggest_button::focusInEvent(QFocusEvent* const aEvent)
+	{
+		update_button_keyboard_focus(KeyboardFocus, *aEvent);
+		QToolButton::focusInEvent(aEvent);
+	}
+
+	void suggest_button::paintEvent(QPaintEvent* /*aEvent*/)
+	{
+		auto painter = QPainter{ this };
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		const auto box = QRectF{ rect() }.adjusted(0.5, 0.5, -0.5, -0.5);
+		const auto ink = palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText);
+		// A wash at rest says it is pressed, since it has no words: fainter
+		// than the pill's outline beside it, stronger under the pointer.
+		if (isEnabled()) {
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(translucent(ink, isDown() ? 64 : underMouse() ? 44
+																		   : 22));
+			painter.drawRoundedRect(box, box.height() / 2.0, box.height() / 2.0);
+		}
+		// The glyph keeps a margin inside the wash, however small the pill's
+		// type makes the button.
+		const auto side  = std::min(suggest_glyph_side, static_cast<qreal>(std::min(width(), height())) - 4.0);
+		const auto glyph = QRectF{ (width() - side) / 2.0, (height() - side) / 2.0, side, side };
+		if (Asking) {
+			// A stop square, in the ordinary ink.
+			painter.setPen(Qt::NoPen);
+			painter.setBrush(ink);
+			painter.drawRoundedRect(glyph.adjusted(side * 0.24, side * 0.24, -side * 0.24, -side * 0.24), 1.5, 1.5);
+		} else {
+			painter.save();
+			painter.translate(glyph.topLeft());
+			paint_suggest_glyph(painter, side, ink);
+			painter.restore();
+		}
+		if (hasFocus() && KeyboardFocus) {
+			painter.setPen(QPen{ focus_ring_colour(palette(), QPalette::Window), focus_ring_width });
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0), box.height() / 2.0, box.height() / 2.0);
+		}
+	}
+
+	// --- address_all_button -----------------------------------------------------------
+
+	address_all_button::address_all_button(const QString& aText, QWidget* const aParent)
+		: QPushButton{ aText, aParent }
+	{
+		setAttribute(Qt::WA_Hover, true);
+		// Laid out by the rect it paints, not the platform's bezel.
+		setAttribute(Qt::WA_LayoutUsesWidgetRect);
+		setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+		setCursor(Qt::PointingHandCursor);
+		setFont(decision_font());
+	}
+
+	auto address_all_button::sizeHint() const -> QSize
+	{
+		const auto metrics = QFontMetricsF{ font() };
+		return { words_width(metrics, text()) + (2 * address_padding) + static_cast<int>(address_glyph_side) + address_glyph_gap, static_cast<int>(std::ceil(metrics.height())) + 10 };
+	}
+
+	auto address_all_button::wash() const -> QColor
+	{
+		const auto& colours = palette();
+		const auto  runs    = agent_run_control(*this);
+		const auto  accent  = runs ? agent_accent(colours) : ink_of(colours);
+		return agent_card::mixed(ground_of(colours), accent, runs ? 0.13 : 0.08);
+	}
+
+	void address_all_button::focusInEvent(QFocusEvent* const aEvent)
+	{
+		update_button_keyboard_focus(KeyboardFocus, *aEvent);
+		QPushButton::focusInEvent(aEvent);
+	}
+
+	void address_all_button::paintEvent(QPaintEvent* /*aEvent*/)
+	{
+		auto painter = QPainter{ this };
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		const auto& colours = palette();
+		const auto  ground  = ground_of(colours);
+		const auto  runs    = agent_run_control(*this);
+		const auto  accent  = runs ? agent_accent(colours) : ink_of(colours);
+		auto        fill    = wash();
+		auto        words   = accent;
+		if (!isEnabled()) {
+			fill  = agent_card::mixed(ground, accent, 0.06);
+			words = runs ? agent_accent_disabled(colours) : agent_card::mixed(ground, accent, 0.45);
+		} else if (isDown()) {
+			fill = agent_card::mixed(ground, accent, 0.28);
+		} else if (underMouse()) {
+			fill = agent_card::mixed(ground, accent, 0.20);
+		}
+		const auto box = QRectF{ rect() }.adjusted(0.5, 0.5, -0.5, -0.5);
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(fill);
+		painter.drawRoundedRect(box, decision_corner, decision_corner);
+		// The glyph leads the words; together they are centred.
+		const auto metrics = QFontMetricsF{ font() };
+		const auto wide    = address_glyph_side + address_glyph_gap + metrics.horizontalAdvance(text());
+		const auto left    = std::max(4.0, (width() - wide) / 2.0);
+		painter.save();
+		painter.translate(QPointF{ left, (height() - address_glyph_side) / 2.0 });
+		paint_suggest_glyph(painter, address_glyph_side, words);
+		painter.restore();
+		painter.setPen(words);
+		painter.setFont(font());
+		painter.drawText(QRectF{ left + address_glyph_side + address_glyph_gap, 0.0, std::max(0.0, width() - left - address_glyph_side - address_glyph_gap), static_cast<qreal>(height()) },
+						 Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, text());
+		if (hasFocus() && KeyboardFocus) {
+			painter.setPen(QPen{ focus_ring_colour(colours, QPalette::Window), focus_ring_width });
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0), decision_corner, decision_corner);
 		}
 	}
 

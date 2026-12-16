@@ -270,10 +270,11 @@ try {
 	window.set_feedback_source(source(false));
 	window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
 	settle(s.Lanes);
+	// [[BPR-2653]]. Feedback is a row of Author's Workflow, with the button
+	// that opens its report.
 	auto* const tabs = window.author_tabs();
-	expect(tabs != nullptr && tabs->isTabVisible(3), "the associated draft has Feedback");
-	tabs->setCurrentIndex(3);
-	settle(s.Lanes);
+	expect(tabs != nullptr && tabs->count() == 2 && tabs->currentIndex() == 0 && window.feedback_open_report_button() != nullptr && window.feedback_open_report_button()->isVisible(),
+		   "the associated draft has Feedback's row in the Workflow");
 	// [[BPR-2634]]. Feedback is a report in a document's tab.
 	tests::open_feedback_report(window);
 	settle(s.Lanes);

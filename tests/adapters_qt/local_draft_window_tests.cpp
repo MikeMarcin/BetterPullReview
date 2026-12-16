@@ -8,6 +8,7 @@
 /// request window's own slots (Local Changes a tab beside Files and Search).
 
 #include "../support/cut_controls.hpp"
+#include "../support/document_tab_stand_in.hpp"
 #include "../support/present_while_editing.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
@@ -15,11 +16,16 @@
 #include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_publication.hpp"
+#include "bpr/core/local_presentation.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/document_tab_strip.hpp"
+#include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
+#include "bpr/qt/view_picker.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAbstractButton>
@@ -640,7 +646,7 @@ namespace {
 		present(missing, worktree_changes(core::local_push_state::ahead), "to-push");
 		expect(area->headline()->text() == QStringLiteral("Not on GitHub") && !visible_words(*page).contains(QStringLiteral("Ready")), "commits wait: nothing says Ready");
 		expect(area->row_text("branch") == QStringLiteral("Push feature/search: 2 commits to push") && area->row_text("create") == QStringLiteral("Create the draft pull request: After the push")
-				   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the Tour tab"),
+				   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the tour's tab"),
 			   "the steps in order: " + area->row_text("branch").toStdString());
 		expect(once("Push feature/search") && once("Create the draft pull request") && once("Not on GitHub"), "each is said once: " + visible_words(*page).toStdString());
 		expect(shows("localDraftPublicationCreate") == nullptr && shows("localDraftPublicationCheck") == nullptr && folded() && mark("create") == QStringLiteral("waiting"), "Push is the one button of the steps");
@@ -875,6 +881,151 @@ namespace {
 		expect(workflow->findChild<QWidget*>(QStringLiteral("localDraftChecklist_update-from-target")) == nullptr && !window.start_author_update() && starts == 2,
 			   "offer withdrawn (no author worktree, Windows): no row and no shortcut");
 	}
+
+	/// [[BPR-2642]]. The owner, 2026-12-15, on a pull request opened as a
+	/// local draft with a worktree: "If I click open first file it goes to
+	/// review tab, not author, and then I have a file open without a document
+	/// tab", and "I also seemingly don't have files or search in author
+	/// anymore." A draft's file is a document tab; asking for one keeps the
+	/// author in Author; Author has Files and Search beside This update.
+	void a_drafts_file_is_a_tab_and_author_keeps_files_and_search()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1600, 900);
+		window.show();
+		QApplication::processEvents();
+		const auto state     = tests::stand_in_for_document_tabs(window);
+		auto       projected = draft_projection();
+		for (const auto* const path : { "src/first.cpp", "src/second.cpp", "src/third.cpp" }) {
+			projected.Draft->Candidates.back().Changes.push_back({ .Path = path });
+		}
+		// The draft's host, standing in: a file asked for is the file shown.
+		auto asked        = std::vector<std::string>{ };
+		auto dispatch     = qt::local_draft_dispatch{ };
+		dispatch.OpenFile = [&](const std::string& aPath) {
+			asked.push_back(aPath);
+			projected.File = application::local_draft_file_view{ .Path = aPath };
+			window.present_local_draft(projected);
+		};
+		window.local_draft()->set_dispatch(dispatch);
+		window.show_local_draft(QStringLiteral("Search ranking"));
+		window.present_local_draft(projected);
+		window.present_local_changes(worktree_changes(core::local_push_state::up_to_date));
+		QApplication::processEvents();
+		const auto local_tabs = [&] {
+			auto found = std::vector<qt::document_tab_presentation>{ };
+			for (const auto& tab : window.document_tabs()->tabs()) {
+				if (tab.Local) {
+					found.push_back(tab);
+				}
+			}
+			return found;
+		};
+		expect(local_tabs().empty(), "no file open: no tab");
+
+		// Author's left drawer: This update in front, Files and Search beside it.
+		window.choose_modality(qt::review_modality::author);
+		QApplication::processEvents();
+		auto* const left = window.file_search_tabs();
+		auto        said = QStringList{ };
+		for (auto index = 0; index < left->count(); ++index) {
+			if (left->isTabVisible(index)) {
+				said.push_back(left->tabText(index));
+			}
+		}
+		expect(said == QStringList{ QStringLiteral("Files"), QStringLiteral("Search"), QStringLiteral("This update") }, "Author has Files, Search and This update: " + said.join(QLatin1Char{ ',' }).toStdString());
+		expect(left->tabText(left->currentIndex()) == QStringLiteral("This update"), "This update is the tab Author opens on");
+		left->setCurrentIndex(1);
+		QApplication::processEvents();
+		window.present_local_changes(worktree_changes(core::local_push_state::up_to_date));
+		QApplication::processEvents();
+		expect(left->tabText(left->currentIndex()) == QStringLiteral("Search") && window.current_modality() == qt::review_modality::author, "the author's pick of Search stays while Author is presented again");
+		left->setCurrentIndex(0);
+		QApplication::processEvents();
+
+		// Open first file, from Author: Author stays, and the file has a tab.
+		auto* const first = window.comparison_surface()->idle_open_first_button();
+		expect(first != nullptr && first->isVisibleTo(&window) && first->isEnabled(), "with no file open the comparison offers Open first file");
+		first->click();
+		QApplication::processEvents();
+		expect(window.current_modality() == qt::review_modality::author, "Open first file keeps Author");
+		expect(asked == std::vector<std::string>{ "src/first.cpp" }, "it asks the draft for its first file");
+		{
+			const auto tabs = local_tabs();
+			expect(tabs.size() == 1U && tabs.front().Active && tabs.front().Path == QStringLiteral("src/first.cpp") && tabs.front().Name == QStringLiteral("first.cpp"), "the file has a document tab, in front");
+			expect(window.document_tabs()->isVisibleTo(&window), "and the strip shows it");
+		}
+
+		// A file chosen in Files, from Author: the same tab names it.
+		{
+			const auto subject = projected.Draft->Id.Value;
+			const auto index   = window.files_tree()->tree_model()->index_for_file(core::local_presentation_file(subject, "src/third.cpp"));
+			expect(index.isValid(), "Files lists the draft's files in Author");
+			window.files_tree()->setCurrentIndex(index);
+			QApplication::processEvents();
+			const auto tabs = local_tabs();
+			expect(window.current_modality() == qt::review_modality::author && asked.back() == "src/third.cpp", "a file chosen in Files stays in Author");
+			expect(tabs.size() == 1U && tabs.front().Active && tabs.front().Path == QStringLiteral("src/third.cpp"), "one tab, now naming the file chosen");
+		}
+
+		// The tab closed: no file is open, and Open first file opens the first.
+		{
+			auto* const cross = window.document_tabs()->close_button_of(state->Tabs.front().Id);
+			expect(cross != nullptr && cross->isVisibleTo(&window), "the file's tab has its close control");
+			cross->click();
+			QApplication::processEvents();
+			expect(local_tabs().empty() && window.local_comparison() == nullptr && first->isVisibleTo(&window), "closing the tab leaves no file open");
+			window.present_local_draft(projected);
+			window.present_local_changes(worktree_changes(core::local_push_state::up_to_date));
+			QApplication::processEvents();
+			expect(local_tabs().empty(), "and a presentation does not open it again");
+			first->click();
+			QApplication::processEvents();
+			const auto tabs = local_tabs();
+			expect(tabs.size() == 1U && tabs.front().Active && tabs.front().Path == QStringLiteral("src/first.cpp") && window.current_modality() == qt::review_modality::author,
+				   "Open first file opens the first file again, in Author");
+		}
+
+		// From Review: Open first file and Next file make and keep the tab.
+		window.choose_modality(qt::review_modality::review);
+		QApplication::processEvents();
+		window.document_tabs()->close_button_of(state->Tabs.front().Id)->click();
+		QApplication::processEvents();
+		expect(local_tabs().empty() && first->isVisibleTo(&window), "Review, no file open");
+		first->click();
+		QApplication::processEvents();
+		expect(window.current_modality() == qt::review_modality::review && local_tabs().size() == 1U && local_tabs().front().Active, "Review's Open first file has a tab too");
+		window.next_file_action()->trigger();
+		QApplication::processEvents();
+		expect(local_tabs().size() == 1U && local_tabs().front().Path == QStringLiteral("src/second.cpp"), "Next file names the same tab after the next file");
+
+		// Overview shows no code: there a file is read in Review.
+		window.choose_modality(qt::review_modality::overview);
+		QApplication::processEvents();
+		window.next_file_action()->trigger();
+		QApplication::processEvents();
+		expect(window.current_modality() == qt::review_modality::review && local_tabs().front().Path == QStringLiteral("src/third.cpp"), "from Overview, Next file reads in Review");
+
+		// Author's Edit view stands under the tabs, not over them.
+		window.choose_modality(qt::review_modality::author);
+		QApplication::processEvents();
+		window.review_view_picker()->segment(qt::review_view::edit)->click();
+		QApplication::processEvents();
+		expect(window.review_view_picker()->view() == qt::review_view::edit, "Author's Edit view is picked");
+		expect(window.local_draft()->edit_page()->isVisibleTo(&window) && !window.comparison_surface()->isVisible() && window.document_tabs()->isVisibleTo(&window),
+			   "the Edit view stands in the comparison's place, under the document tabs");
+		expect(window.document_column()->isAncestorOf(window.local_draft()->edit_page()) && local_tabs().size() == 1U, "in the document column, its file's tab over it");
+		window.choose_modality(qt::review_modality::review);
+		QApplication::processEvents();
+		expect(!window.local_draft()->edit_page()->isVisible() && window.comparison_surface()->isVisibleTo(&window), "Review reads the comparison again");
+		window.choose_modality(qt::review_modality::author);
+		QApplication::processEvents();
+
+		// Leaving the draft takes its tab.
+		window.leave_local_draft();
+		QApplication::processEvents();
+		expect(local_tabs().empty(), "the draft's file tab leaves with the draft");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -896,6 +1047,7 @@ auto main(int argc, char** argv) -> int
 	a_workflow_answer_stays_while_presented();
 	fix_is_absent_without_its_dispatch();
 	the_update_row_is_in_author();
+	a_drafts_file_is_a_tab_and_author_keeps_files_and_search();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }

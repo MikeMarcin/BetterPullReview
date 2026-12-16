@@ -89,6 +89,7 @@ shown, and adds two things to each item.
   chats, as it does beside the agent's review report. A local draft has no
   file tabs, so showing code (Show lines, a cited line, a file) closes the
   report's tab; Open Feedback Report brings it back where it was scrolled.
+  (No longer: code opens beside the report. The third correction below.)
 - **Ask for a suggestion**, on each item, asks the chosen agent about that
   item alone: the evaluation question of RFC-BPR-0123, read-only, with the
   same verdicts (Fix, Reply only, Won't change, Already addressed, Not from
@@ -97,13 +98,16 @@ shown, and adds two things to each item.
   The answer is shown on the item as the agent's proposal and changes no
   disposition: **Accept** takes it, and the disposition menu chooses
   another. It joins the draft's evaluation: every other item keeps what it
-  had. Once an item was asked about the press says **Ask again**.
+  had. Once an item was asked about the press says **Ask again**. (Where
+  the press stands and its name: the correction below.)
 - **Ask for all**, beside the counts, is one request for every open item
   that has neither a disposition nor a suggestion made for its latest
   comment, and names how many that is. An item passed over keeps what it
   has. **Ask again for all** asks about every open item, the decided ones
   included, and still changes no disposition. **Accept all (N)** takes every
-  suggestion on an item the author has not decided, as before.
+  suggestion on an item the author has not decided, as before. (Ask for all
+  is now Address all and Ask again for all is removed: the correction
+  below.)
 - **One request at a time.** The core gives each ask an identity and names
   the items it covers; the answer of any other request is dropped, an item
   the answer says nothing of reads Not evaluated, and a run that fails or
@@ -120,6 +124,167 @@ shown, and adds two things to each item.
 
 AC04's items, AC05's dispositions and AC06's placement are unchanged; they
 are read in the report instead of the drawer.
+
+## Owner correction: the asks move to the answer, and the report is Author's (2026-12-15)
+
+The owner rejected the attended look at the asks above (session
+`1383867aa474bfce9a9ad3b23425532b`, candidate `feedback-ask-all`): "These
+feel like the wrong questions in the wrong place. I would put it as a
+smaller AI glyph almost like enhance but different next to the answer
+dropdown in the top right corner where it's asking. Ask for all doesn't
+sound good either. Like "Address all" in blue maybe. I also don't much see
+the point of ask again for all.
+
+And why does this feedback document table follow me out of author into
+discuss and review? I can't even figure out how to close it."
+
+[[BPR-2639]] replaces the **Ask for a suggestion**, **Ask for all** and
+**Ask again for all** bullets of the correction above. What an ask is, what
+it may do and how its answer joins the evaluation are unchanged.
+
+- **An item's ask is a glyph beside its answer.** Each item's head ends, at
+  the card's top right corner, in the disposition menu, and immediately left
+  of it a small button drawn as a spark with a tick in the agent accent. It
+  is a sibling of Enhance's nib-and-spark and is neither it nor the Agent
+  tab's pair of sparks. It has no words; its accessible name and tooltip are
+  **Suggest an answer**, then **Suggest an answer again** once the item was
+  asked about. While the agent is asked about the item it is a stop square
+  and a press stops the question, as Enhance does. The item's row of tools
+  keeps Fix and Chat.
+- **Address all** replaces Ask for all, at the right end of the counts'
+  row: its words and glyph in the agent accent on a wash of the accent. It
+  is not filled, so the stage's decision in the foot stays the page's one
+  filled button. It asks about the same items Ask for all did (open, no
+  disposition, no suggestion made for the latest comment), says how many in
+  its tooltip, reads **Addressing N items…** while its request runs and is
+  not shown when no item is left to ask about.
+- **No asking every item again.** Ask again for all is removed, with its
+  plan and its request's `Again` in the core. An item's own glyph asks
+  about that item again, whatever it has.
+- **Accept all (N) stays.** The asks propose and change no disposition, so
+  taking proposals is a separate press: Accept on an item, or Accept all in
+  the foot. It is not folded into Address all because Address all only asks,
+  and the stage's Implement already takes what is proposed and unanswered.
+- **The report's tab is Author's.** The tab was one of the window's document
+  tabs, which Review and Author share, and nothing took it out of the strip
+  when the mode changed. The core now decides it
+  (`decide_feedback_report_tab`): leaving Author for Overview, Review or
+  Discuss closes the tab and remembers that it was open; returning to Author
+  opens it once; a report the author closed stays closed; with no draft on
+  GitHub it closes. Opening the report from any mode enters Author. The
+  report's page is shown only in Author. Showing code from the report (a
+  cited line, Show lines) still closes its tab as the correction above says,
+  and that close is the author's: the mode does not bring the report back.
+  (No longer: the correction below.)
+- **It can be closed.** The strip had left a tab's close control to the
+  platform style, which on macOS draws it only while the pointer is over the
+  tab. Every document tab (a file's, an agent report's, Feedback's, the
+  tour's) now has a close control the strip draws at rest. The report's
+  title row ends in **Close report**, as the tour's document has Close tour,
+  and Close Tab (Ctrl+W, Cmd+W on macOS) closes it as before.
+
+The other four questions of that look (the report tab, one item's ask, the
+item chat and code closing the report) came back unanswered and stay open.
+
+## Owner correction: the report stays open beside its code, and gains Find and Next undecided (2026-12-15)
+
+The owner's second look (attended session
+`9f8c59baa19939056007b3a5d8230194`, a pull request opened as a local draft
+with a worktree) rejected two candidates and added a wish to a third.
+
+- `code-closes-report`, rejected: "Not sure why it doesn't keep my in author
+  to click on a code link. At the very least if it moves me to review it
+  should still keep feedback open as a tab in author. I wish cmd+f find
+  worked on this page."
+- `return-after-code`, rejected: "It should not close the report it should
+  stay open in author."
+- `address-all-first-stage`, answered **Always show**: Address all stays in
+  the head at the first stage too, as built. Nothing changes. The owner's
+  note: "I wish I could jump to next not decided. Right now it seems I have
+  no way to even know that there is one that wants my answer still unless
+  I'm looking at it."
+
+[[BPR-2643]] replaces the last sentence of **The report** in the first
+correction above ("A local draft has no file tabs, so showing code … closes
+the report's tab") and the last sentence of **The report's tab is Author's**
+in the second ("Showing code from the report … still closes its tab").
+
+- **Code opens beside the report.** A local draft's file is a document tab
+  ([[BPR-2642]]). A cited line, Show lines or a file chosen while the report
+  is in front opens that file's tab in front of the report's, in Author; the
+  report's tab stays in the strip and the mode does not change. The report
+  is never closed for its code, and the core state that kept a report
+  closed after it was left for code is removed.
+- **Leaving Author keeps where the report stood.** The report's tab still
+  leaves the strip with Author and comes back with it
+  (`decide_feedback_report_tab`). A report that stood behind the code when
+  Author was left comes back behind the code; one that was in front comes
+  back in front.
+- **Find works on the page.** View > Find (Cmd+F, Ctrl+F) opens the pane's
+  Find bar over the report: it finds the words the page shows (the head, the
+  items, the proposals, the replies, the buttons), in reading order, counts
+  them, marks and scrolls to the one in front, and steps with Find Next and
+  Find Previous, wrapping. Match Case and Whole Word apply; there is no
+  regular expression and no selection scope. Escape or its Close closes it.
+  No other report page had a Find; the bar is `source_find_bar` in a page
+  scope and the search is `report_page_find`, which any report page can use.
+  The core decides who owns the key (`decide_find_key`) and the step and its
+  wrap (`step_report_find`).
+- **What is left to decide is counted, and reachable.** The counts' row
+  says how many items have no disposition (**3 undecided**), and **All
+  decided** when none is left. **Next undecided**, beside it, and Option-D
+  (Alt+D) scroll to the next such item in the report's order and put the
+  keyboard on its disposition, beginning again at the top after the last.
+  An item is undecided until the author chooses a disposition; an agent's
+  proposal is not a decision. The core decides the items, the next one and
+  the words (`undecided_feedback_items`, `next_undecided_feedback_item`,
+  `undecided_feedback_words`).
+
+## Owner correction: Author's drawer has no Feedback tab; the report opens from the Workflow (2026-12-16)
+
+The owner, after accepting every candidate of attended session
+`29993bc4f280f1f875d47937854b3b35`, 2026-12-16:
+
+> I'm not sure that the tour drawer tab or feedback drawer tab justify their
+> existence anymore. Both could just be opened from a button in workflow I
+> think.
+
+And, asked where: "in author that is, in review tour tab is still fine."
+
+[[BPR-2653]] replaces the sentence of **The report** in the first correction
+above that begins "Author's Feedback tab in the drawer keeps a summary".
+Author's drawer beside the code is **Workflow** and **Agent**; it has no
+Feedback tab, shown or hidden.
+
+- **A row of the Workflow.** A draft associated with a pull request has a
+  **Feedback** row at the head of the checklist's **On GitHub** section,
+  before the update from the target and the push that send what answering
+  it makes. Its one button is **Open Feedback Report**, which opens the
+  report's tab or brings it in front, as the tab's button did. A draft not
+  on GitHub has no such row.
+- **What the tab said, said there.** The row's line says the stage and what
+  is left in the report's words: "Not read yet", "The feedback, 4 to
+  answer", "The proposal, 4 to answer, 3 undecided", "Changes and replies,
+  4 to answer, all decided", "Published", "Nothing to answer", or
+  "Conversations not read" where GitHub gave none. The read's counts in
+  full (to answer, waiting on the reviewer, resolved) are the line's
+  tooltip and the report's head. The row's mark follows: not yet, under way
+  from the proposal on, done once published or with nothing to answer.
+- **A recovery task is not hidden behind a tab.** While the branch must be
+  recovered (behind the pull request, diverged from it, a detached head,
+  another branch), the row is marked stopped and its standing and steps are
+  written under it in the danger ink, as the tab showed them. A branch that
+  needs nothing is said in the report's head alone.
+- **The chats.** "Chats about this feedback" stay where the first
+  correction put them: the drawer's one tab, **Chats**, beside the report.
+  Nothing of them was the Feedback tab's.
+- **Every way in is unchanged**: Home, the header, the Pull Request menu and
+  an accepted worktree open the report itself, in Author. Behind it Author's
+  drawer is left on Workflow.
+
+The core decides the row (`core::decide_feedback_workflow_row`,
+`core::feedback_row_words`, `core::with_feedback_row`); Qt draws it in the
+checklist it already draws. AC04 to AC06 are unchanged.
 
 ## Problem and grounded current behavior
 

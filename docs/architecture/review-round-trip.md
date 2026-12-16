@@ -1493,3 +1493,18 @@ refused for an unplaceable line that carried a line outside the diff under a
 supported fact, the composition demotes the fact for both operations
 (`application::demote_off_hunk_fact`) and re-presents the holds. Nothing is
 resent.
+
+The server cards' Details line ([[BPR-1739]]) reads the same facts across the
+profile's repositories (`make_profile_off_hunk_fact_store`, `load_server`).
+That read never runs in the turn that asks for it ([[BPR-2651]]):
+`application::off_hunk_server_fact_host` opens the journal and reads it on
+the review mutation lane, one read at a time with the newest ask waiting, and
+presents the answer on the decision lane. The window asked from the turn that
+published a pull request before, and a refresh to a new head held the GUI
+thread behind the journal's file, its writers and an fsync.
+
+Opening a journal that already holds this build's schema writes nothing
+([[BPR-2651]]): the open reads the version and schema in a read transaction
+and takes the write lock only to create or migrate, and a scope the journal
+keeps is found before any insert. Every store of the journal opens that way,
+so the opens a review makes for each head it reads wait on no writer.

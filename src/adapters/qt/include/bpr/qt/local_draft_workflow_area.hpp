@@ -4,6 +4,7 @@
 #include "bpr/application/author_worktree.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/tour_authoring.hpp"
 
 #include <QLineEdit>
@@ -128,6 +129,22 @@ namespace bpr::qt {
 		QString Outcome;
 	};
 
+	/// \brief [[BPR-2653]]. Feedback's row of the checklist: the core's row,
+	/// and the words the window has for what the row's one line leaves out.
+	struct local_draft_feedback_view
+	{
+		core::feedback_workflow_row Row;
+		/// The read's counts in full ("4 to answer, 1 waiting on the
+		/// reviewer, 1 resolved."), or why there are none: the line's tooltip.
+		QString Counts;
+		/// The branch's standing and what to do about it, said under the
+		/// row while it is a recovery task (`Row.Recovery`).
+		QString Standing;
+		QString StandingDetail;
+
+		auto operator==(const local_draft_feedback_view&) const -> bool = default;
+	};
+
 	/// \brief [[BPR-2196]], RFC-BPR-0112. Author's Workflow tab: the author's
 	/// checklist, one row per step.
 	///
@@ -149,6 +166,12 @@ namespace bpr::qt {
 	/// the creation with Create Draft PR, what stopped it in the error role
 	/// (X18) and What is sent folded under it, open once it can be created;
 	/// the link to a pull request already open instead; and the tour.
+	///
+	/// [[BPR-2653]]. Author's two documents are opened from here and nowhere
+	/// else in the drawer (the owner, 2026-12-16: "Both could just be opened
+	/// from a button in workflow"): the Review tour row, with Prepare tour or
+	/// Open tour, and for a draft on GitHub the Feedback row, with Open
+	/// Feedback Report. Each says where its document stands in one line.
 	class local_draft_workflow_area final : public QWidget
 	{
 	public:
@@ -171,8 +194,13 @@ namespace bpr::qt {
 		/// row's words, its buttons (the core's offer) and the reason a
 		/// folder was refused.
 		void present_worktree(const application::author_worktree_projection& aWorktree);
-		/// \brief RFC-BPR-0133. The Review tour row's Prepare or Open tour.
+		/// \brief RFC-BPR-0133. The Review tour row's Prepare tour or Open tour.
 		void set_tour_dispatch(std::function<void()> aOpen);
+		/// \brief [[BPR-2653]]. Where Feedback stands, for the checklist's
+		/// Feedback row. Call before `present_checklist`.
+		void present_feedback(const local_draft_feedback_view& aFeedback);
+		/// \brief [[BPR-2653]]. The Feedback row's Open Feedback Report.
+		void set_feedback_dispatch(std::function<void()> aOpen);
 		/// \brief [[BPR-2508]]. The push row's Push and Compare with GitHub:
 		/// the Changes tab's one push control, which pushes when commits wait
 		/// and reads GitHub's branch otherwise (the branch menu and Publish
@@ -234,6 +262,7 @@ namespace bpr::qt {
 		local_draft_worktree_dispatch           Worktree;
 		application::author_worktree_projection WorktreeShown;
 		std::function<void()>                   OpenTour;
+		std::function<void()>                   OpenFeedback;
 		std::function<void()>                   PushDispatch;
 		bool                                    ManualPushShown = false;
 		/// What is sent, opened or closed by the author for this draft and
@@ -250,6 +279,7 @@ namespace bpr::qt {
 		application::local_draft_workbench_projection Projection;
 		core::author_checklist                        Checklist;
 		core::tour_workflow_row                       TourRow;
+		local_draft_feedback_view                     Feedback;
 		core::author_case                             Case           = core::author_case::local_draft;
 		QLabel*                                       HeadlineMark   = nullptr;
 		QLabel*                                       Headline       = nullptr;

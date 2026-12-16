@@ -1,3 +1,4 @@
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/overview_tour.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -20,6 +21,7 @@
 #include "conversation_glyphs.hpp"
 #include "github_presentation_text.hpp"
 #include "insights_menu_mac.hpp"
+#include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 
 #include <QAbstractListModel>
@@ -1304,8 +1306,12 @@ namespace bpr::qt {
 		const auto id = static_cast<core::workbench_command_id>(aIndex);
 		// A local draft steps through its own files and the viewer's changes.
 		if (LocalDraftShown) {
-			if (current_modality() != review_modality::review) {
-				choose_modality(review_modality::review);
+			// [[BPR-2642]]. The owner, 2026-12-15: "If I click open first
+			// file it goes to review tab, not author". A draft's code is
+			// read in Author as in Review, so the core keeps the author
+			// where they are; only a mode that shows no code gives way.
+			if (const auto mode = local_code_modality(); current_modality() != mode) {
+				choose_modality(mode);
 			}
 			const auto direction = id == core::workbench_command_id::previous_change || id == core::workbench_command_id::first_change || id == core::workbench_command_id::previous_file
 				? core::change_navigation_direction::previous
@@ -1344,7 +1350,9 @@ namespace bpr::qt {
 
 	void workbench_window::focus_review_navigation(const core::workbench_command_id aCommand)
 	{
-		if (showing_home() || current_modality() != review_modality::review) {
+		// A local draft's code is read in Author too ([[BPR-2642]]).
+		const auto reading = current_modality() == review_modality::review || (LocalDraftShown && current_modality() == review_modality::author);
+		if (showing_home() || !reading) {
 			return;
 		}
 		if (ComparisonSurface->current_result() && ComparisonSurface->isVisible()) {
@@ -1572,6 +1580,16 @@ namespace bpr::qt {
 				if (!SourceFindActions[index]->isEnabled()) {
 					return;
 				}
+				// [[BPR-2643]]. Feedback's report in front: its page's Find.
+				if (find_key_owner() == core::find_key_owner::report) {
+					if (index == 0U) {
+						FeedbackFind->open();
+					} else {
+						FeedbackFind->step(index == 1U);
+					}
+					update_source_find_actions();
+					return;
+				}
 				if (index == 0U) {
 					ComparisonSurface->open_source_find();
 				} else {
@@ -1590,7 +1608,7 @@ namespace bpr::qt {
 			SourceFilesActions[index] = action;
 			addAction(action);
 			findMenu->addAction(action);
-			connect(action, &QAction::triggered, this, [this, index] {update_source_find_actions();if(!SourceFilesActions[index]->isEnabled() || !PrSearchDispatch){return;}if(index==0){if(!SearchPanel->projection().Open){SearchWasCollapsed=DrawerStates.Files==core::workbench_drawer_state::collapsed;SearchPreviousTab=FileSearchTabs->currentIndex();}if(current_modality()!=review_modality::review || CompositionPage){choose_modality(review_modality::review);}if(Dispatch){Dispatch(core::set_workbench_drawer_intent{core::workbench_drawer::files,core::workbench_drawer_state::expanded});}FileSearchTabs->setCurrentWidget(SearchPanel);PrSearchDispatch(source_find_gesture::document_changed);}else{if(current_modality()!=review_modality::review || CompositionPage){choose_modality(review_modality::review);}PrSearchDispatch(index==1?source_find_gesture::next:source_find_gesture::previous);} });
+			connect(action, &QAction::triggered, this, [this, index] {update_source_find_actions();if(!SourceFilesActions[index]->isEnabled() || !PrSearchDispatch){return;}if(index==0){if(!SearchPanel->projection().Open){SearchWasCollapsed=DrawerStates.Files==core::workbench_drawer_state::collapsed;SearchPreviousTab=FileSearchTabs->currentIndex();}if(const auto reading=code_modality();current_modality()!=reading || CompositionPage){choose_modality(reading);}if(Dispatch){Dispatch(core::set_workbench_drawer_intent{core::workbench_drawer::files,core::workbench_drawer_state::expanded});}FileSearchTabs->setCurrentWidget(SearchPanel);PrSearchDispatch(source_find_gesture::document_changed);}else{if(const auto reading=code_modality();current_modality()!=reading || CompositionPage){choose_modality(reading);}PrSearchDispatch(index==1?source_find_gesture::next:source_find_gesture::previous);} });
 		}
 		connect(findMenu, &QMenu::aboutToShow, this, [this] { update_source_find_actions(); });
 		connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget*) { update_source_find_actions(); });

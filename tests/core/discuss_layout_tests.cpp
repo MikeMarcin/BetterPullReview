@@ -140,9 +140,13 @@ namespace {
 	/// Owner, 2026-12-09: "Looks like cmd+f is free here can probably use that."
 	void test_find_key()
 	{
-		expect(decide_find_key(false, true) == find_key_owner::discuss, "Command-F finds a thread in Discuss");
-		expect(decide_find_key(false, false) == find_key_owner::source, "and in the file elsewhere");
-		expect(decide_find_key(true, false) == find_key_owner::home && decide_find_key(true, true) == find_key_owner::home, "Home's filter while Home shows");
+		expect(decide_find_key(false, true, false) == find_key_owner::discuss, "Command-F finds a thread in Discuss");
+		expect(decide_find_key(false, false, false) == find_key_owner::source, "and in the file elsewhere");
+		expect(decide_find_key(true, false, false) == find_key_owner::home && decide_find_key(true, true, false) == find_key_owner::home && decide_find_key(true, false, true) == find_key_owner::home,
+			   "Home's filter while Home shows");
+		// [[BPR-2643]]. "I wish cmd+f find worked on this page."
+		expect(decide_find_key(false, false, true) == find_key_owner::report, "Command-F finds in Feedback's report while its page stands");
+		expect(decide_find_key(false, true, true) == find_key_owner::discuss, "Discuss keeps its own find");
 	}
 }
 

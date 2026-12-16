@@ -49,10 +49,18 @@ namespace bpr::core {
 		/// a report's tab it never loads, takes no comparison and is not
 		/// persisted.
 		bool Tour = false;
+		/// [[BPR-2642]]. The tab shows a file of the local draft the window
+		/// shows, named by its path in the worktree; empty for every other
+		/// tab. The draft's own host presents the file, so like a report's
+		/// tab it never loads, takes no comparison and is not persisted. A
+		/// collection holds at most one: the draft shows one file.
+		std::string Local;
 
 		[[nodiscard]] auto report() const noexcept -> bool { return !Report.empty(); }
-		/// \brief A report or the tour: a document, not a file.
-		[[nodiscard]] auto document() const noexcept -> bool { return Tour || report(); }
+		[[nodiscard]] auto local() const noexcept -> bool { return !Local.empty(); }
+		/// \brief A report, the tour or a local draft's file: a tab the
+		/// pull request's hosts load nothing for.
+		[[nodiscard]] auto document() const noexcept -> bool { return Tour || report() || local(); }
 
 		auto operator==(const document_tab&) const -> bool = default;
 	};
@@ -192,12 +200,54 @@ namespace bpr::core {
 		auto operator==(const set_window_comparison_intent&) const -> bool = default;
 	};
 
+	/// \brief [[BPR-2644]]. Where an Author document tab (Feedback's report,
+	/// the tour) stood among the code's tabs when Author was left, so that
+	/// it comes back there.
+	///
+	/// \details `After` is the nearest code tab to its left (a pull
+	/// request's file or a local draft's file); absent when it stood before
+	/// every code tab. Another document between them is not a place: it may
+	/// be gone, or Author's too, by the time the tab comes back.
+	struct document_tab_place
+	{
+		std::optional<document_tab_id> After = std::nullopt;
+
+		auto operator==(const document_tab_place&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2644]]. One tab as a place is read from: its identity
+	/// and whether it is a code tab.
+	struct document_tab_slot
+	{
+		document_tab_id Id;
+		bool            Code = false;
+
+		auto operator==(const document_tab_slot&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2644]]. The place of `aTab` in a strip read left to
+	/// right; absent when the strip does not hold it.
+	[[nodiscard]] auto document_tab_place_of(const std::vector<document_tab_slot>& aStrip, document_tab_id aTab) -> std::optional<document_tab_place>;
+
 	/// \brief RFC-BPR-0128 ([[BPR-2166]], owner Q8: "file tab is more
 	/// flexible"). A report card's Open: the report's tab, after the active
 	/// tab, made active; an open report's tab is activated again.
+	///
+	/// \details [[BPR-2643]]. `Front` is false for a tab that comes back
+	/// behind the one in front (Feedback's report on returning to Author,
+	/// when the author had left it behind their code): it opens after the
+	/// active tab and the active tab stays. With no active tab it is the
+	/// active one. An open report's tab is left where it is.
+	///
+	/// [[BPR-2644]]. `Place` is where it stood when Author was left: it opens
+	/// right after that code tab, past any document already opened there,
+	/// or first when it stood first. A place whose code tab has closed since
+	/// is no place, and the tab opens after the active tab.
 	struct open_report_tab_intent
 	{
-		std::string Report;
+		std::string                       Report;
+		bool                              Front = true;
+		std::optional<document_tab_place> Place = std::nullopt;
 
 		auto operator==(const open_report_tab_intent&) const -> bool = default;
 	};
@@ -205,9 +255,46 @@ namespace bpr::core {
 	/// \brief RFC-BPR-0133 ([[BPR-2445]]). An entry point of tour writing:
 	/// the tour's tab, after the active tab, made active; the open tour's
 	/// tab is activated again. A window has one.
+	///
+	/// \details [[BPR-2644]]. The tour's tab is Author's, as Feedback's
+	/// report is, and comes back as the report does: `Front` false opens it
+	/// behind the tab in front, and `Place` puts it where it stood
+	/// (`open_report_tab_intent`).
 	struct open_tour_tab_intent
 	{
+		bool                              Front = true;
+		std::optional<document_tab_place> Place = std::nullopt;
+
 		auto operator==(const open_tour_tab_intent&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2642]]. A local draft shows a file: its tab.
+	///
+	/// \details The owner, 2026-12-15, of a local draft with a worktree: "I
+	/// have a file open without a document tab." A local draft's file is
+	/// presented by the draft's own host and had no tab at all, so nothing
+	/// could stand beside a report. The one local tab takes `Path`: the tab
+	/// already showing it, else the open local tab, else a new tab after the
+	/// active one. `Front` is a person's gesture (a file chosen, a cited
+	/// line, Next file) and brings the tab in front. Without it the draft's
+	/// host changed the file on its own account (a refresh, a first open):
+	/// the tab is renamed where it stands and a document in front (a report,
+	/// the tour) stays, so a reader is never taken out of a report. A new
+	/// tab is the active one either way when no tab is active or the tab in
+	/// front is a pull request's file. An empty path is `invalid_file`.
+	struct show_local_file_tab_intent
+	{
+		std::string Path;
+		bool        Front = true;
+
+		auto operator==(const show_local_file_tab_intent&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2642]]. The local draft shows no file, or the window
+	/// left the draft: its tab closes, with the neighbour rule.
+	struct close_local_file_tab_intent
+	{
+		auto operator==(const close_local_file_tab_intent&) const -> bool = default;
 	};
 
 	using document_tab_intent = std::variant<
@@ -223,7 +310,9 @@ namespace bpr::core {
 		select_tab_comparison_intent,
 		set_window_comparison_intent,
 		open_report_tab_intent,
-		open_tour_tab_intent>;
+		open_tour_tab_intent,
+		show_local_file_tab_intent,
+		close_local_file_tab_intent>;
 
 	/// \brief Why a tab gesture or observation changed nothing.
 	enum class document_tab_reason : std::uint8_t {

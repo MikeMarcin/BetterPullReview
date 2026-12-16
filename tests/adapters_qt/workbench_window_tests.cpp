@@ -1996,7 +1996,7 @@ namespace {
 				   "offered, it ends the Overview's title line and is in the Pull Request menu");
 			// Owner: "When I clicked address feedback it went to the author
 			// tab and immediately opened up a file/folder dialog which was
-			// confusing and wrong." From Review, with Author last on Tour.
+			// confusing and wrong." From Review, with Author last on Agent.
 			aWindow.author_tabs()->setCurrentIndex(1);
 			aWindow.choose_modality(qt::review_modality::review);
 			process_events();
@@ -2453,11 +2453,13 @@ namespace {
 		expect(window.author_tabs() != nullptr && window.author_tabs()->isVisibleTo(drawer) && window.author_tabs()->currentIndex() == 0 && window.author_tabs()->tabText(0) == QStringLiteral("Workflow")
 				   && !window.tray_tabs()->isVisibleTo(drawer) && window.local_draft()->workflow_page()->isVisibleTo(drawer),
 			   "Author's drawer opens on Workflow, its first tab");
-		// RFC-BPR-0122: Feedback is the fourth, hidden unless the draft is
-		// associated with a pull request.
-		expect(window.author_tabs()->count() == 4 && window.author_tabs()->tabText(1) == QStringLiteral("Tour") && window.author_tabs()->tabText(2) == QStringLiteral("Agent")
-				   && window.author_tabs()->tabText(3) == QStringLiteral("Feedback") && !window.author_tabs()->isTabVisible(3),
-			   "Workflow, Tour and Agent, Feedback hidden: there is no Notes tab");
+		// [[BPR-2653]]. The owner, 2026-12-16: "I'm not sure that the tour
+		// drawer tab or feedback drawer tab justify their existence anymore.
+		// Both could just be opened from a button in workflow I think."
+		expect(window.author_tabs()->count() == 2 && window.author_tabs()->tabText(1) == QStringLiteral("Agent") && window.author_tabs()->isTabVisible(0) && window.author_tabs()->isTabVisible(1),
+			   "Workflow and Agent: Author's drawer has no Tour, Feedback or Notes tab");
+		expect(window.drawer_tabs().Context == core::drawer_context::code && !window.drawer_tabs().holds(core::drawer_tab::tour) && !window.tray_tabs()->isVisibleTo(drawer),
+			   "the core's tabs for Author hold no Tour, and the tray's own row, which has one, is not shown");
 		auto* const handoff = window.local_draft()->create_button();
 		expect(handoff->isVisibleTo(&window) && handoff->text() == QStringLiteral("Publish update…") && !handoff->isEnabled(), "the handoff is Publish update…, waiting for a worktree");
 		auto* const ask = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorAsk"));
@@ -2472,7 +2474,10 @@ namespace {
 					   && std::ranges::count(rows, core::checklist_wait::worktree, &core::checklist_row::Wait) == 1,
 				   "the Review tour row stands under Prepare, and the row that needs a worktree waits for it");
 			auto* const tour = window.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorReviewTour"));
-			expect(tour != nullptr && tour->isVisibleTo(drawer) && tour->text() == QStringLiteral("Prepare"), "with no tour yet the row says Prepare");
+			expect(tour != nullptr && tour->isVisibleTo(drawer) && tour->text() == QStringLiteral("Prepare tour"), "with no tour yet the row's button is Prepare tour");
+			expect(window.local_draft()->workflow()->control(QStringLiteral("workbenchFeedbackOpenReport")) == nullptr && window.feedback_open_report_button() == nullptr
+					   && std::ranges::find(rows, core::feedback_checklist_row_id, &core::checklist_row::Id) == rows.end(),
+				   "a pull request with no draft on GitHub here has no Feedback row");
 		}
 		test_the_author_worktree_row(window, *drawer, *ask);
 		window.author_tabs()->setCurrentIndex(1);
@@ -2959,7 +2964,8 @@ namespace {
 			name{ "engine", QStringLiteral("Search results") },
 			name{ "engine-search-and-indexing-service-for-the-fold", QStringLiteral("Cancel searches promptly when the query changes") },
 		};
-		auto seen = std::array<bool, 4>{ };
+		auto seen           = std::array<bool, 4>{ };
+		auto glyphedAtFloor = 0;
 		for (const auto& [repository, title] : names) {
 			const auto           longTitle = title.size() > 20;
 			intent_log           log;
@@ -3065,7 +3071,17 @@ namespace {
 			// text's, the others' in the buttons' text.
 			window.resize(window.minimumWidth(), 820);
 			process_events();
-			expect(modality->face() == qt::fold_face::glyphs || modality->face() == qt::fold_face::open_named, "at the floor the switcher shows its glyphs");
+			// [[BPR-2512]]. The modes keep their names while the room holds the
+			// whole name: a short title beside the names fits the 900-pixel
+			// floor in Linux's DejaVu Sans, not in macOS's or Windows' fonts.
+			const auto glyphed = modality->face() == qt::fold_face::glyphs || modality->face() == qt::fold_face::open_named;
+			expect(glyphed || (modality->face() == qt::fold_face::names && window.identity_label()->text() == window.identity_label()->toolTip()),
+				   "at the floor the switcher shows its glyphs, or every name beside the whole name");
+			if (!glyphed) {
+				window.hide();
+				continue;
+			}
+			++glyphedAtFloor;
 			const auto inks = [modality](const qt::review_modality aWhich) {
 				auto* const button = modality->button(aWhich);
 				const auto  image  = button->icon().pixmap(QSize{ 16, 16 }, button->devicePixelRatioF(), QIcon::Normal, QIcon::On).toImage();
@@ -3095,6 +3111,7 @@ namespace {
 			window.hide();
 		}
 		expect(std::ranges::all_of(seen, [](const bool aSeen) { return aSeen; }), "the design's widths reach every face");
+		expect(glyphedAtFloor >= 2, "both long names show the glyphs at the floor, and their inks are read");
 	}
 
 	/// [[BPR-2512]]. A long title takes what the modes leave, not the modes'
@@ -3149,13 +3166,23 @@ namespace {
 				expect(window.identity_label()->fontMetrics().horizontalAdvance(shownTitle) >= 240, "the elided title keeps a readable share of the row");
 			}
 			// Too narrow for every name beside a readable title: the switcher
-			// folds, open mode named or glyphs, and the number stays.
+			// folds, open mode named or glyphs, and the number stays. At 1000
+			// that holds in the macOS and Windows fonts; in Linux's DejaVu Sans
+			// four names still leave the title its readable share there, and
+			// the rule keeps them. The floor is too narrow in every font.
+			const auto folded = [modality] { return modality->face() == qt::fold_face::open_named || modality->face() == qt::fold_face::glyphs; };
 			window.resize(1'000, 820);
 			process_events();
-			std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ":1000:" << static_cast<int>(modality->face()) << ':' << modality->width() << ':'
-					  << window.identity_label()->text().toStdString() << '\n';
-			expect(modality->face() == qt::fold_face::open_named || modality->face() == qt::fold_face::glyphs,
-				   "at 1000 a long title folds the switcher to the open mode's name or the glyphs");
+			{
+				const auto text = window.identity_label()->text();
+				std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ":1000:" << static_cast<int>(modality->face()) << ':' << modality->width() << ':' << text.toStdString() << '\n';
+				const auto shownTitle = text.mid(text.indexOf(QStringLiteral("Cancel outstanding")));
+				expect(folded() || (text.contains(QStringLiteral("Cancel outstanding")) && window.identity_label()->fontMetrics().horizontalAdvance(shownTitle) >= 240),
+					   "at 1000 a long title folds the switcher to the open mode's name or the glyphs, unless the names leave it its readable share");
+			}
+			window.resize(window.minimumWidth(), 820);
+			process_events();
+			expect(folded(), "at the floor a long title folds the switcher to the open mode's name or the glyphs");
 			expect(window.identity_label()->text().contains(QStringLiteral("#214")), "the name keeps its number when the switcher folds");
 			window.hide();
 		}
@@ -11588,11 +11615,14 @@ namespace {
 		editor->show_stops();
 		process_events();
 		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document && window.current_modality() == qt::review_modality::author, "the tour is written in its tab, in Author");
-		// The author who chooses Review keeps the tab; Compose review, a
-		// reviewer's command, is Review's.
+		// [[BPR-2644]]. The tour's tab is Author's: choosing Review takes it
+		// out of the strip, and Author brings it back in front.
 		window.choose_modality(qt::review_modality::review);
 		process_events();
-		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document, "choosing Review keeps the tour's tab in front");
+		expect(!window.tour_tab_shown() && editor->mode() != qt::tour_editor_mode::document, "choosing Review takes the tour's tab out of the strip");
+		window.choose_modality(qt::review_modality::author);
+		process_events();
+		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document, "Author brings the tour's tab back in front");
 		auto* const outline  = editor->outline();
 		auto* const retarget = editor->findChild<QAction*>(QStringLiteral("tourRetarget"));
 		auto* const menu     = editor->findChild<QMenu*>(QStringLiteral("tourStopMenu"));
@@ -11649,11 +11679,8 @@ namespace {
 					   && editor->stop_being_written() == std::optional{ editor->selected_stop()->Id },
 				   "taken, the stop is retargeted once and the tour's tab is in front at the stop being written");
 			delete code;
-			// Returning to the tab entered Author; this course goes on in
-			// Review, where Compose review is.
+			// Returning to the tab entered Author, where the tab is.
 			expect(window.current_modality() == qt::review_modality::author, "returning to the tour's tab puts the window in Author");
-			window.choose_modality(qt::review_modality::review);
-			process_events();
 		}
 		// RFC-BPR-0133. A card of the tour's tab does not collapse; Cancel
 		// reads the stop again and withholds the retarget.
@@ -11675,8 +11702,13 @@ namespace {
 		editSelected();
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
 		expect(fired == std::vector{ qt::tour_editor_action::retarget_stop, qt::tour_editor_action::retarget_stop } && stack->currentWidget() == start, "editing the reopened stop re-enables exactly one retarget per key press");
+		// Compose review, a reviewer's command, is Review's, where the
+		// tour's tab is not.
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		expect(!window.tour_tab_shown(), "in Review the tour's tab is gone again");
 		window_key(window, Qt::Key_R, Qt::AltModifier);
-		expect(fired.size() == 2U && window.review_sheet_open(), "Option-R on the outline composes the review and does not retarget");
+		expect(fired.size() == 2U && window.review_sheet_open(), "Option-R composes the review and does not retarget");
 		window_key(window, Qt::Key_Escape, Qt::NoModifier);
 		window.modality()->button(qt::review_modality::review)->setFocus(Qt::OtherFocusReason);
 		process_events();
@@ -15966,6 +15998,139 @@ namespace {
 		window.set_pull_request_author_case(std::nullopt);
 		process_events();
 		expect(!close->isVisible(), "a reviewer's Pull Request menu has no Close review tour");
+		window.hide();
+	}
+
+	/// \brief [[BPR-2644]]. The owner, 2026-12-16, rejecting the tour's tab
+	/// on its second look: "The tour tab closes but tour tab stays open in
+	/// review and discuss when it should be author only." The tour's tab is
+	/// Author's: it is out of the strip in Review, Discuss and Overview, back
+	/// where it stood among the code's tabs on returning to Author, and a tab
+	/// the author closed with its cross stays closed. The tab host is the
+	/// core's own transition.
+	void test_the_tours_tab_is_authors()
+	{
+		qt::workbench_window window;
+		window.resize(1'440, 900);
+		window.show();
+		window.publish(both_files_enabled());
+		window.set_pull_request_author_case(core::author_case::open_pull_request);
+		auto* const editor = window.tour_editor();
+		auto        tour   = application::tour_presentation{ };
+		tour.Draft         = std::make_shared<const core::review_tour>(tests::review_tour_fixture());
+		editor->present(tour);
+		window.prepare_tour_action()->setEnabled(true);
+		// Two files' tabs, the first in front.
+		const auto row        = epoch_row(2);
+		const auto comparison = core::comparison_pair{ epoch_anchor(row, core::comparison_anchor_kind::epoch_base), epoch_anchor(row, core::comparison_anchor_kind::epoch_head) };
+		auto       state      = core::document_tabs_state{ };
+		static_cast<void>(core::transition(state, core::set_window_comparison_intent{ comparison }));
+		static_cast<void>(core::transition(state, core::open_in_active_tab_intent{ core::file_identity_of("src/a.cpp") }));
+		static_cast<void>(core::transition(state, core::open_in_new_tab_intent{ core::file_identity_of("src/b.cpp") }));
+		const auto first   = state.Tabs[0].Id;
+		const auto second  = state.Tabs[1].Id;
+		const auto project = [&window, &state] {
+			auto shown             = application::document_tabs_projection{ };
+			shown.WindowComparison = state.WindowComparison;
+			for (const auto& tab : state.Tabs) {
+				shown.Tabs.push_back({ .Id = tab.Id, .View = tab.View, .State = tab.State, .Active = state.Active == tab.Id, .Report = tab.Report, .Tour = tab.Tour, .Local = tab.Local });
+			}
+			window.publish(shown);
+		};
+		window.set_document_tab_dispatch([&state, &project](const core::document_tab_intent& aIntent) {
+			static_cast<void>(core::transition(state, aIntent));
+			project();
+		});
+		project();
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		const auto order = [&state] {
+			auto words = std::string{ };
+			for (const auto& tab : state.Tabs) {
+				words += tab.Tour ? std::string{ "tour " } : "file" + std::to_string(tab.Id.value()) + " ";
+			}
+			return words;
+		};
+		const auto tourIn = [&state] { return std::ranges::any_of(state.Tabs, &core::document_tab::Tour); };
+		const auto tourAt = [&state]() -> std::optional<std::size_t> {
+			const auto found = std::ranges::find(state.Tabs, true, &core::document_tab::Tour);
+			return found == state.Tabs.end() ? std::nullopt : std::optional{ static_cast<std::size_t>(std::distance(state.Tabs.begin(), found)) };
+		};
+
+		// Prepare review tour, from Review: Author, the tour after the first file.
+		window.prepare_tour_action()->trigger();
+		process_events();
+		expect(window.current_modality() == qt::review_modality::author && window.tour_tab_shown() && tourAt() == std::optional{ std::size_t{ 1U } } && state.Tabs[1].Id == *state.Active,
+			   "Prepare review tour from Review enters Author with the tour's tab in front after the file: " + order());
+
+		// Review, Discuss and Overview: no tour's tab; Author: back in front, in its place.
+		for (const auto away : { qt::review_modality::review, qt::review_modality::discuss, qt::review_modality::overview }) {
+			const auto name = std::string{ away == qt::review_modality::review ? "Review" : away == qt::review_modality::discuss ? "Discuss"
+																																 : "Overview" };
+			window.choose_modality(away);
+			process_events();
+			expect(window.current_modality() == away, "the window is in " + name);
+			expect(!tourIn() && !window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::route && window.document_tabs()->index_of(state.Tabs.front().Id).has_value()
+					   && std::ranges::none_of(window.document_tabs()->tabs(), &qt::document_tab_presentation::Tour),
+				   "in " + name + " the tour's tab is not in the strip and the tour is the drawer's: " + order());
+			// In Review the second file comes in front: the tour still comes back after the first.
+			if (away == qt::review_modality::review) {
+				static_cast<void>(core::transition(state, core::activate_tab_intent{ second }));
+				project();
+				process_events();
+			}
+			window.choose_modality(qt::review_modality::author);
+			process_events();
+			expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document && tourAt() == std::optional{ std::size_t{ 1U } } && state.Tabs[0].Id == first && state.Tabs[2].Id == second
+					   && state.Tabs[1].Id == *state.Active,
+				   "back in Author from " + name + " the tour's tab is in front where it stood, after the first file: " + order());
+		}
+
+		// Left behind the code: it comes back behind it.
+		static_cast<void>(core::transition(state, core::activate_tab_intent{ first }));
+		project();
+		process_events();
+		expect(!window.tour_tab_shown() && tourAt() == std::optional{ std::size_t{ 1U } }, "the first file in front, the tour's tab behind it");
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		expect(!tourIn(), "Review takes the tour's tab out of the strip");
+		window.choose_modality(qt::review_modality::author);
+		process_events();
+		expect(tourIn() && tourAt() == std::optional{ std::size_t{ 1U } } && *state.Active == first && !window.tour_tab_shown(), "a tour's tab left behind the code comes back behind it: " + order());
+
+		// The cross: the tab closes and stays closed through Review and back.
+		static_cast<void>(core::transition(state, core::open_tour_tab_intent{ }));
+		project();
+		process_events();
+		auto* const strip = window.document_tabs();
+		auto* const cross = strip->close_button_of(state.Tabs[1].Id);
+		expect(window.tour_tab_shown() && cross != nullptr && cross->isVisibleTo(strip) && cross->toolTip() == QStringLiteral("Close tour"), "the tour's tab keeps its close control at rest");
+		cross->click();
+		process_events();
+		expect(!tourIn() && !window.tour_tab_shown(), "the cross closes the tour's tab");
+		for (const auto away : { qt::review_modality::review, qt::review_modality::discuss }) {
+			window.choose_modality(away);
+			process_events();
+			window.choose_modality(qt::review_modality::author);
+			process_events();
+			expect(!tourIn() && !window.tour_tab_shown(), "a tour's tab the author closed stays closed back in Author: " + order());
+		}
+
+		// Edit tour from the follower in Review: Author, the tab in front.
+		window.choose_modality(qt::review_modality::review);
+		process_events();
+		window.open_tour_tab(core::tour_entry_point::edit_tour);
+		process_events();
+		expect(window.current_modality() == qt::review_modality::author && window.tour_tab_shown(), "Edit tour from Review enters Author with the tour's tab in front");
+
+		// Not the author's any more: the tab closes and nothing comes back.
+		window.set_pull_request_author_case(std::nullopt);
+		process_events();
+		expect(!tourIn() && !window.tour_tab_shown(), "a pull request whose tour the account may not write has no tour's tab");
+		window.set_pull_request_author_case(core::author_case::open_pull_request);
+		window.choose_modality(qt::review_modality::author);
+		process_events();
+		expect(!tourIn(), "and nothing was kept for it");
 		window.hide();
 	}
 
@@ -28094,6 +28259,7 @@ auto main(int argc, char** argv) -> int
 	}
 	if (QCoreApplication::arguments().contains(QStringLiteral("--tour-way-out"))) {
 		runCase("test_the_tours_tab_has_a_visible_way_out", &test_the_tours_tab_has_a_visible_way_out);
+		runCase("test_the_tours_tab_is_authors", &test_the_tours_tab_is_authors);
 		if (!listCases) {
 			std::cout << "tour-way-out:pass\n";
 		}
@@ -28414,6 +28580,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_a_large_file_leaves_the_widget_count_bounded", &test_a_large_file_leaves_the_widget_count_bounded);
 	runCase("test_the_duplicate_comment_and_add_stop_buttons_are_gone", &test_the_duplicate_comment_and_add_stop_buttons_are_gone);
 	runCase("test_the_tours_tab_has_a_visible_way_out", &test_the_tours_tab_has_a_visible_way_out);
+	runCase("test_the_tours_tab_is_authors", &test_the_tours_tab_is_authors);
 	if (!listCases) {
 		std::cout << "workbench-window-tests:pass\n";
 	}

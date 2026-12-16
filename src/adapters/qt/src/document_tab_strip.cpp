@@ -6,6 +6,7 @@
 #include "bpr/qt/quiet_tool_button.hpp"
 #include "copy_relative_path_action.hpp"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -22,6 +23,7 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QToolButton>
+#include <QVariant>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -156,6 +158,66 @@ namespace bpr::qt {
 
 		constexpr int pill_padding = 6;
 		constexpr int pill_height  = 16;
+		constexpr int close_side   = 18;
+
+		/// \brief [[BPR-2639]]. A tab's close control: a cross the strip
+		/// draws itself, on every tab, at rest as under the pointer.
+		///
+		/// \details The owner, of Feedback's report: "I can't even figure out
+		/// how to close it." The strip had left the control to the platform's
+		/// style. macOS draws a document tab's close button only while the
+		/// pointer is over that tab, and in the system appearance's colours
+		/// rather than the theme's ([[BPR-2211]]), so a tab at rest showed no
+		/// way to close it. This one is drawn in the tab's own ink: the words'
+		/// ink on the tab in front, the quiet ink on a tab behind, with a
+		/// wash under the pointer. The keyboard closes the active tab with
+		/// the window's Close Tab, so it is not a stop of its own.
+		class tab_close_button final : public QAbstractButton
+		{
+		public:
+			tab_close_button(const QWidget& aGround, const bool aFront, QWidget* aParent)
+				: QAbstractButton{ aParent }
+				, Ground{ &aGround }
+				, Front{ aFront }
+			{
+				setObjectName(QStringLiteral("documentTabCloseButton"));
+				setFocusPolicy(Qt::NoFocus);
+				setAttribute(Qt::WA_Hover, true);
+				setCursor(Qt::ArrowCursor);
+				setFixedSize(close_side, close_side);
+			}
+
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { close_side, close_side }; }
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				const auto& colours = Ground->palette();
+				auto        painter = QPainter{ this };
+				painter.setRenderHint(QPainter::Antialiasing, true);
+				const auto over = underMouse() || isDown();
+				auto       ink  = colours.color(Front || over ? QPalette::Text : QPalette::PlaceholderText);
+				if (over) {
+					auto wash = colours.color(QPalette::Text);
+					wash.setAlphaF(isDown() ? 0.22F : 0.13F);
+					painter.setPen(Qt::NoPen);
+					painter.setBrush(wash);
+					painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0), 4.0, 4.0);
+				} else if (Front) {
+					// At rest it is a mark beside the name, not louder than it.
+					ink.setAlphaF(0.78F);
+				}
+				painter.setPen(QPen{ ink, 1.4, Qt::SolidLine, Qt::RoundCap });
+				const auto     centre = QRectF{ rect() }.center();
+				constexpr auto reach  = 3.4;
+				painter.drawLine(centre + QPointF{ -reach, -reach }, centre + QPointF{ reach, reach });
+				painter.drawLine(centre + QPointF{ reach, -reach }, centre + QPointF{ -reach, reach });
+			}
+
+		private:
+			const QWidget* Ground;
+			bool           Front;
+		};
 
 		/// \brief A tab's own pair, in a pill beside its name.
 		class pair_pill final : public QWidget
@@ -293,7 +355,9 @@ namespace bpr::qt {
 			"This window's tabs: each a file, a comparison and a reading position. "
 			"The arrow keys choose one; its menu duplicates, closes, changes its comparison or copies its path"));
 		Bar->setDocumentMode(true);
-		Bar->setTabsClosable(true);
+		// [[BPR-2639]]. Each tab's close control is the strip's own
+		// (`tab_close_button`), on the side the platform closes a tab from.
+		Bar->setTabsClosable(false);
 		Bar->setExpanding(false);
 		Bar->setUsesScrollButtons(false);
 		Bar->setElideMode(Qt::ElideLeft);
@@ -410,6 +474,20 @@ namespace bpr::qt {
 		return found == Shown.end() ? std::nullopt : std::optional{ static_cast<int>(std::distance(Shown.begin(), found)) };
 	}
 
+	auto document_tab_strip::close_button_of(const core::document_tab_id aTab) const -> QAbstractButton*
+	{
+		const auto index = index_of(aTab);
+		if (!index) {
+			return nullptr;
+		}
+		for (const auto side : { QTabBar::LeftSide, QTabBar::RightSide }) {
+			if (auto* const button = qobject_cast<QAbstractButton*>(Bar->tabButton(*index, side)); button != nullptr && button->objectName() == QStringLiteral("documentTabCloseButton")) {
+				return button;
+			}
+		}
+		return nullptr;
+	}
+
 	auto document_tab_strip::make_tab_menu(const core::document_tab_id aTab, QWidget* const aParent) -> QMenu*
 	{
 		const auto found = std::ranges::find(Tabs, aTab, &document_tab_presentation::Id);
@@ -432,6 +510,16 @@ namespace bpr::qt {
 		}
 		if (tab.Tour) {
 			add(QStringLiteral("Close Tour"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
+			return menu;
+		}
+		if (tab.Local) {
+			// [[BPR-2642]]. A local draft shows one file and has no
+			// comparison to choose: the tab closes, and names its path.
+			add(QStringLiteral("Close Tab"), "documentTabClose", core::close_tab_intent{ .Tab = tab.Id }, true);
+			if (!tab.Path.isEmpty()) {
+				menu->addSeparator();
+				add_copy_relative_path_action(*menu, tab.Path, QStringLiteral("documentTabCopyRelativePath"));
+			}
 			return menu;
 		}
 		add(QStringLiteral("Duplicate Tab"), "documentTabDuplicate", core::duplicate_tab_intent{ .Tab = tab.Id }, true);
@@ -628,12 +716,13 @@ namespace bpr::qt {
 				Bar->removeTab(0);
 			}
 			Shown.clear();
-			const auto pillSide = static_cast<QTabBar::ButtonPosition>(
-									  Bar->style()->styleHint(QStyle::SH_TabBar_CloseButtonPosition, nullptr, Bar))
+			const auto pillSide  = static_cast<QTabBar::ButtonPosition>(
+									   Bar->style()->styleHint(QStyle::SH_TabBar_CloseButtonPosition, nullptr, Bar))
 					== QTabBar::LeftSide
 				? QTabBar::RightSide
 				: QTabBar::LeftSide;
-			auto       current  = -1;
+			const auto closeSide = pillSide == QTabBar::LeftSide ? QTabBar::RightSide : QTabBar::LeftSide;
+			auto       current   = -1;
 			for (const auto& tab : Tabs) {
 				const auto state = state_words(tab.State);
 				const auto label = tab.State == core::document_tab_view_state::unavailable
@@ -688,6 +777,18 @@ namespace bpr::qt {
 				} else if (pill) {
 					Bar->setTabButton(index, pillSide, new pair_pill{ tab.OwnPair, Bar });
 				}
+				// [[BPR-2639]]. Every tab's close control, a file's, a report's
+				// and the tour's alike, shown at rest.
+				{
+					auto* const close = new tab_close_button{ *this, tab.Active, Bar };
+					const auto  what  = tab.Tour ? QStringLiteral("Close tour") : tab.Report ? QStringLiteral("Close report")
+																							 : QStringLiteral("Close tab");
+					close->setToolTip(what);
+					close->setAccessibleName(QStringLiteral("Close %1").arg(tab.Name));
+					close->setProperty("bprDocumentTab", QVariant::fromValue<qulonglong>(tab.Id.value()));
+					connect(close, &QAbstractButton::clicked, this, [this, id = tab.Id] { send(core::close_tab_intent{ .Tab = id }); });
+					Bar->setTabButton(index, closeSide, close);
+				}
 				Shown.push_back(tab.Id);
 				if (tab.Active) {
 					current = index;
@@ -697,7 +798,8 @@ namespace bpr::qt {
 				Bar->setCurrentIndex(current);
 			}
 		}
-		NewTab->setEnabled(active() != nullptr);
+		// A local draft's file has no second view to open beside it.
+		NewTab->setEnabled(active() != nullptr && !active()->Local);
 		Rebuilding = false;
 		layout_tabs();
 		updateGeometry();

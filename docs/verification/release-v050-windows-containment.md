@@ -248,3 +248,23 @@ the scoped writing fixture
 and the launcher
 (`61cb9742d3e76f381481c932312e84d1d89570c97579b5f01133155add05a88a`).
 The fixture uses no installed provider.
+
+## The revoked-lease tour course at `f79cfcad1`
+
+[[BPR-2628]] registered `application_review_tour_publication_revoked` on
+macOS, pinned `unmeasured (registered on macOS)`, and the 0.6.0 build 168
+Windows risk preflight failed `test_network_isolation_manifest` on it. On
+2026-12-15 the Windows x64 Release station ran the configured command
+directly, then unchanged behind the AppContainer launcher, from a generated
+CTest file that kept its arguments, working directory, offscreen environment,
+environment modifications, fail expressions and deadline, both in the same
+Interactive Limited session 1.
+
+| Course | Direct | Contained exit | First contained observation | Pin |
+| --- | --- | ---: | --- | --- |
+| `application_review_tour_publication_revoked` | exit 0, 5.70 s, `review-tour-publication:revoked:pass` | 8 | `private data root refused` | `private-data-root-refused` |
+
+The SHA-256 digests before and after matched for the tour executable
+(`5cd60dda047e89cb4285f3c41950ffdcf68dbca7fa8fe903e8dedf34999a19d0`) and the
+launcher (`c3787d6cfcc0ec6d255d1fce8f197aaf49074ca6099f28f2a4df07d6aeb05b1f`).
+The fixture uses no installed provider.

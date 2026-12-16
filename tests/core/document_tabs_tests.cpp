@@ -783,6 +783,149 @@ void test_the_later_of_a_file_choice_and_a_report_keeps_the_front()
 	expect(takes_selected_file(none, file(1), std::nullopt) && !takes_selected_file(none, file(1), file(1)), "with no tab, a selection not yet reflected opens");
 }
 
+/// [[BPR-2642]]. A local draft's file has a tab of its own: one, with no
+/// comparison and nothing to load, so a report stands beside it. The owner,
+/// 2026-12-15: "I have a file open without a document tab."
+void test_a_local_drafts_file_is_a_tab()
+{
+	// A draft never read from GitHub has no window comparison, and its file
+	// still has a tab.
+	auto       state  = document_tabs_state{ };
+	const auto opened = open(state, show_local_file_tab_intent{ .Path = "src/search.cpp" });
+	expect(opened.Changed && !opened.Load && opened.Reason == document_tab_reason::none && state.Tabs.size() == 1U && active(state).local() && active(state).Local == "src/search.cpp"
+			   && active(state).document() && !active(state).report() && !active(state).Tour && active(state).State == document_tab_view_state::ready && !state.Pending,
+		   "a local draft's file opens as a tab that loads nothing, with no window comparison");
+	const auto local = *state.Active;
+	expect(open(state, show_local_file_tab_intent{ .Path = "" }).Reason == document_tab_reason::invalid_file && state.Tabs.size() == 1U, "a local file's tab needs its path");
+	expect(open(state, show_local_file_tab_intent{ .Path = "src/search.cpp" }) == document_tabs_output{ }, "the file it shows, again, changes nothing");
+	// Another file: the one tab takes it, where it stands.
+	const auto other = open(state, show_local_file_tab_intent{ .Path = "src/rank.cpp" });
+	expect(other.Changed && !other.Load && state.Tabs.size() == 1U && active(state).Id == local && active(state).Local == "src/rank.cpp", "another file is shown in the same tab");
+	expect(open(state, duplicate_tab_intent{ local }).Reason == document_tab_reason::report_tab, "a local file's tab is not duplicated");
+	expect(!has_own_comparison(state, active(state)) && !persisted(state), "it has no comparison, and nothing of it is persisted");
+	// A report opens beside it and takes the front; the file's tab stays.
+	const auto report = open(state, open_report_tab_intent{ "bpr-feedback" });
+	expect(report.Changed && state.Tabs.size() == 2U && active(state).report() && state.Tabs[0].Id == local && state.Tabs[0].State == document_tab_view_state::idle,
+		   "a report opens beside the local file's tab");
+	const auto reportTab = *state.Active;
+	// The draft's host changes the file on its own account: the tab is
+	// renamed behind the report, and the reader stays in the report.
+	const auto renamed = open(state, show_local_file_tab_intent{ .Path = "src/index.cpp", .Front = false });
+	expect(renamed.Changed && !renamed.Load && state.Active == reportTab && state.Tabs[0].Local == "src/index.cpp" && state.Tabs.size() == 2U, "a file the host changed renames the tab behind the report");
+	expect(open(state, show_local_file_tab_intent{ .Path = "src/index.cpp", .Front = false }) == document_tabs_output{ }, "and the same file again changes nothing");
+	// A person asks for code (a cited line): the file's tab comes in front
+	// and the report's tab stays in the strip.
+	const auto cited = open(state, show_local_file_tab_intent{ .Path = "src/search.cpp" });
+	expect(cited.Changed && !cited.Load && state.Active == local && active(state).Local == "src/search.cpp" && state.Tabs.size() == 2U && state.Tabs[1].Id == reportTab && state.Tabs[1].report(),
+		   "a cited line brings the file's tab in front and keeps the report's tab");
+	// Asked for again while in front: nothing changes.
+	expect(open(state, show_local_file_tab_intent{ .Path = "src/search.cpp" }) == document_tabs_output{ }, "the file in front, asked for again, changes nothing");
+	// The file's tab closes like any tab: the report is the neighbour.
+	const auto closed = open(state, close_local_file_tab_intent{ });
+	expect(closed.Changed && state.Tabs.size() == 1U && state.Active == reportTab && active(state).State == document_tab_view_state::ready, "the draft shows no file: its tab closes and the report is in front");
+	expect(open(state, close_local_file_tab_intent{ }) == document_tabs_output{ }, "with no local tab there is nothing to close");
+	// Opened from the report with no local tab: a new tab after the report.
+	const auto again = open(state, show_local_file_tab_intent{ .Path = "src/rank.cpp" });
+	expect(again.Changed && state.Tabs.size() == 2U && state.Tabs[0].Id == reportTab && active(state).local() && state.Tabs[1].Id == *state.Active, "a file asked for from the report opens after it, in front");
+	// And opened behind it when no person asked.
+	static_cast<void>(open(state, close_local_file_tab_intent{ }));
+	const auto behind = open(state, show_local_file_tab_intent{ .Path = "src/rank.cpp", .Front = false });
+	expect(behind.Changed && state.Tabs.size() == 2U && state.Active == reportTab && state.Tabs[1].local() && state.Tabs[1].State == document_tab_view_state::idle,
+		   "a file the host shows opens its tab behind the report");
+	// The pull request's own file gestures leave a local tab alone.
+	auto mixed = document_tabs_state{ };
+	static_cast<void>(open(mixed, set_window_comparison_intent{ pair(1, 2) }));
+	static_cast<void>(open(mixed, show_local_file_tab_intent{ .Path = "src/search.cpp" }));
+	const auto pull = open(mixed, open_in_active_tab_intent{ file(1) });
+	expect(pull.Load && mixed.Tabs.size() == 2U && mixed.Tabs[0].local() && mixed.Tabs[0].Local == "src/search.cpp" && !active(mixed).document() && active(mixed).View.File == file(1),
+		   "a pull request's file opens its own tab and never takes the local file's");
+	expect(persisted(mixed)->Tabs.size() == 1U, "only the pull request's file is persisted");
+	// A draft shown over a pull request whose file tab is in front: the
+	// draft's file comes in front even when no person asked, because the
+	// tab in front must name what the comparison shows.
+	auto over = document_tabs_state{ };
+	static_cast<void>(open(over, set_window_comparison_intent{ pair(1, 2) }));
+	static_cast<void>(open(over, open_in_active_tab_intent{ file(1) }));
+	const auto shown = open(over, show_local_file_tab_intent{ .Path = "src/search.cpp", .Front = false });
+	expect(shown.Changed && over.Tabs.size() == 2U && active(over).local() && over.Tabs[1].Id == *over.Active, "behind is behind a document only: over a pull request's file the draft's file is in front");
+}
+
+/// [[BPR-2643]]. A report's tab can come back behind the tab in front:
+/// Feedback's report on returning to Author, left behind the author's code.
+void test_a_report_opens_behind_the_tab_in_front()
+{
+	auto state = document_tabs_state{ };
+	static_cast<void>(open(state, show_local_file_tab_intent{ .Path = "src/search.cpp" }));
+	const auto file   = *state.Active;
+	const auto behind = open(state, open_report_tab_intent{ .Report = "bpr-feedback", .Front = false });
+	expect(behind.Changed && !behind.Load && state.Tabs.size() == 2U && state.Active == file && state.Tabs[1].report() && state.Tabs[1].State == document_tab_view_state::idle,
+		   "a report opened behind keeps the tab in front where it is");
+	expect(open(state, open_report_tab_intent{ .Report = "bpr-feedback", .Front = false }).Changed == false && state.Active == file, "opening it behind again leaves it where it is");
+	const auto front = open(state, open_report_tab_intent{ .Report = "bpr-feedback" });
+	expect(front.Changed && active(state).report(), "opening it in front activates it");
+	auto       empty = document_tabs_state{ };
+	const auto alone = open(empty, open_report_tab_intent{ .Report = "bpr-feedback", .Front = false });
+	expect(alone.Changed && empty.Tabs.size() == 1U && empty.Active == empty.Tabs[0].Id && active(empty).State == document_tab_view_state::ready, "with no tab in front the report is the one in front");
+}
+
+/// [[BPR-2644]]. An Author document's tab comes back where it stood among
+/// the code's tabs: after the code tab to its left, past documents already
+/// back there, first when it stood first, and after the active tab when that
+/// code tab has closed since.
+void test_an_author_document_comes_back_where_it_stood()
+{
+	auto state = document_tabs_state{ };
+	static_cast<void>(open(state, set_window_comparison_intent{ pair(1, 2) }));
+	present(state, open(state, open_in_active_tab_intent{ file(1) }));
+	static_cast<void>(open(state, open_in_new_tab_intent{ file(2) }));
+	static_cast<void>(open(state, open_in_new_tab_intent{ file(3) }));
+	const auto first  = state.Tabs[0].Id;
+	const auto second = state.Tabs[1].Id;
+	const auto third  = state.Tabs[2].Id;
+	// The tour after the first file, the report after the tour.
+	static_cast<void>(open(state, activate_tab_intent{ first }));
+	static_cast<void>(open(state, open_tour_tab_intent{ }));
+	const auto tour = *state.Active;
+	static_cast<void>(open(state, open_report_tab_intent{ "bpr-feedback" }));
+	const auto report = *state.Active;
+	const auto slots  = [&state]() {
+		auto strip = std::vector<document_tab_slot>{ };
+		for (const auto& tab : state.Tabs) {
+			strip.push_back({ .Id = tab.Id, .Code = !tab.Tour && !tab.report() });
+		}
+		return strip;
+	};
+	const auto tourPlace   = document_tab_place_of(slots(), tour);
+	const auto reportPlace = document_tab_place_of(slots(), report);
+	expect(tourPlace == document_tab_place{ .After = first } && reportPlace == document_tab_place{ .After = first }, "both stand after the first file: a document between is no place");
+	expect(!document_tab_place_of(slots(), document_tab_id{ 99U }).has_value(), "a tab the strip does not hold has no place");
+	// Author is left: both close, and the third file is in front in Review.
+	static_cast<void>(open(state, close_tab_intent{ report }));
+	static_cast<void>(open(state, close_tab_intent{ tour }));
+	present(state, open(state, activate_tab_intent{ third }));
+	// Author again: the report comes back first, then the tour, each at its place.
+	static_cast<void>(open(state, open_report_tab_intent{ .Report = "bpr-feedback", .Front = false, .Place = reportPlace }));
+	const auto back = open(state, open_tour_tab_intent{ .Front = true, .Place = tourPlace });
+	expect(back.Changed && active(state).Tour && state.Tabs.size() == 5U && state.Tabs[0].Id == first && state.Tabs[1].report() && state.Tabs[2].Tour && state.Tabs[3].Id == second && state.Tabs[4].Id == third,
+		   "both are back after the first file, past each other, and the tour in front");
+	// Stood first: back first, behind the tab in front.
+	auto lead = document_tabs_state{ };
+	static_cast<void>(open(lead, set_window_comparison_intent{ pair(1, 2) }));
+	present(lead, open(lead, open_in_active_tab_intent{ file(1) }));
+	const auto behind = open(lead, open_tour_tab_intent{ .Front = false, .Place = document_tab_place{ } });
+	expect(behind.Changed && !behind.Load && lead.Tabs.size() == 2U && lead.Tabs[0].Tour && !active(lead).Tour, "a tour that stood first comes back first, behind the file in front");
+	expect(open(lead, open_tour_tab_intent{ .Front = false }) == document_tabs_output{ }, "asked for behind again it is where it is");
+	// Its code tab closed while away: after the active tab.
+	auto gone = document_tabs_state{ };
+	static_cast<void>(open(gone, set_window_comparison_intent{ pair(1, 2) }));
+	present(gone, open(gone, open_in_active_tab_intent{ file(1) }));
+	static_cast<void>(open(gone, open_in_new_tab_intent{ file(2) }));
+	const auto closedFile = gone.Tabs[1].Id;
+	static_cast<void>(open(gone, close_tab_intent{ closedFile }));
+	static_cast<void>(open(gone, open_tour_tab_intent{ .Front = true, .Place = document_tab_place{ .After = closedFile } }));
+	expect(gone.Tabs.size() == 2U && gone.Tabs[1].Tour && active(gone).Tour, "with its code tab gone it opens after the active tab");
+}
+
 auto main() -> int
 {
 	test_completion_and_reading_are_one_transition();
@@ -812,6 +955,9 @@ auto main() -> int
 	test_a_report_is_a_tab_beside_the_files();
 	test_the_later_of_a_file_choice_and_a_report_keeps_the_front();
 	test_the_tour_is_one_tab_beside_the_files();
+	test_a_local_drafts_file_is_a_tab();
+	test_a_report_opens_behind_the_tab_in_front();
+	test_an_author_document_comes_back_where_it_stood();
 	std::cout << "All document tab core tests passed\n";
 	return 0;
 }
