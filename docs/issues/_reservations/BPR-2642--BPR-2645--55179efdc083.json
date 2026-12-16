@@ -1,0 +1,13 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2642",
+    "BPR-2643",
+    "BPR-2644",
+    "BPR-2645"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Second-look follow-ups: Author files/tabs, Feedback report code/next/find, tour author-only, Cmd+B drawers",
+  "created": "2026-12-16T06:52:03.048159+00:00",
+  "base": "16725e0e3683189893f274542db3d92d9800fd3b"
+}
