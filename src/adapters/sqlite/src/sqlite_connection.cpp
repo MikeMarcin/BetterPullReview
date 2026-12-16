@@ -452,10 +452,14 @@ namespace bpr::adapters::sqlite::detail {
 
 #if defined(BPR_SQLITE_TESTING)
 	namespace {
-		std::atomic<testing::write_commit_observer> WriteCommitObserver{ nullptr };
+		std::atomic<testing::write_commit_observer>        WriteCommitObserver{ nullptr };
+		std::atomic<testing::connection_activity_observer> ConnectionActivityObserver{ nullptr };
 
 		auto observe_write_commit(void* /*aContext*/) noexcept -> int
 		{
+			if (const auto observer = ConnectionActivityObserver.load(); observer != nullptr) {
+				observer(testing::connection_activity::write_commit);
+			}
 			if (const auto observer = WriteCommitObserver.load(); observer != nullptr) {
 				observer();
 			}
@@ -466,21 +470,35 @@ namespace bpr::adapters::sqlite::detail {
 		// extensions, so SQLite passes no API routines and this needs none.
 		auto install_write_commit_hook(::sqlite3* aDatabase, const char** /*aError*/, const void* /*aRoutines*/) noexcept -> int
 		{
+			if (const auto observer = ConnectionActivityObserver.load(); observer != nullptr) {
+				observer(testing::connection_activity::opened);
+			}
 			(void)::sqlite3_commit_hook(aDatabase, observe_write_commit, nullptr);
 			return SQLITE_OK;
+		}
+
+		/// \brief Once per process; a connection opened afterwards carries the hook.
+		void install_connection_observers() noexcept
+		{
+			static const auto installed = []() noexcept {
+				// SQLite calls the entry point with the arguments above.
+				// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+				return sqlite_runtime_ready() && ::sqlite3_auto_extension(reinterpret_cast<void (*)()>(&install_write_commit_hook)) == SQLITE_OK;
+			}();
+			(void)installed;
 		}
 	} // namespace
 
 	void testing::set_write_commit_observer(const write_commit_observer aObserver) noexcept
 	{
 		WriteCommitObserver.store(aObserver);
-		// Once per process; a connection opened afterwards carries the hook.
-		static const auto installed = []() noexcept {
-			// SQLite calls the entry point with the arguments above.
-			// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-			return sqlite_runtime_ready() && ::sqlite3_auto_extension(reinterpret_cast<void (*)()>(&install_write_commit_hook)) == SQLITE_OK;
-		}();
-		(void)installed;
+		install_connection_observers();
+	}
+
+	void testing::set_connection_activity_observer(const connection_activity_observer aObserver) noexcept
+	{
+		ConnectionActivityObserver.store(aObserver);
+		install_connection_observers();
 	}
 #endif
 } // namespace bpr::adapters::sqlite::detail

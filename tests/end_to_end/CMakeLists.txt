@@ -1328,6 +1328,8 @@ endif()
 target_include_directories(bench_better_pull_review_large_review PRIVATE "${PROJECT_SOURCE_DIR}/src/adapters/github/src")
 target_compile_definitions(bench_better_pull_review_large_review PRIVATE
     BPR_BUILD_TESTING=1
+    # [[BPR-2651]]. The SQLite adapter's test-only connection observer.
+    BPR_SQLITE_TESTING=1
     "BPR_LARGE_REVIEW_FIXTURE_ROOT=\"${PROJECT_SOURCE_DIR}/tests/fixtures/github/pull-requests/large-review-v1\""
     "BPR_BENCH_BUILD_CONFIGURATION=\"$<CONFIG>\"")
 bpr_enable_hardening(bench_better_pull_review_large_review)

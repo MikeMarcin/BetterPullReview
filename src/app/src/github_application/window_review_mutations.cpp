@@ -334,24 +334,42 @@ namespace bpr::app {
 	/// outside the diff, for its server card's Details: the newest entry on
 	/// its host that the core finds current, in any repository. The card
 	/// names the server the entry was kept under, never its own host's.
+	///
+	/// \details [[BPR-2651]]. This asks; the cards change when the answer
+	/// arrives. The journal is opened and read on the review mutation lane,
+	/// where the profile's other recovery work runs: a turn that publishes a
+	/// pull request waits on no file, journal writer or fsync.
 	void github_application::implementation::present_off_hunk_server_facts()
 	{
 		if (Closing || Window == nullptr) {
 			return;
 		}
-		if (!ServerOffHunkFacts || ServerOffHunkFactsRoot != ApplicationDataRoot) {
-			auto opened            = adapters::sqlite::make_profile_off_hunk_fact_store(ApplicationDataRoot);
-			ServerOffHunkFacts     = opened ? std::move(*opened) : nullptr;
-			ServerOffHunkFactsRoot = ApplicationDataRoot;
+		if (!ServerOffHunkFacts) {
+			ServerOffHunkFacts = std::make_unique<application::off_hunk_server_fact_host>(
+				ReviewMutationEffects, DecisionLane,
+				[](const std::filesystem::path& aRoot) -> std::unique_ptr<application::off_hunk_fact_port> {
+					auto opened = adapters::sqlite::make_profile_off_hunk_fact_store(aRoot);
+					return opened ? std::move(*opened) : nullptr;
+				},
+				[this](const application::off_hunk_server_fact_reading& aReading) { present_off_hunk_server_facts(aReading); });
 		}
-		const auto now   = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-		auto       facts = std::map<core::host_profile_id, qt::server_card_off_hunk_fact>{ };
+		auto subjects = std::vector<application::off_hunk_server_fact_subject>{ };
+		subjects.reserve(ProfileOptions.size());
 		for (const auto& option : ProfileOptions) {
-			const auto entry = application::presented_server_off_hunk_fact(ServerOffHunkFacts.get(), option.Profile.value(), option.Hostname, now);
-			if (!entry) {
-				continue;
-			}
-			facts.insert_or_assign(option.Profile, qt::server_card_off_hunk_fact{ .Accepted = entry->Fact.Observation.State == core::off_hunk_creation_capability::supported, .LearnedUtcMs = entry->Fact.Observation.ObservedUtcMs, .Repository = entry->Fact.Repository, .Product = entry->Key.Product, .ServerVersion = entry->Key.ServerVersion });
+			subjects.push_back({ .Profile = option.Profile.value(), .Host = option.Hostname });
+		}
+		ServerOffHunkFacts->read(ApplicationDataRoot, std::move(subjects), std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+	}
+
+	/// \brief [[BPR-2651]]. The cards' facts as the storage lane read them.
+	void github_application::implementation::present_off_hunk_server_facts(const application::off_hunk_server_fact_reading& aReading)
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		auto facts = std::map<core::host_profile_id, qt::server_card_off_hunk_fact>{ };
+		for (const auto& [profile, entry] : aReading) {
+			facts.insert_or_assign(core::host_profile_id{ profile }, qt::server_card_off_hunk_fact{ .Accepted = entry.Fact.Observation.State == core::off_hunk_creation_capability::supported, .LearnedUtcMs = entry.Fact.Observation.ObservedUtcMs, .Repository = entry.Fact.Repository, .Product = entry.Key.Product, .ServerVersion = entry.Key.ServerVersion });
 		}
 		Window->present_off_hunk_facts(std::move(facts));
 	}

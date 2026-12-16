@@ -27,6 +27,22 @@ namespace bpr::adapters::sqlite::detail::testing {
 	/// \brief Sets the observer of every write transaction's commit.
 	void set_write_commit_observer(write_commit_observer aObserver) noexcept;
 
+	// [[BPR-2651]]. What one of this process's SQLite connections did, told on
+	// the thread that did it: `opened` as SQLite opens a connection, and
+	// `write_commit` just before a write transaction commits. Both can wait on
+	// storage (a file open, a write lock, an fsync), so a course counts the
+	// ones its Qt thread made and requires none. It reaches the connections
+	// `set_write_commit_observer` reaches, and shares that hook: neither
+	// observer replaces the other. The observer decides nothing and must not
+	// use SQLite. Passing nullptr disarms it. Test-build only.
+	enum class connection_activity : std::uint8_t {
+		opened,
+		write_commit,
+	};
+	using connection_activity_observer = void (*)(connection_activity);
+	/// \brief Sets the observer of every connection's open and write commit.
+	void set_connection_activity_observer(connection_activity_observer aObserver) noexcept;
+
 	// Arms one test-only interruption after a complete, fsynced bootstrap
 	// database exists and before its no-replace canonical publication.
 	/// \brief Performs the interrupt next bootstrap before publication operation.

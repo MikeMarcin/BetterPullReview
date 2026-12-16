@@ -4963,8 +4963,17 @@ function(bpr_verify_app_source_tree app_source_root)
     # keeps it with the pull request's unsent replies. main.cpp's tests-on
     # Address feedback stage waits for the report's tab. No grant, provider,
     # credential, transport, mutation or publication path is added.
+    # [[BPR-2651]] reseal over 88b63f1ea. window_review_mutations.cpp no
+    # longer opens or reads the review recovery journal in the turn that
+    # publishes a pull request: application::off_hunk_server_fact_host reads
+    # the server cards' learned off-hunk facts on the review mutation lane
+    # through the same make_profile_off_hunk_fact_store (a read only) and
+    # presents them on the decision lane. window_composition.hpp holds the
+    # host in place of the store; window_shutdown.cpp stops it and waits for
+    # it. Read-only presentation moved off the GUI thread; no grant,
+    # provider, credential, transport, mutation or publication path changes.
     set(bpr_expected_production_app_manifest_digest
-        "2680d6269746378ad33e348f93f770da6de619dcae420584e377260917378684"
+        "be572df1a184515239bb0d464303726a717a26349c62374df9c7ffc07a8bae5e"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

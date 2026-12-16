@@ -4,6 +4,7 @@
 #include "large_review_observers.hpp"
 #include "private_data_root.hpp"
 
+#include "bpr/adapters/sqlite/testing.hpp"
 #include "bpr/application/epoch_runtime_ports.hpp"
 #include "bpr/application/release_diagnostic_snapshot.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -58,6 +59,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -73,6 +75,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -215,6 +218,17 @@ namespace bpr::e2e::large_review {
 		/// The longest attributed gap's own wall time, GUI-thread processor
 		/// time and GUI-thread wait.
 		double MaxGapWallMs = 0, MaxGapThreadCpuMs = 0, MaxGapThreadWaitMs = 0;
+		/// [[BPR-2651]]. The course's own captures in the phase (see
+		/// course_capture): how many, and their GUI-thread and wall time.
+		/// That time is inside ElapsedMs, ThreadElapsedMs and WallElapsedMs
+		/// and outside every gap figure above, the wall ones included.
+		std::size_t Captures  = 0;
+		double      CaptureMs = 0, WallCaptureMs = 0;
+		/// [[BPR-2651]]. SQLite connections the GUI thread opened in the phase
+		/// and write transactions it committed (see gui_storage): each can
+		/// wait on a file open, a write lock or an fsync, which is time a
+		/// reviewer's input waits and no processor does.
+		std::size_t GuiStoreOpens = 0, GuiStoreWriteCommits = 0;
 	};
 	struct resource_sample
 	{
@@ -325,6 +339,40 @@ namespace bpr::e2e::large_review {
 		completion_start Start;
 		bool             Started = false, Completion = false;
 	};
+
+	/// [[BPR-2651]]. Every capture the course has made of its own window so
+	/// far (see course_capture): the count and the GUI thread's wall time,
+	/// processor time and wait inside them.
+	struct course_capture_total
+	{
+		std::size_t   Count       = 0;
+		std::int64_t  WallNs      = 0;
+		std::uint64_t ThreadCpuNs = 0, ThreadWaitNs = 0;
+	};
+
+	/// One event-loop gap as measure_wait reads it.
+	struct gap_reading
+	{
+		double AttributedMs = 0, WallMs = 0, ThreadCpuMs = 0, ThreadWaitMs = 0;
+	};
+
+	/// [[BPR-2651]]. The GUI-thread interval between two marks with the
+	/// course's own captures inside it cut out: their wall time, processor
+	/// time and wait each leave the interval before it is attributed, so what
+	/// remains is the turn the product alone took. The parts either side of a
+	/// capture stay one gap. With no capture inside it, this is
+	/// thread_interval_ns.
+	[[nodiscard]] auto gap_without_captures(const native_schedule_mark& aFrom, const native_schedule_mark& aTo,
+											const course_capture_total& aBefore, const course_capture_total& aAfter) -> gap_reading
+	{
+		const auto wall = std::max<std::int64_t>(0, (aTo.WallNs - aFrom.WallNs) - (aAfter.WallNs - aBefore.WallNs));
+		const auto cpu  = increase(increase(aBefore.ThreadCpuNs, aAfter.ThreadCpuNs), increase(aFrom.ThreadCpuNs, aTo.ThreadCpuNs));
+		const auto wait = increase(increase(aBefore.ThreadWaitNs, aAfter.ThreadWaitNs), increase(aFrom.ThreadWaitNs, aTo.ThreadWaitNs));
+		return { .AttributedMs = milliseconds(attributed_ns(wall, wait, cpu)),
+				 .WallMs       = milliseconds(wall),
+				 .ThreadCpuMs  = milliseconds(static_cast<std::int64_t>(cpu)),
+				 .ThreadWaitMs = milliseconds(static_cast<std::int64_t>(wait)) };
+	}
 
 	struct latency_budget
 	{
@@ -504,6 +552,12 @@ namespace bpr::e2e::large_review {
 		std::string              MemoryMethod     = native_memory_method(), LimitBasis{ PlatformLimitBasis }, Failure, WaitExpiry;
 		int                      CourseClockScale = RunBudgetScale;
 		schedule_attribution     Schedule;
+		/// [[BPR-2651]]. The course's own captures over the whole course.
+		course_capture_total Captures;
+		/// [[BPR-2651]]. Zero unless the course ran with the GUI-thread stall
+		/// trace, whose signals perturb the turns it reports; -1 where it was
+		/// asked for and the platform has none.
+		int StallTraceThresholdMs = 0;
 	};
 
 	struct benchmark_report
@@ -609,7 +663,7 @@ namespace bpr::e2e::large_review {
 		std::size_t                    PeakConversationRootsDuringSelections = 0;
 		std::uint64_t                  DiffCacheBytes                        = 0;
 		bool                           ExactLargeSource = false, ExactFinalSource = false, Rendered = false, ShutdownComplete = false;
-		std::string                    TimingScope = "BuildConfiguration identifies the measured configuration; Debug is diagnostic only. 5 ms event-loop timer plus the final interval through readiness. MaxPulseIntervalMs includes synchronous-ready work; P95 uses delivered pulses only. Outstanding jobs are sampled admitted work through decision delivery (including deferred ingress/local terminals), not continuous worker or CPU occupancy. Active-work keys record queue-to-event-filter delivery and queue-to-next-tick verified selection; no OS input-delivery clock is observed. The separate held-provider course observes continuous fixture entry, stop-token callback and provider exit on a steady clock; it models waiting work, not CPU occupancy. Active close measures the public close through whole-application quiescence, not stop-token acknowledgement. Measurement input gaps span consecutive 1 ms timer callbacks after native batching has started; initial publication delay remains in the phase timer. Wheel batch is measured after classification settles. CompositionStartupMs excludes process and QApplication launch. Responsiveness phase readiness includes synchronous QWidget rendering but excludes image encoding/writes; this is not display-compositor presentation or OS input-delivery latency. InputBudgetFailures retain unmet 100 ms phases; successful measurement does not accept them. Every timed figure a limit reads is attributed (BPR-1598): its wall time less the time spent runnable while another process held the processors, never below a processor time load does not inflate and never above the wall time. A GUI-thread interval (a pulse gap, a dispatch, a queued input) subtracts that thread's own wait and is floored by its own processor time, so a stall it spends working or blocked counts in full; a completion (a phase, a drain, a startup) subtracts every thread's wait and is floored by the busiest thread's processor time, a lower bound on its quiet-machine time. Extended.Schedule.Method says how each platform measures the waits; the wall readings stay beside them (Phases' Wall fields, Extended.Schedule.WallMs). Where NativeHeapCounterCoversAllocator is true, the independent native live-heap sampler reports a lower-bound peak and its largest sample interval/cost; it cannot exclude unsampled peaks. Replacement-allocator heap observations are unavailable, never zero-byte passes. No cross-platform latency budget.";
+		std::string                    TimingScope = "BuildConfiguration identifies the measured configuration; Debug is diagnostic only. 5 ms event-loop timer plus the final interval through readiness. MaxPulseIntervalMs includes synchronous-ready work; P95 uses delivered pulses only. Outstanding jobs are sampled admitted work through decision delivery (including deferred ingress/local terminals), not continuous worker or CPU occupancy. Active-work keys record queue-to-event-filter delivery and queue-to-next-tick verified selection; no OS input-delivery clock is observed. The separate held-provider course observes continuous fixture entry, stop-token callback and provider exit on a steady clock; it models waiting work, not CPU occupancy. Active close measures the public close through whole-application quiescence, not stop-token acknowledgement. Measurement input gaps span consecutive 1 ms timer callbacks after native batching has started; initial publication delay remains in the phase timer. Wheel batch is measured after classification settles. CompositionStartupMs excludes process and QApplication launch. Responsiveness phase readiness includes synchronous QWidget rendering but excludes image encoding/writes; this is not display-compositor presentation or OS input-delivery latency. The course's own capture of its settled window counts in the phase it settles (ElapsedMs, ThreadElapsedMs) and in no event-loop gap: each phase reports it as Captures, CaptureMs and WallCaptureMs, and every gap figure, the wall ones included, leaves it out (BPR-2651, owner decision 2026-12-16); the product's own painting is delivered by the event loop and stays in the gaps. InputBudgetFailures retain unmet 100 ms phases; successful measurement does not accept them. Every timed figure a limit reads is attributed (BPR-1598): its wall time less the time spent runnable while another process held the processors, never below a processor time load does not inflate and never above the wall time. A GUI-thread interval (a pulse gap, a dispatch, a queued input) subtracts that thread's own wait and is floored by its own processor time, so a stall it spends working or blocked counts in full; a completion (a phase, a drain, a startup) subtracts every thread's wait and is floored by the busiest thread's processor time, a lower bound on its quiet-machine time. Extended.Schedule.Method says how each platform measures the waits; the wall readings stay beside them (Phases' Wall fields, Extended.Schedule.WallMs). Where NativeHeapCounterCoversAllocator is true, the independent native live-heap sampler reports a lower-bound peak and its largest sample interval/cost; it cannot exclude unsampled peaks. Replacement-allocator heap observations are unavailable, never zero-byte passes. No cross-platform latency budget.";
 	};
 
 	void require(bool aCondition, const char* aReason)
@@ -943,7 +997,93 @@ namespace bpr::e2e::large_review {
 		throw std::runtime_error{ "file is absent from the real drawer" };
 	}
 
+	/// [[BPR-2651]], owner decision 2026-12-16 ("Fix plus measurement"). The
+	/// course's own capture of its settled window (`window.grab()`, which
+	/// draws every widget synchronously) is the course's instrument, not a
+	/// turn the product takes for a reviewer. It counts in the completion time
+	/// of the phase it settles and in no input gap: measure_wait cuts the time
+	/// spent here out of the gap it falls in (gap_without_captures) and
+	/// reports it as the phase's Captures, CaptureMs and WallCaptureMs.
+	/// Whatever else shares that gap still counts in full, so a product turn
+	/// that is itself slow still misses the target; the timing control proves
+	/// both. The product's own painting is delivered by the event loop, not
+	/// here, and stays in the gaps. Every capture inside a measured phase goes
+	/// through here, once, at the settled state: a capture left in a
+	/// readiness check runs in the timer and again in the recheck after it
+	/// ([[BPR-2526]]).
+	template <typename Capture>
+	void course_capture(benchmark_report& aReport, Capture&& aCapture)
+	{
+		native_stall_trace_suspend();
+		const auto from = native_schedule_now();
+		std::forward<Capture>(aCapture)();
+		const auto to = native_schedule_now();
+		native_stall_trace_resume();
+		auto& total = aReport.Extended.Captures;
+		++total.Count;
+		total.WallNs += std::max<std::int64_t>(0, to.WallNs - from.WallNs);
+		total.ThreadCpuNs += increase(from.ThreadCpuNs, to.ThreadCpuNs);
+		total.ThreadWaitNs += increase(from.ThreadWaitNs, to.ThreadWaitNs);
+	}
+
+	/// [[BPR-2651]]. Storage the GUI thread itself waited on. The first-tab
+	/// course's second head missed the input target on Linux and Windows with
+	/// the GUI thread blocked rather than computing: the turn that published
+	/// the pull request opened the review recovery journal and committed a
+	/// write to it. How long that blocks depends on the disk (an fsync is
+	/// nearly free on macOS), so the course counts the cause instead of timing
+	/// it: every SQLite connection the GUI thread opens and every write
+	/// transaction it commits, through the SQLite adapter's test-only
+	/// observer. Storage belongs to the host's effect lanes. A measured phase
+	/// with either count above zero fails the course on every platform,
+	/// however fast the disk under the run (measure_wait).
+	struct gui_storage
+	{
+		using activity = adapters::sqlite::detail::testing::connection_activity;
+
+		/// One use, with the GUI thread's stack when the stall trace is on.
+		struct use
+		{
+			activity                 Activity = activity::opened;
+			std::vector<std::string> Frames;
+		};
+		static constexpr std::size_t MaximumUses = 8U;
+
+		static inline std::atomic<std::uint64_t> Opens{ 0U };
+		static inline std::atomic<std::uint64_t> WriteCommits{ 0U };
+		static inline std::thread::id            GuiThread;
+		/// GUI thread only.
+		static inline std::vector<use> Uses;
+		static inline bool             Stacks = false;
+
+		static void observe(const activity aActivity) noexcept
+		{
+			if (std::this_thread::get_id() != GuiThread) {
+				return;
+			}
+			(aActivity == activity::opened ? Opens : WriteCommits).fetch_add(1U, std::memory_order_relaxed);
+			if (Stacks && Uses.size() < MaximumUses) {
+				try {
+					Uses.push_back({ .Activity = aActivity, .Frames = native_stack_here() });
+				} catch (...) {
+					// A stack that cannot be kept is only a lost stack.
+				}
+			}
+		}
+
+		/// \brief Starts counting, on the calling (GUI) thread, before the
+		/// application opens a store. `aStacks` keeps each use's stack.
+		static void arm(const bool aStacks)
+		{
+			GuiThread = std::this_thread::get_id();
+			Stacks    = aStacks;
+			adapters::sqlite::detail::testing::set_connection_activity_observer(&gui_storage::observe);
+		}
+	};
+
 	/// Uses a real event loop, with no polling sleep added to the measured gaps.
+	/// `aCapture` is the course's own capture of the settled window: it runs
+	/// once, through course_capture, after readiness and inside the phase.
 	template <typename Action, typename Predicate>
 	[[nodiscard]] auto measure_wait(app::github_application& aApplication, QElapsedTimer& aBudget,
 									benchmark_report& aReport, const char* aName, Action aAction, Predicate aReady,
@@ -960,6 +1100,12 @@ namespace bpr::e2e::large_review {
 		// [[BPR-1598]]. Every interval below is attributed: the gaps and the
 		// action as GUI-thread intervals, the phase and its first visible
 		// comparison as completions. The wall readings stay in the phase.
+		// [[BPR-2651]]. A gap leaves out the course's own captures inside it.
+		const auto phaseCaptures = aReport.Extended.Captures;
+		auto       captures      = phaseCaptures;
+		const auto storeOpens    = gui_storage::Opens.load(std::memory_order_relaxed);
+		const auto storeCommits  = gui_storage::WriteCommits.load(std::memory_order_relaxed);
+		gui_storage::Uses.clear();
 		const auto began = completion_start{ };
 		QEventLoop loop;
 		QTimer     pulse, readiness;
@@ -969,20 +1115,23 @@ namespace bpr::e2e::large_review {
 		std::vector<double> intervals;
 		auto                previous     = began.Mark;
 		double              maxWallPulse = 0;
-		const auto          noteGap      = [&phase](const native_schedule_mark& aFrom, const native_schedule_mark& aTo, double aAttributedMs) {
-			if (aAttributedMs >= phase.MaxPulseIntervalMs) {
-				phase.MaxPulseIntervalMs = aAttributedMs;
-				phase.MaxGapWallMs       = milliseconds(aTo.WallNs - aFrom.WallNs);
-				phase.MaxGapThreadCpuMs  = milliseconds(static_cast<std::int64_t>(increase(aFrom.ThreadCpuNs, aTo.ThreadCpuNs)));
-				phase.MaxGapThreadWaitMs = milliseconds(static_cast<std::int64_t>(increase(aFrom.ThreadWaitNs, aTo.ThreadWaitNs)));
+		const auto          noteGap      = [&phase](const gap_reading& aGap) {
+			if (aGap.AttributedMs >= phase.MaxPulseIntervalMs) {
+				phase.MaxPulseIntervalMs = aGap.AttributedMs;
+				phase.MaxGapWallMs       = aGap.WallMs;
+				phase.MaxGapThreadCpuMs  = aGap.ThreadCpuMs;
+				phase.MaxGapThreadWaitMs = aGap.ThreadWaitMs;
 			}
 		};
 		QObject::connect(&pulse, &QTimer::timeout, &loop, [&] {
+			native_stall_trace_beat();
 			const auto now = native_schedule_now();
-			intervals.push_back(milliseconds(thread_interval_ns(previous, now)));
-			noteGap(previous, now, intervals.back());
-			maxWallPulse    = std::max(maxWallPulse, milliseconds(now.WallNs - previous.WallNs));
+			const auto gap = gap_without_captures(previous, now, captures, aReport.Extended.Captures);
+			intervals.push_back(gap.AttributedMs);
+			noteGap(gap);
+			maxWallPulse    = std::max(maxWallPulse, gap.WallMs);
 			previous        = now;
+			captures        = aReport.Extended.Captures;
 			const auto work = access::diff_work_evidence(aApplication);
 			phase.PulsesWithDiffWork += work.OutstandingJobs != 0U ? 1U : 0U;
 			phase.PulsesWithWorkbenchWork += work.WorkbenchOutstandingRequests != 0U ? 1U : 0U;
@@ -1009,6 +1158,7 @@ namespace bpr::e2e::large_review {
 			}
 		});
 		pulse.start();
+		native_stall_trace_beat();
 		aAction();
 		phase.ActionMs = milliseconds(thread_interval_ns(began.Mark, native_schedule_now()));
 		visible();
@@ -1024,10 +1174,19 @@ namespace bpr::e2e::large_review {
 		// [[BPR-2526]]. Readiness can be observed both in the timer and
 		// again after the native event finishes. Capture the settled window
 		// exactly once, after that recheck and inside the timed interval.
+		// [[BPR-2651]]. Inside the phase, and outside its last gap.
 		if (ready && aCapture) {
-			aCapture();
+			course_capture(aReport, aCapture);
 		}
-		const auto finished   = native_schedule_now();
+		const auto finished = native_schedule_now();
+		// [[BPR-2651]]. Where the GUI thread was in each turn that outlasted
+		// the trace's threshold, when the course was started with the trace.
+		for (const auto& stall : native_stall_trace_take()) {
+			std::cerr << "large-review stall: phase=" << aName << " stalled_ms=" << stall.StalledMs << " gui_cpu_ms=" << stall.ThreadCpuMs << '\n';
+			for (const auto& frame : stall.Frames) {
+				std::cerr << "large-review stall:   " << frame << '\n';
+			}
+		}
 		phase.ElapsedMs       = milliseconds(completion_ns(began, finished));
 		phase.ThreadElapsedMs = milliseconds(thread_interval_ns(began.Mark, finished));
 		phase.WallElapsedMs   = milliseconds(finished.WallNs - began.Mark.WallNs);
@@ -1035,9 +1194,17 @@ namespace bpr::e2e::large_review {
 		phase.ProcessWaitMs   = milliseconds(static_cast<std::int64_t>(increase(began.ProcessWaitNs, native_process_wait_ns())));
 		// Readiness can finish synchronously or stall after the last timer. Both
 		// intervals delay real input even though no subsequent pulse is delivered.
-		phase.FinalIntervalMs = milliseconds(thread_interval_ns(previous, finished));
-		noteGap(previous, finished, phase.FinalIntervalMs);
-		phase.WallMaxPulseIntervalMs = std::max(maxWallPulse, milliseconds(finished.WallNs - previous.WallNs));
+		const auto& captured  = aReport.Extended.Captures;
+		const auto  lastGap   = gap_without_captures(previous, finished, captures, captured);
+		phase.FinalIntervalMs = lastGap.AttributedMs;
+		noteGap(lastGap);
+		phase.WallMaxPulseIntervalMs = std::max(maxWallPulse, lastGap.WallMs);
+		phase.Captures               = captured.Count - phaseCaptures.Count;
+		phase.WallCaptureMs          = milliseconds(captured.WallNs - phaseCaptures.WallNs);
+		phase.CaptureMs              = milliseconds(attributed_ns(captured.WallNs - phaseCaptures.WallNs, increase(phaseCaptures.ThreadWaitNs, captured.ThreadWaitNs),
+																  increase(phaseCaptures.ThreadCpuNs, captured.ThreadCpuNs)));
+		phase.GuiStoreOpens          = static_cast<std::size_t>(gui_storage::Opens.load(std::memory_order_relaxed) - storeOpens);
+		phase.GuiStoreWriteCommits   = static_cast<std::size_t>(gui_storage::WriteCommits.load(std::memory_order_relaxed) - storeCommits);
 		phase.Pulses                 = intervals.size();
 		if (!intervals.empty()) {
 			std::ranges::sort(intervals);
@@ -1048,11 +1215,31 @@ namespace bpr::e2e::large_review {
 				  << " thread_wait_ms=" << aReport.Phases.back().ThreadWaitMs << " process_wait_ms=" << aReport.Phases.back().ProcessWaitMs << " gap_ms=" << aReport.Phases.back().MaxPulseIntervalMs
 				  << " wall_gap_ms=" << aReport.Phases.back().WallMaxPulseIntervalMs << " gap_cpu_ms=" << aReport.Phases.back().MaxGapThreadCpuMs
 				  << " gap_wait_ms=" << aReport.Phases.back().MaxGapThreadWaitMs;
+		if (aReport.Phases.back().Captures != 0U) {
+			std::cerr << " captures=" << aReport.Phases.back().Captures << " capture_ms=" << aReport.Phases.back().CaptureMs;
+		}
+		if (aReport.Phases.back().GuiStoreOpens != 0U || aReport.Phases.back().GuiStoreWriteCommits != 0U) {
+			std::cerr << " gui_store_opens=" << aReport.Phases.back().GuiStoreOpens << " gui_store_write_commits=" << aReport.Phases.back().GuiStoreWriteCommits;
+		}
 		if (aReport.Phases.back().VisibleMs >= 0) {
 			std::cerr << " visible_ms=" << aReport.Phases.back().VisibleMs;
 		}
 		std::cerr << '\n'
 				  << std::flush;
+		// [[BPR-2651]]. No measured phase has the GUI thread open a store or
+		// commit a write: that is a wait on a file, a write lock or an fsync
+		// in front of the reviewer's input, and it is counted, not timed.
+		if (aReport.Phases.back().GuiStoreOpens != 0U || aReport.Phases.back().GuiStoreWriteCommits != 0U) {
+			for (const auto& use : gui_storage::Uses) {
+				std::cerr << "large-review gui-storage: phase=" << aName << " activity=" << (use.Activity == gui_storage::activity::opened ? "opened" : "write_commit") << '\n';
+				for (const auto& frame : use.Frames) {
+					std::cerr << "large-review gui-storage:   " << frame << '\n';
+				}
+			}
+			throw std::runtime_error{ fmt::format("the GUI thread used storage in the measured phase {}: {} SQLite connection(s) opened, {} write transaction(s) committed "
+												  "(BPR_LARGE_REVIEW_STALL_TRACE=15 prints where on macOS and Linux)",
+												  aName, aReport.Phases.back().GuiStoreOpens, aReport.Phases.back().GuiStoreWriteCommits) };
+		}
 		if (!ready) {
 			const auto evidence = access::evidence(aApplication);
 			const auto work     = access::diff_work_evidence(aApplication);
@@ -2181,8 +2368,7 @@ namespace bpr::e2e::large_review {
 																														&& std::pair{ window.files_drawer()->width(), window.conversations_drawer()->width() } == widths
 																														&& quiet(aApplication); }, { }, rendered), "Show Drawers did not restore both drawers at their widths");
 		saveFrame("drawers_show");
-		require(measure_wait(aApplication, aBudget, aReport, "appearance_settings_open", [&] { window.open_settings(qt::settings_page::appearance); }, [&] { return window.settings() && window.settings()->isVisible() && window.appearance_settings()->isVisible()
-																																								 && !window.settings()->grab().isNull(); }), "Appearance settings did not render");
+		require(measure_wait(aApplication, aBudget, aReport, "appearance_settings_open", [&] { window.open_settings(qt::settings_page::appearance); }, [&] { return window.settings() && window.settings()->isVisible() && window.appearance_settings()->isVisible(); }, { }, [&] { require(!window.settings()->grab().isNull(), "Appearance settings did not render"); }), "Appearance settings did not open");
 		for (const auto mode : { core::appearance_mode::light, core::appearance_mode::dark }) {
 			const auto  frames = aReport.InteractionFrames;
 			const auto* phase  = mode == core::appearance_mode::light ? "theme_light" : "theme_dark";
@@ -2638,6 +2824,18 @@ namespace bpr::e2e::large_review {
 		report.Extended.RetainedPressureOwnerControl = retainedPressureOwner;
 		report.Extended.ReviewReopenDiagnostic       = reopenDiagnostic;
 		report.Extended.RetainedReviewOwnerControl   = reopenControl;
+		// [[BPR-2651]]. BPR_LARGE_REVIEW_STALL_TRACE=N records where the GUI
+		// thread was in each measured turn longer than N ms (macOS and Linux).
+		// Off by default: its signal perturbs the turn it reports, so a
+		// traced run is a diagnosis and its report says so.
+		if (const auto threshold = qEnvironmentVariableIntValue("BPR_LARGE_REVIEW_STALL_TRACE"); threshold > 0) {
+			report.Extended.StallTraceThresholdMs = native_stall_trace_start(std::chrono::milliseconds{ threshold }) ? std::clamp(threshold, 1, 1'000) : -1;
+			std::cerr << "LARGE_REVIEW_STALL_TRACE: threshold_ms=" << report.Extended.StallTraceThresholdMs
+					  << (report.Extended.StallTraceThresholdMs < 0 ? " (unavailable on this platform)" : " (diagnostic run: not a timing result)") << '\n';
+		}
+		// [[BPR-2651]]. Before the application opens a store. A traced run
+		// also keeps where the GUI thread used one.
+		gui_storage::arm(report.Extended.StallTraceThresholdMs > 0);
 		// [[BPR-1598]]. The scheduler's share of the whole course, for every
 		// report this course writes.
 		const auto courseBegan   = completion_start{ };
@@ -2785,10 +2983,25 @@ namespace bpr::e2e::large_review {
 					require(measure_wait(*application, controlBudget, report, "contended_light_timing_control", [] { spend_thread_cpu(40); }, [] { return true; }), "contended light timing control failed");
 					contending.store(false);
 				}
-				const auto synchronous = report.Phases[0];
-				const auto trailing    = report.Phases[1];
-				const auto busy        = report.Phases[2];
-				const auto light       = report.Phases[3];
+				// [[BPR-2651]]. The course's own capture, which is GUI-thread
+				// work as drawing the window is: 150 ms of it reads in the
+				// phase and in none of its gaps, whether it settles the phase
+				// or falls between two pulses; and a 120 ms turn of the
+				// product's beside a capture still reads in the gap in full.
+				const auto capture = [] { spend_thread_cpu(150); };
+				require(measure_wait(*application, controlBudget, report, "capture_timing_control", [] { }, [] { return true; }, { }, capture), "capture timing control failed");
+				bool captured = false;
+				require(measure_wait(*application, controlBudget, report, "capture_between_pulses_timing_control", [&] { QTimer::singleShot(30, application->window().comparison_surface(), [&] {
+					course_capture(report, capture);
+					captured = true; }); }, [&] { return captured; }), "capture between pulses timing control failed");
+				require(measure_wait(*application, controlBudget, report, "capture_beside_stall_timing_control", [] { spend_thread_cpu(120); }, [] { return true; }, { }, capture), "capture beside stall timing control failed");
+				const auto synchronous   = report.Phases[0];
+				const auto trailing      = report.Phases[1];
+				const auto busy          = report.Phases[2];
+				const auto light         = report.Phases[3];
+				const auto settledFrame  = report.Phases[4];
+				const auto loopFrame     = report.Phases[5];
+				const auto stalledBeside = report.Phases[6];
 				require(measure_wait(*application, controlBudget, report, "shutdown", [&] { application->begin_shutdown(); }, [&] { return application->status().ShutdownComplete; }), "timing control shutdown failed");
 				std::cerr << "timing-controls:" << *glz::write_json(report.Phases) << '\n';
 				require(synchronous.Pulses == 0U && synchronous.MaxPulseIntervalMs >= 100.0,
@@ -2800,6 +3013,21 @@ namespace bpr::e2e::large_review {
 				require(light.Pulses == 0U && light.MaxPulseIntervalMs <= light.WallMaxPulseIntervalMs
 							&& (!native_schedule_wait_measured() || light.MaxPulseIntervalMs < 100.0),
 						"contended phase charged the scheduler's wait to 40 ms of GUI-thread work");
+				// A gap is what is left of the GUI thread's interval once the
+				// capture is cut out; where the scheduler's wait is measured
+				// that is under the target for a phase with no work of its own.
+				const auto excluded = [](const phase_measurement& aPhase) {
+					return aPhase.Captures == 1U && aPhase.CaptureMs >= 140.0 && aPhase.ElapsedMs >= 140.0 && aPhase.ThreadElapsedMs >= 140.0
+						&& aPhase.MaxPulseIntervalMs <= aPhase.WallElapsedMs - aPhase.WallCaptureMs + 1.0
+						&& (!native_schedule_wait_measured() || aPhase.MaxPulseIntervalMs < 100.0);
+				};
+				require(settledFrame.Pulses == 0U && excluded(settledFrame),
+						"the settled capture counted in an input gap, or was left out of its phase");
+				require(loopFrame.Pulses != 0U && excluded(loopFrame),
+						"a capture between pulses counted in an input gap, or was left out of its phase");
+				require(stalledBeside.Pulses == 0U && stalledBeside.Captures == 1U && stalledBeside.CaptureMs >= 140.0
+							&& stalledBeside.MaxPulseIntervalMs >= 100.0 && stalledBeside.ThreadElapsedMs >= 250.0 && stalledBeside.ElapsedMs >= 250.0,
+						"a capture hid the 120 ms stall beside it, or was left out of its phase");
 #if BPR_LARGE_REVIEW_NATIVE_MEMORY
 				if (native_live_heap_covers_allocator()) {
 					live_heap_sampler heapControl{ true };
@@ -2871,8 +3099,10 @@ namespace bpr::e2e::large_review {
 				}
 				if (!report.Extended.ProvisionalMetadataObserved && provisional_metadata_shown(*page)
 					&& !page->entry_path() && page->file_model()->file_count() == 0U) {
-					const auto captureStart                     = metadataClock.wall_ms();
-					provisionalFrame                            = window.grab();
+					// [[BPR-2651]]. Inside the metadata render's completion,
+					// outside the load's input gaps; so is the accepted frame.
+					const auto captureStart = metadataClock.wall_ms();
+					course_capture(report, [&] { provisionalFrame = window.grab(); });
 					report.Extended.ProvisionalCaptureMs        = metadataClock.wall_ms() - captureStart;
 					report.Extended.ProvisionalMetadataObserved = !provisionalFrame.isNull();
 					report.Extended.ProvisionalMetadataRenderMs = metadataClock.completion_ms();
@@ -2883,8 +3113,8 @@ namespace bpr::e2e::large_review {
 					}
 				}
 				if (!report.Extended.AcceptedMetadataObserved && page->projection().has_value() && page->file_model()->file_count() == 515U) {
-					const auto captureStart                  = metadataClock.wall_ms();
-					acceptedFrame                            = window.grab();
+					const auto captureStart = metadataClock.wall_ms();
+					course_capture(report, [&] { acceptedFrame = window.grab(); });
 					report.Extended.AcceptedCaptureMs        = metadataClock.wall_ms() - captureStart;
 					report.Extended.AcceptedMetadataObserved = !acceptedFrame.isNull()
 						&& page->title_label()->text().toStdString() == report.Extended.MetadataTitle
@@ -2930,6 +3160,8 @@ namespace bpr::e2e::large_review {
 				// [[BPR-2526]]. The settled window is drawn once, inside the timed
 				// interval: in the readiness check it was drawn in the timer and
 				// again in the recheck after it, both in the phase's last gap.
+				// [[BPR-2651]]. That one draw is the course's own: it counts in
+				// the phase and not in its input gap (course_capture).
 				auto limitedFrame = QPixmap{ };
 				require(measure_wait(*application, budget, report, "unavailable_file_selection", [&] { select_file(window, limitedPath); }, [&] { return selected(surface, limitedPath) && quiet(*application); }, { }, [&] { limitedFrame = window.grab(); }), "unavailable selection timed out");
 				require(!limitedFrame.isNull(), "the unavailable selection did not render");
@@ -3151,17 +3383,19 @@ namespace bpr::e2e::large_review {
 					++report.InputsDuringMeasurement;
 				});
 				inputDuringMeasurement.start();
-				require(measure_wait(*application, budget, report, "large_file_selection", [&] { select_file(window, QStringLiteral("large/comparison.cpp")); }, [&] {
-					if (!selected(surface, QStringLiteral("large/comparison.cpp")) || !quiet(*application) || surface.scroll_controller()->maximum_position() - surface.scroll_controller()->minimum_position() <= 1000.0) { return false; }
-					if (report.ResponsivenessCourse) {
-						require(surface.isVisible() && surface.left_pane()->isVisible() && surface.right_pane()->isVisible(), "first source render is visible");
-						firstSourceFrame = window.grab();
-						report.Extended.MainToFirstSourceRenderMs = aMainClock.completion_ms();
-						note_wall(report, "main_to_first_source_render", aMainClock.wall_ms());
-						require(!firstSourceFrame.isNull(), "first source render failed");
-						++report.InteractionFrames;
-					}
-					return true; }), "large selection timed out");
+				// [[BPR-2651]]. The first source frame is drawn once, after
+				// readiness: in the readiness check it was drawn in the timer
+				// and again in the recheck after it, both in the phase's last
+				// gap. The render reading still ends after the frame is drawn.
+				const auto firstSource = !report.ResponsivenessCourse ? std::function<void()>{ } : std::function<void()>{ [&] {
+					require(surface.isVisible() && surface.left_pane()->isVisible() && surface.right_pane()->isVisible(), "first source render is visible");
+					firstSourceFrame                          = window.grab();
+					report.Extended.MainToFirstSourceRenderMs = aMainClock.completion_ms();
+					note_wall(report, "main_to_first_source_render", aMainClock.wall_ms());
+					require(!firstSourceFrame.isNull(), "first source render failed");
+					++report.InteractionFrames;
+				} };
+				require(measure_wait(*application, budget, report, "large_file_selection", [&] { select_file(window, QStringLiteral("large/comparison.cpp")); }, [&] { return selected(surface, QStringLiteral("large/comparison.cpp")) && quiet(*application) && surface.scroll_controller()->maximum_position() - surface.scroll_controller()->minimum_position() > 1000.0; }, { }, firstSource), "large selection timed out");
 				inputDuringMeasurement.stop();
 				if (report.ResponsivenessCourse) {
 					require(firstSourceFrame.save(QString::fromLocal8Bit(aArgv[3]) + QStringLiteral(".first-source.png")), "first source frame write failed");

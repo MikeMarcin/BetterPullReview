@@ -4,6 +4,7 @@
 // macros never reach the benchmark's Qt and application headers.
 #include "large_review_observers.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <ctime>
@@ -44,6 +45,19 @@
 	#include <fstream>
 	#include <optional>
 	#include <string>
+#endif
+#if defined(__APPLE__) || defined(__linux__)
+	// The stall trace ([[BPR-2651]]).
+	#include <cxxabi.h>
+	#include <execinfo.h>
+	#include <pthread.h>
+
+	#include <algorithm>
+	#include <atomic>
+	#include <csignal>
+	#include <cstdlib>
+	#include <string>
+	#include <thread>
 #endif
 
 namespace bpr::e2e::large_review {
@@ -369,5 +383,234 @@ namespace bpr::e2e::large_review {
 		}
 #endif
 		return result;
+	}
+
+#if defined(__APPLE__) || defined(__linux__)
+	namespace {
+		[[nodiscard]] auto steady_ns() noexcept -> std::int64_t
+		{
+			return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		}
+
+		/// Async-signal-safe on both platforms.
+		[[nodiscard]] auto calling_thread_cpu_ns() noexcept -> std::int64_t
+		{
+			timespec cpu{ };
+			return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) == 0 ? static_cast<std::int64_t>(cpu.tv_sec) * 1'000'000'000 + cpu.tv_nsec : 0;
+		}
+
+		/// [[BPR-2651]]. One observed thread per process. The handler writes
+		/// only the slot the watcher reserved for it, then publishes it.
+		struct stall_trace
+		{
+			static constexpr std::size_t  MaximumSamples = 32U;
+			static constexpr int          MaximumFrames  = 48;
+			static constexpr std::int64_t BlockedStepNs  = 500'000;
+
+			struct slot
+			{
+				std::array<void*, MaximumFrames> Frames{ };
+				int                              Depth     = 0;
+				std::int64_t                     StalledNs = 0, ThreadCpuNs = 0;
+			};
+
+			std::array<slot, MaximumSamples> Slots{ };
+			/// Slots published by the handler; the watcher reserves the next.
+			std::atomic<std::size_t>  Published{ 0U };
+			std::atomic<bool>         Pending{ false }, Armed{ false }, Suspended{ false };
+			std::atomic<std::int64_t> BeatNs{ 0 }, BeatCpuNs{ 0 }, SuspendedAtNs{ 0 }, ThresholdNs{ 0 };
+			/// The handler's own: the beat and blocked time of its last record.
+			std::int64_t RecordedBeatNs = 0, RecordedBlockedNs = 0;
+			pthread_t    Observed{ };
+			std::jthread Watcher;
+		};
+
+		auto stall_tracer() -> stall_trace&
+		{
+			static stall_trace tracer;
+			return tracer;
+		}
+
+		void record_stall(int /*aSignal*/)
+		{
+			auto&      tracer = stall_tracer();
+			const auto index  = tracer.Published.load(std::memory_order_relaxed);
+			if (pthread_equal(pthread_self(), tracer.Observed) == 0 || index >= stall_trace::MaximumSamples
+				|| !tracer.Pending.load(std::memory_order_acquire)) {
+				return;
+			}
+			// The first stack of a turn, then one each time the thread has
+			// spent another half millisecond off its processor: the stacks
+			// follow what the thread waits for, not what it computes.
+			const auto beat    = tracer.BeatNs.load(std::memory_order_relaxed);
+			const auto stalled = steady_ns() - beat;
+			const auto cpu     = calling_thread_cpu_ns() - tracer.BeatCpuNs.load(std::memory_order_relaxed);
+			const auto blocked = stalled - cpu;
+			if (beat != tracer.RecordedBeatNs || blocked - tracer.RecordedBlockedNs >= stall_trace::BlockedStepNs) {
+				auto& slot               = tracer.Slots[index];
+				slot.StalledNs           = stalled;
+				slot.ThreadCpuNs         = cpu;
+				slot.Depth               = backtrace(slot.Frames.data(), stall_trace::MaximumFrames);
+				tracer.RecordedBeatNs    = beat;
+				tracer.RecordedBlockedNs = blocked;
+				tracer.Published.store(index + 1U, std::memory_order_release);
+			}
+			tracer.Pending.store(false, std::memory_order_release);
+		}
+
+		void watch_stalls(stall_trace& aTracer, const std::stop_token& aStop)
+		{
+			while (!aStop.stop_requested()) {
+				std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+				if (!aTracer.Armed.load(std::memory_order_acquire) || aTracer.Suspended.load(std::memory_order_acquire)
+					|| aTracer.Pending.load(std::memory_order_acquire) || aTracer.Published.load(std::memory_order_acquire) >= stall_trace::MaximumSamples) {
+					continue;
+				}
+				if (steady_ns() - aTracer.BeatNs.load(std::memory_order_relaxed) < aTracer.ThresholdNs.load(std::memory_order_relaxed)) {
+					continue;
+				}
+				aTracer.Pending.store(true, std::memory_order_release);
+				if (pthread_kill(aTracer.Observed, SIGPROF) != 0) {
+					aTracer.Pending.store(false, std::memory_order_release);
+				}
+			}
+		}
+
+		/// `_Z...` names in a backtrace_symbols line, demangled in place.
+		[[nodiscard]] auto demangled(std::string aLine) -> std::string
+		{
+			for (auto begin = aLine.find("_Z"); begin != std::string::npos; begin = aLine.find("_Z", begin + 1U)) {
+				const auto end    = aLine.find_first_of(" +)", begin);
+				const auto name   = aLine.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+				auto       status = 0;
+				auto*      text   = abi::__cxa_demangle(name.c_str(), nullptr, nullptr, &status);
+				if (status == 0 && text != nullptr) {
+					aLine.replace(begin, name.size(), text);
+					begin += std::char_traits<char>::length(text);
+				}
+				std::free(text); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): __cxa_demangle allocates with malloc.
+				if (begin >= aLine.size()) {
+					break;
+				}
+			}
+			return aLine;
+		}
+
+		/// The frames at `aAddresses` as backtrace_symbols names them.
+		[[nodiscard]] auto symbolized(void* const* aAddresses, const int aDepth) -> std::vector<std::string>
+		{
+			auto frames = std::vector<std::string>{ };
+			if (auto* const lines = backtrace_symbols(aAddresses, aDepth); lines != nullptr) {
+				for (auto frame = 0; frame < aDepth; ++frame) {
+					frames.push_back(demangled(lines[frame])); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): backtrace_symbols returns an array.
+				}
+				std::free(static_cast<void*>(lines)); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory,bugprone-multi-level-implicit-pointer-conversion): backtrace_symbols allocates with malloc.
+			}
+			return frames;
+		}
+	}
+#endif
+
+	auto native_stack_here() -> std::vector<std::string>
+	{
+#if defined(__APPLE__) || defined(__linux__)
+		auto       addresses = std::array<void*, stall_trace::MaximumFrames>{ };
+		const auto depth     = backtrace(addresses.data(), stall_trace::MaximumFrames);
+		return symbolized(addresses.data(), depth);
+#else
+		return { };
+#endif
+	}
+
+	auto native_stall_trace_start(const std::chrono::milliseconds aThreshold) -> bool
+	{
+#if defined(__APPLE__) || defined(__linux__)
+		auto& tracer = stall_tracer();
+		if (tracer.Watcher.joinable()) {
+			return false;
+		}
+		// The first backtrace can load the unwinder, which a handler must not.
+		auto warm = std::array<void*, 2>{ };
+		static_cast<void>(backtrace(warm.data(), static_cast<int>(warm.size())));
+		struct sigaction action{ };
+		action.sa_handler = &record_stall;
+		action.sa_flags   = SA_RESTART;
+		sigemptyset(&action.sa_mask);
+		if (sigaction(SIGPROF, &action, nullptr) != 0) {
+			return false;
+		}
+		tracer.Observed = pthread_self();
+		tracer.ThresholdNs.store(std::clamp<std::int64_t>(aThreshold.count(), 1, 1'000) * 1'000'000, std::memory_order_relaxed);
+		tracer.Watcher = std::jthread{ [&tracer](const std::stop_token& aStop) { watch_stalls(tracer, aStop); } };
+		return true;
+#else
+		static_cast<void>(aThreshold);
+		return false;
+#endif
+	}
+
+	void native_stall_trace_beat() noexcept
+	{
+#if defined(__APPLE__) || defined(__linux__)
+		auto& tracer = stall_tracer();
+		if (!tracer.Watcher.joinable() || pthread_equal(pthread_self(), tracer.Observed) == 0) {
+			return;
+		}
+		tracer.BeatCpuNs.store(calling_thread_cpu_ns(), std::memory_order_relaxed);
+		tracer.BeatNs.store(steady_ns(), std::memory_order_relaxed);
+		tracer.Armed.store(true, std::memory_order_release);
+#endif
+	}
+
+	void native_stall_trace_suspend() noexcept
+	{
+#if defined(__APPLE__) || defined(__linux__)
+		auto& tracer = stall_tracer();
+		if (tracer.Watcher.joinable() && pthread_equal(pthread_self(), tracer.Observed) != 0) {
+			tracer.SuspendedAtNs.store(steady_ns(), std::memory_order_relaxed);
+			tracer.Suspended.store(true, std::memory_order_release);
+		}
+#endif
+	}
+
+	void native_stall_trace_resume() noexcept
+	{
+#if defined(__APPLE__) || defined(__linux__)
+		auto& tracer = stall_tracer();
+		if (tracer.Watcher.joinable() && pthread_equal(pthread_self(), tracer.Observed) != 0 && tracer.Suspended.load(std::memory_order_acquire)) {
+			tracer.BeatNs.fetch_add(steady_ns() - tracer.SuspendedAtNs.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			tracer.Suspended.store(false, std::memory_order_release);
+		}
+#endif
+	}
+
+	auto native_stall_trace_take() -> std::vector<native_stall_sample>
+	{
+		auto samples = std::vector<native_stall_sample>{ };
+#if defined(__APPLE__) || defined(__linux__)
+		auto& tracer = stall_tracer();
+		if (!tracer.Watcher.joinable() || pthread_equal(pthread_self(), tracer.Observed) == 0) {
+			return samples;
+		}
+		// Taken on the observed thread, so no handler runs between the
+		// watcher's last signal being delivered and the slots being read.
+		tracer.Armed.store(false, std::memory_order_release);
+		for (auto waited = 0; tracer.Pending.load(std::memory_order_acquire) && waited < 50; ++waited) {
+			std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+		}
+		const auto published = tracer.Published.load(std::memory_order_acquire);
+		samples.reserve(published);
+		for (std::size_t index = 0; index < published; ++index) {
+			const auto& slot   = tracer.Slots[index];
+			auto        sample = native_stall_sample{ .StalledMs   = static_cast<double>(slot.StalledNs) / 1'000'000.0,
+													  .ThreadCpuMs = static_cast<double>(slot.ThreadCpuNs) / 1'000'000.0,
+													  .Frames      = { } };
+			// The handler's own frame and the signal trampoline lead.
+			sample.Frames = symbolized(slot.Frames.data(), slot.Depth);
+			samples.push_back(std::move(sample));
+		}
+		tracer.Published.store(0U, std::memory_order_release);
+#endif
+		return samples;
 	}
 }
