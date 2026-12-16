@@ -4972,8 +4972,11 @@ function(bpr_verify_app_source_tree app_source_root)
     # host in place of the store; window_shutdown.cpp stops it and waits for
     # it. Read-only presentation moved off the GUI thread; no grant,
     # provider, credential, transport, mutation or publication path changes.
+    # Merge reseal at 3dfbed580: BPR-2651's window changes combined with
+    # BPR-2642/2643's main.cpp Address feedback course lines on main; both
+    # were reviewed in their own reseals above, and the merge adds nothing.
     set(bpr_expected_production_app_manifest_digest
-        "be572df1a184515239bb0d464303726a717a26349c62374df9c7ffc07a8bae5e"
+        "5bea53850f3a8606786bdd1ad756610ee457dee69b855043f39f2dcc3874ebbd"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
