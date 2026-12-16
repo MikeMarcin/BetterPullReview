@@ -134,18 +134,9 @@ namespace bpr::qt {
 				ReviewViewPicker->set_view(review_view::two_panes);
 			}
 		}
-		// Discuss and Threads wait until a pull request exists.
-		if (Modality != nullptr) {
-			for (const auto waiting : { review_modality::discuss }) {
-				if (auto* const action = Modality->action(waiting); action != nullptr) {
-					if (!action->property("bprLocalDraftTip").isValid()) {
-						action->setProperty("bprLocalDraftTip", action->toolTip());
-					}
-					action->setEnabled(false);
-					action->setToolTip(QStringLiteral("Waits until the pull request exists."));
-				}
-			}
-		}
+		// [[BPR-2652]]. Discuss waits until the pull request exists and its
+		// conversation is read, as the core decides.
+		apply_discuss_offer();
 		update_home_landing();
 		update_strip_identity();
 		apply_strip_width();
@@ -213,17 +204,6 @@ namespace bpr::qt {
 		if (const auto* const tab = local_file_tab(); tab != nullptr && DocumentTabDispatch) {
 			LocalTabClosing = tab->Id;
 			DocumentTabDispatch(core::close_local_file_tab_intent{ });
-		}
-		if (Modality != nullptr) {
-			for (const auto waiting : { review_modality::discuss }) {
-				if (auto* const action = Modality->action(waiting); action != nullptr) {
-					action->setEnabled(true);
-					if (const auto tip = action->property("bprLocalDraftTip"); tip.isValid()) {
-						action->setToolTip(tip.toString());
-						action->setProperty("bprLocalDraftTip", QVariant{ });
-					}
-				}
-			}
 		}
 		apply_local_draft_surface();
 		apply_author_offer();
@@ -696,7 +676,9 @@ namespace bpr::qt {
 		}
 		// The centre: Overview's page or the comparison's, where the Edit
 		// view stands in the comparison's place under the tabs.
-		if (CentreStack != nullptr && local) {
+		// [[BPR-2652]]. Discuss's page is the pull request's conversation,
+		// placed as a pull request's Discuss places it.
+		if (CentreStack != nullptr && local && current_modality() != review_modality::discuss) {
 			CentreStack->setCurrentWidget(current_modality() == review_modality::overview ? static_cast<QWidget*>(OverviewPage) : ComparisonPage);
 		}
 		place_document_column();

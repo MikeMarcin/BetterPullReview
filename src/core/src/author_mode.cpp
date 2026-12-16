@@ -293,6 +293,35 @@ namespace bpr::core {
 		return aOtherwise == author_mode::author && !aCase ? author_mode::overview : aOtherwise;
 	}
 
+	auto stable_name(const discuss_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case discuss_refusal::none:                return "none";
+		case discuss_refusal::no_pull_request:     return "no_pull_request";
+		case discuss_refusal::conversation_unread: return "conversation_unread";
+		}
+		return "none";
+	}
+
+	auto discuss_refusal_of(const discuss_facts& aFacts) noexcept -> discuss_refusal
+	{
+		if (aFacts.Draft == nullptr) {
+			return discuss_refusal::none;
+		}
+		const auto& draft = *aFacts.Draft;
+		if (!linked(draft)) {
+			return discuss_refusal::no_pull_request;
+		}
+		// The pull request is in the repository the draft is associated with,
+		// or, linked by its publication, the one it targets.
+		const auto& owner      = draft.Association ? draft.Association->Owner : draft.Target.Target.Repository.Owner;
+		const auto& repository = draft.Association ? draft.Association->Name : draft.Target.Target.Repository.Name;
+		const auto  number     = draft_pull_request_number(draft);
+		const auto  read       = number != 0U && aFacts.ReadNumber == number && !owner.empty() && same_login(owner, aFacts.ReadOwner)
+			&& !repository.empty() && same_login(repository, aFacts.ReadRepository);
+		return read ? discuss_refusal::none : discuss_refusal::conversation_unread;
+	}
+
 	auto local_code_mode(const author_mode aShown, const bool aTourInFront) noexcept -> author_mode
 	{
 		if (aShown == author_mode::author && !aTourInFront) {

@@ -393,6 +393,41 @@ namespace bpr::qt {
 		}
 		apply_strip_width();
 		apply_tour_authoring();
+		apply_discuss_offer();
+	}
+
+	auto workbench_window::discuss_refusal() const -> core::discuss_refusal
+	{
+		if (!LocalDraftShown) {
+			return core::discuss_refusal::none;
+		}
+		// A draft not presented yet has no pull request the window knows of.
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft) {
+			return core::discuss_refusal::no_pull_request;
+		}
+		const auto owner      = HasGithubPullRequest ? IdentityOwner.toStdString() : std::string{ };
+		const auto repository = HasGithubPullRequest ? IdentityRepository.toStdString() : std::string{ };
+		const auto number     = HasGithubPullRequest ? IdentityNumber.toULongLong() : 0U;
+		return core::discuss_refusal_of({ .Draft = &*LocalDraft->projection().Draft, .ReadOwner = owner, .ReadRepository = repository, .ReadNumber = number });
+	}
+
+	void workbench_window::apply_discuss_offer()
+	{
+		if (Modality == nullptr) {
+			return;
+		}
+		const auto refusal = discuss_refusal();
+		Modality->set_discuss_refusal([refusal] {
+			switch (refusal) {
+			case core::discuss_refusal::none:                return QString{ };
+			case core::discuss_refusal::no_pull_request:     return tr("Discuss waits until the pull request exists.");
+			case core::discuss_refusal::conversation_unread: return tr("Discuss waits until the pull request's conversation is read.");
+			}
+			return QString{ };
+		}());
+		if (refusal != core::discuss_refusal::none && Modality->current() == review_modality::discuss) {
+			choose_modality(review_modality::review);
+		}
 	}
 
 	auto workbench_window::tour_writing_offered() const -> bool
