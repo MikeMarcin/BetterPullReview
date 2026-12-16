@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2637"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "GCC 15 dangling-pointer in github_paged_read_tests freshness read",
+  "created": "2026-12-16T02:16:08.068719+00:00",
+  "base": "9affee1a6d50e6a4ea7715fccc1a24e1e8ceeaee"
+}
