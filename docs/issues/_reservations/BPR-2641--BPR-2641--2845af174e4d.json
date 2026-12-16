@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2641"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Windows network isolation pin for tour publication revoked",
+  "created": "2026-12-16T06:38:12.677936+00:00",
+  "base": "12c19ba46256cd59f4ef414fbab2c6d3d452c896"
+}
