@@ -55,6 +55,11 @@ namespace bpr::qt {
 		void set_agent_name(const QString& aName);
 		/// \brief Replaces the one-time question, for a course.
 		void set_consent_question(std::function<bool()> aQuestion);
+		/// \brief [[BPR-2642]]. Told the path of a file a person pressed or
+		/// activated in a list, whether or not it was already the current
+		/// one. `select_file` and a presentation tell it nothing: the window
+		/// brings the file's tab in front for a gesture alone.
+		void set_file_gesture(std::function<void(const std::string& aPath)> aGesture);
 
 		[[nodiscard]] auto pick(core::local_comparison aComparison) const -> QAbstractButton*;
 		/// \brief [[BPR-2196]]. Makes a listed file current, which opens it;
@@ -87,12 +92,13 @@ namespace bpr::qt {
 		[[nodiscard]] auto selected(const QTreeWidget& aTree) const -> std::vector<std::string>;
 		void               restyle();
 
-		local_changes_dispatch                Dispatch;
-		application::local_changes_projection Projection;
-		std::function<bool()>                 ConsentQuestion;
-		std::uint64_t                         SuggestionShown = 0U;
-		bool                                  Presenting      = false;
-		QString                               AgentName;
+		local_changes_dispatch                  Dispatch;
+		application::local_changes_projection   Projection;
+		std::function<bool()>                   ConsentQuestion;
+		std::function<void(const std::string&)> FileGesture;
+		std::uint64_t                           SuggestionShown = 0U;
+		bool                                    Presenting      = false;
+		QString                                 AgentName;
 
 		std::array<QAbstractButton*, 3> Picks{ };
 		QStackedWidget*                 Pages         = nullptr;

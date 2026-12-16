@@ -54,10 +54,14 @@ namespace bpr::qt {
 		void                                     present(const application::source_search_projection& aProjection);
 		void                                     seed(const QString& aText, bool aLiteral);
 		void                                     set_scope(core::source_search_target aTarget, bool aHasSelection, QString aReason);
-		void                                     clear_selection();
-		void                                     reset_query();
-		void                                     flush();
-		void                                     cancel_pending();
+		/// \brief [[BPR-2643]]. Find over a page of words (a report), not a
+		/// source pane: the bar is named for \p aName ("Feedback report"),
+		/// and has no regular expression and no selection to find in.
+		void set_page_scope(const QString& aName);
+		void clear_selection();
+		void reset_query();
+		void flush();
+		void cancel_pending();
 		/// \brief Takes the error colour from the theme's defect role.
 		void adopt_appearance(const appearance_profile& aProfile);
 		/// \brief Flips one option as its toggle would; true when it changed.
@@ -103,6 +107,7 @@ namespace bpr::qt {
 		bool                                  Composing = false;
 		bool                                  Files     = false;
 		bool                                  Error     = false;
+		bool                                  Page      = false;
 		QString                               ScopeText;
 		QString                               StatusText;
 		QString                               SeedError;

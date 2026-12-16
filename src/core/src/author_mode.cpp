@@ -293,6 +293,49 @@ namespace bpr::core {
 		return aOtherwise == author_mode::author && !aCase ? author_mode::overview : aOtherwise;
 	}
 
+	auto local_code_mode(const author_mode aShown, const bool aTourInFront) noexcept -> author_mode
+	{
+		if (aShown == author_mode::author && !aTourInFront) {
+			return author_mode::author;
+		}
+		return author_mode::review;
+	}
+
+	auto stable_name(const left_drawer_tab aTab) noexcept -> std::string_view
+	{
+		switch (aTab) {
+		case left_drawer_tab::files:       return "files";
+		case left_drawer_tab::search:      return "search";
+		case left_drawer_tab::this_update: return "this_update";
+		case left_drawer_tab::worktree:    return "worktree";
+		}
+		return "files";
+	}
+
+	auto left_drawer_tabs::holds(const left_drawer_tab aTab) const noexcept -> bool
+	{
+		switch (aTab) {
+		case left_drawer_tab::files:       return Files;
+		case left_drawer_tab::search:      return Search;
+		case left_drawer_tab::this_update: return ThisUpdate;
+		case left_drawer_tab::worktree:    return Worktree;
+		}
+		return false;
+	}
+
+	auto decide_left_drawer_tabs(const left_drawer_facts& aFacts) noexcept -> left_drawer_tabs
+	{
+		// Author on a pull request with no worktree here: the request for one.
+		if (aFacts.Authoring && !aFacts.Draft) {
+			return { .Worktree = true, .Entry = left_drawer_tab::worktree };
+		}
+		// Author's own tab beside the reader's two; Author opens on it.
+		if (aFacts.Authoring && aFacts.AuthorGit) {
+			return { .Files = true, .Search = true, .ThisUpdate = true, .Entry = left_drawer_tab::this_update };
+		}
+		return { .Files = true, .Search = true, .Entry = left_drawer_tab::files };
+	}
+
 	auto stable_name(const author_handoff aHandoff) noexcept -> std::string_view
 	{
 		switch (aHandoff) {

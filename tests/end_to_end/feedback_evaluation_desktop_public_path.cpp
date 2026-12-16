@@ -15,8 +15,10 @@
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
+#include "bpr/qt/keyboard_shortcuts.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
+#include "bpr/qt/source_find_bar.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "local_draft_desktop.hpp"
 #include "local_draft_fixture_remote.hpp"
@@ -37,6 +39,8 @@
 #include <QMenu>
 #include <QProcess>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTabBar>
 #include <QToolButton>
 
@@ -532,17 +536,149 @@ try {
 	expect(revealed && revealed->Path == "src/parser.cpp" && revealed->Last == revealed->First + 1U
 			   && read(plan).contains(QStringLiteral("src/parser.cpp:%1-%2</a>").arg(revealed->First).arg(revealed->Last)),
 		   "AC2: the link selects the lines it names");
-	// [[BPR-2634]]. A local draft's file has no tab of its own: the lines
-	// take the report's place, and Open Feedback Report brings it back.
-	expect(!window.feedback_report_shown() && !feedback->isVisible() && window.comparison_surface()->isVisible(), "BPR-2634: the lines show in place of the report");
-	window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
-	settle(s.Lanes);
-	tabs->setCurrentIndex(3);
-	settle(s.Lanes);
-	expect(window.author_feedback_summary()->isVisibleTo(window.conversations_drawer()), "BPR-2634: Author's Feedback tab shows its summary beside the code");
-	window.feedback_open_report_button()->click();
-	settle(s.Lanes);
-	expect(window.feedback_report_shown() && feedback->isVisible(), "back on Feedback");
+	// [[BPR-2643]]. The owner rejected a report that closed for its code:
+	// "Not sure why it doesn't keep my in author to click on a code link",
+	// and "It should not close the report it should stay open in author."
+	// The lines open in the file's own tab ([[BPR-2642]]) beside the report.
+	{
+		const auto tab_of = [&window](const auto aMember) {
+			const auto& strip = window.document_tabs()->tabs();
+			const auto  found = std::ranges::find(strip, true, aMember);
+			return found == strip.end() ? std::optional<qt::document_tab_presentation>{ } : std::optional{ *found };
+		};
+		const auto file   = tab_of(&qt::document_tab_presentation::Local);
+		const auto report = tab_of(&qt::document_tab_presentation::Report);
+		expect(window.current_modality() == qt::review_modality::author, "BPR-2643: a code link keeps the window in Author");
+		expect(file && file->Active && file->Path == QStringLiteral("src/parser.cpp"), "BPR-2643: the lines' file is a document tab, in front");
+		expect(report && !report->Active && report->Name == QStringLiteral("Feedback on #7"), "BPR-2643: the report's tab stays in the strip beside it");
+		expect(!window.feedback_report_shown() && !feedback->isVisible() && window.comparison_surface()->isVisibleTo(window.document_column()), "BPR-2643: the code shows while its tab is in front");
+		// Find is the pane's there, not the report's.
+		window.findChild<QAction*>(QStringLiteral("sourceFindAction"))->trigger();
+		settle(s.Lanes);
+		expect(!window.feedback_find_shown(), "BPR-2643: with the code in front, Find is the pane's own");
+		window.comparison_surface()->source_find()->Dispatch(qt::source_find_gesture::close);
+		settle(s.Lanes);
+
+		// Left behind the code, the report leaves with Author and comes back
+		// behind the code: the author returns to what they were reading.
+		window.choose_modality(qt::review_modality::review, core::workbench_modality_entry::choose);
+		settle(s.Lanes);
+		expect(!tab_of(&qt::document_tab_presentation::Report) && tab_of(&qt::document_tab_presentation::Local) && tab_of(&qt::document_tab_presentation::Local)->Active,
+			   "BPR-2643: in Review the report's tab is gone and the file's tab stays");
+		window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
+		settle(s.Lanes);
+		expect(tab_of(&qt::document_tab_presentation::Report) && !tab_of(&qt::document_tab_presentation::Report)->Active && tab_of(&qt::document_tab_presentation::Local)
+				   && tab_of(&qt::document_tab_presentation::Local)->Active && !window.feedback_report_shown(),
+			   "BPR-2643: back in Author the report is in the strip again, behind the code it was left behind");
+
+		// Its tab brings it in front, and the file's tab stays.
+		window.document_tabs()->tab_bar()->setCurrentIndex(*window.document_tabs()->index_of(tab_of(&qt::document_tab_presentation::Report)->Id));
+		settle(s.Lanes);
+		expect(window.feedback_report_shown() && feedback->isVisible() && window.current_modality() == qt::review_modality::author && tab_of(&qt::document_tab_presentation::Local)
+				   && !tab_of(&qt::document_tab_presentation::Local)->Active,
+			   "BPR-2643: the report's tab brings it back in front, with the file's tab beside it");
+		// Show lines on an item's place is the same gesture.
+		auto* place = static_cast<QAbstractButton*>(nullptr);
+		for (auto* const found : feedback->findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackShow"))) {
+			place = place == nullptr && found->isVisibleTo(feedback) && found->isEnabled() ? found : place;
+		}
+		if (place != nullptr) {
+			place->click();
+			settle(s.Lanes);
+			expect(window.current_modality() == qt::review_modality::author && tab_of(&qt::document_tab_presentation::Report) && tab_of(&qt::document_tab_presentation::Local)
+					   && tab_of(&qt::document_tab_presentation::Local)->Active,
+				   "BPR-2643: an item's place opens its lines beside the report, in Author");
+			window.document_tabs()->tab_bar()->setCurrentIndex(*window.document_tabs()->index_of(tab_of(&qt::document_tab_presentation::Report)->Id));
+			settle(s.Lanes);
+		}
+		expect(window.feedback_report_shown() && feedback->isVisible(), "back on Feedback");
+	}
+
+	// [[BPR-2643]]. "I wish cmd+f find worked on this page." View > Find,
+	// whose key is Command-F, finds in the report while its page stands.
+	{
+		auto* const find     = window.findChild<QAction*>(QStringLiteral("sourceFindAction"));
+		auto* const next     = window.findChild<QAction*>(QStringLiteral("sourceFindNextAction"));
+		auto* const previous = window.findChild<QAction*>(QStringLiteral("sourceFindPreviousAction"));
+		auto* const bar      = window.feedback_find_bar();
+		expect(find != nullptr && find->shortcuts() == qt::shortcut_keys(qt::shortcut_command::find) && bar != nullptr && !window.feedback_find_shown() && !bar->isVisible(),
+			   "BPR-2643: Find's key is on View > Find, and the report's bar is closed until asked for");
+		find->trigger();
+		settle(s.Lanes);
+		expect(find->isEnabled() && window.feedback_find_shown() && bar->isVisibleTo(feedback) && !window.comparison_surface()->source_find()->isVisible(),
+			   "BPR-2643: Find opens the report's own bar, not the pane's");
+		expect(bar->option_button(qt::source_find_option::regular_expression)->isHidden() && bar->accessibleName().contains(QStringLiteral("Feedback report")),
+			   "BPR-2643: it is the pane's Find bar in its page scope: no regular expression, named for the report");
+		expect(bar->geometry().right() <= bar->parentWidget()->width() && bar->width() > 0 && feedback->findChild<QWidget*>(QStringLiteral("workbenchFeedbackFindRow"))->width() <= feedback->width(),
+			   "BPR-2643: the bar stands inside the page's width");
+		expect(!next->isEnabled() && !previous->isEnabled(), "BPR-2643: with nothing found there is no match to step to");
+		// A path is found across the zero-width breaks it wraps at.
+		bar->query_editor()->setPlainText(QStringLiteral("SRC/parser.cpp"));
+		bar->flush();
+		settle(s.Lanes);
+		const auto count = window.feedback_find_matches();
+		expect(count >= 2U && window.feedback_find_current() == std::optional<std::size_t>{ 0U } && window.feedback_find_text().compare(QStringLiteral("src/parser.cpp"), Qt::CaseInsensitive) == 0
+				   && bar->count_text() == QStringLiteral("1 of %1").arg(count),
+			   "BPR-2643: Find finds the words on the page, whatever their case, and says how many (" + bar->count_text().toStdString() + ")");
+		auto* const marked = window.feedback_find_part();
+		auto* const list   = feedback->findChild<QScrollArea*>(QStringLiteral("workbenchFeedbackScroll"));
+		expect(marked != nullptr && feedback->isAncestorOf(marked) && marked->isVisibleTo(feedback), "BPR-2643: the match in front is a part of the page");
+		if (list->widget()->isAncestorOf(marked)) {
+			const auto top = marked->mapTo(list->viewport(), QPoint{ 0, 0 }).y();
+			expect(top >= 0 && top < list->viewport()->height(), "BPR-2643: and it is scrolled into view");
+		}
+		expect(feedback->findChild<QWidget*>(QStringLiteral("reportFindOutline")) != nullptr && feedback->findChild<QWidget*>(QStringLiteral("reportFindOutline"))->isVisibleTo(feedback),
+			   "BPR-2643: the part holding the match is outlined");
+		capture(window, QStringLiteral("feedback-find"));
+		// Next and Previous (Command-G, F3) step and wrap.
+		expect(next->isEnabled() && previous->isEnabled(), "BPR-2643: with matches, Next and Previous are the report's");
+		next->trigger();
+		settle(s.Lanes);
+		expect(window.feedback_find_current() == std::optional<std::size_t>{ 1U } && bar->count_text() == QStringLiteral("2 of %1").arg(count), "BPR-2643: Next goes to the second match");
+		previous->trigger();
+		previous->trigger();
+		settle(s.Lanes);
+		expect(window.feedback_find_current() == std::optional{ count - 1U } && bar->status_text().contains(QStringLiteral("wrapped")), "BPR-2643: Previous from the first wraps to the last, and says so");
+		next->trigger();
+		settle(s.Lanes);
+		expect(window.feedback_find_current() == std::optional<std::size_t>{ 0U } && bar->status_text().contains(QStringLiteral("wrapped")), "BPR-2643: Next from the last wraps to the first");
+		// Match case narrows it; whole word is honoured.
+		expect(bar->toggle_option(qt::source_find_option::match_case), "the bar's Match Case");
+		bar->flush();
+		settle(s.Lanes);
+		expect(window.feedback_find_matches() == 0U && bar->status_text() == QStringLiteral("No results") && !next->isEnabled(), "BPR-2643: Match Case is honoured, and no match is said plainly");
+		expect(bar->toggle_option(qt::source_find_option::match_case), "the bar's Match Case, off");
+		bar->query_editor()->setPlainText(QStringLiteral("parse"));
+		bar->flush();
+		settle(s.Lanes);
+		const auto loose = window.feedback_find_matches();
+		expect(bar->toggle_option(qt::source_find_option::whole_word), "the bar's Whole Word");
+		bar->flush();
+		settle(s.Lanes);
+		expect(loose >= count && window.feedback_find_matches() < loose, "BPR-2643: Whole Word leaves out the words that only begin with the query");
+		expect(bar->toggle_option(qt::source_find_option::whole_word), "the bar's Whole Word, off");
+		// Words in a comment's body are found too, and the list rebuilt under
+		// an open Find is searched again.
+		bar->query_editor()->setPlainText(QStringLiteral("undecided"));
+		bar->flush();
+		settle(s.Lanes);
+		expect(window.feedback_find_matches() >= 1U && window.feedback_find_part() == window.feedback_undecided_label(), "BPR-2643: the head's own words are found first, in reading order");
+		// Escape closes it and takes every mark away.
+		auto escape = QKeyEvent{ QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier };
+		QCoreApplication::sendEvent(bar->query_editor(), &escape);
+		settle(s.Lanes);
+		expect(!window.feedback_find_shown() && !bar->isVisible() && window.feedback_find_matches() == 0U
+				   && (feedback->findChild<QWidget*>(QStringLiteral("reportFindOutline")) == nullptr || !feedback->findChild<QWidget*>(QStringLiteral("reportFindOutline"))->isVisible())
+				   && !window.feedback_undecided_label()->hasSelectedText(),
+			   "BPR-2643: Escape closes Find and leaves no mark on the page");
+		// Opened again it offers the query typed before.
+		find->trigger();
+		settle(s.Lanes);
+		expect(window.feedback_find_shown() && bar->query() == "undecided" && window.feedback_find_matches() >= 1U, "BPR-2643: Find opened again keeps the query");
+		bar->Dispatch(qt::source_find_gesture::close);
+		settle(s.Lanes);
+		expect(!window.feedback_find_shown(), "BPR-2643: the bar's own Close closes it");
+	}
 
 	// Accept on one item, then Accept all; the hand-set disposition is kept.
 	auto* const accept = feedback->findChild<QPushButton*>(QStringLiteral("workbenchFeedbackAccept"));
@@ -946,6 +1082,97 @@ try {
 			   "BPR-2634: Chat hands the item to the item chat as its subject");
 		window.set_feedback_chat_dispatch({ });
 		settle(s.Lanes);
+	}
+
+	// [[BPR-2643]]. "I wish I could jump to next not decided. Right now it
+	// seems I have no way to even know that there is one that wants my
+	// answer still unless I'm looking at it."
+	{
+		auto* const label  = window.feedback_undecided_label();
+		auto* const button = window.feedback_next_undecided_button();
+		auto* const action = window.feedback_next_undecided_action();
+		auto* const list   = feedback->findChild<QScrollArea*>(QStringLiteral("workbenchFeedbackScroll"));
+		const auto  shown  = window.feedback_shown();
+		// Two of the five are given back to undecided, so there is a round to make.
+		for (const auto& id : { std::string{ "thread:S1" }, std::string{ "thread:S3" } }) {
+			page->set_feedback_disposition(id, std::nullopt, std::ranges::find(shown.Items, id, &core::feedback_item::Id)->Latest);
+			settle(s.Lanes);
+		}
+		const auto undecided = core::undecided_feedback_items(window.feedback_shown());
+		expect(undecided.size() >= 2U && undecided.size() < window.feedback_shown().Items.size(), "some items are decided and at least two are not");
+		expect(label != nullptr && label->isVisibleTo(feedback) && label->text() == QStringLiteral("%1 undecided").arg(undecided.size()),
+			   "BPR-2643: the head counts the items with no disposition (" + label->text().toStdString() + ")");
+		expect(button != nullptr && button->isVisibleTo(feedback) && button->text() == QStringLiteral("Next undecided") && button->parentWidget() == label->parentWidget()
+				   && button->toolTip().contains(action->shortcut().toString(QKeySequence::NativeText)),
+			   "BPR-2643: Next undecided stands beside the count and names its key");
+		expect(action != nullptr && action->isEnabled() && action->shortcuts() == qt::shortcut_keys(qt::shortcut_command::feedback_next_undecided)
+				   && action->shortcut() == QKeySequence{ Qt::ALT | Qt::Key_D },
+			   "BPR-2643: its key is Option-D, the window's while the report stands");
+		const auto card_of = [feedback](const std::string& aItem) {
+			auto* found = static_cast<QWidget*>(nullptr);
+			for (auto* const frame : feedback->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"))) {
+				found = frame->property("bprFeedbackItem").toString().toStdString() == aItem ? frame : found;
+			}
+			return found;
+		};
+		const auto at = [&](const std::string& aItem, const std::string& aStep) {
+			auto* const item = card_of(aItem);
+			expect(window.feedback_undecided_at() == aItem && item != nullptr, "BPR-2643: " + aStep + " goes to " + aItem + " (at " + window.feedback_undecided_at() + ")");
+			const auto top = item->mapTo(list->viewport(), QPoint{ 0, 0 }).y();
+			expect(top >= 0 && top < list->viewport()->height(), "BPR-2643: " + aStep + " scrolls the item into view");
+			auto* const choice = item->findChild<QWidget*>(QStringLiteral("workbenchFeedbackDisposition"));
+			expect(choice != nullptr && (!window.isActiveWindow() || choice->hasFocus()), "BPR-2643: " + aStep + " puts the keyboard on the item's disposition");
+		};
+		// The button, then the key's action, one item at a time, in the
+		// report's order, and round again past the last.
+		list->verticalScrollBar()->setValue(list->verticalScrollBar()->maximum());
+		button->click();
+		settle(s.Lanes);
+		at(undecided[0], "the first press");
+		capture(window, QStringLiteral("feedback-next-undecided"));
+		for (auto index = std::size_t{ 1U }; index < undecided.size(); ++index) {
+			action->trigger();
+			settle(s.Lanes);
+			at(undecided[index], "the next press");
+		}
+		action->trigger();
+		settle(s.Lanes);
+		at(undecided[0], "the press past the last");
+		// Deciding the item it stands on moves the count and the round.
+		page->set_feedback_disposition(undecided[0], core::dispositions_for(std::ranges::find(shown.Items, undecided[0], &core::feedback_item::Id)->Kind).front(),
+									   std::ranges::find(shown.Items, undecided[0], &core::feedback_item::Id)->Latest);
+		settle(s.Lanes);
+		expect(label->text() == QStringLiteral("%1 undecided").arg(undecided.size() - 1U), "BPR-2643: a decision takes one off the count (" + label->text().toStdString() + ")");
+		window.feedback_next_undecided_button()->click();
+		settle(s.Lanes);
+		at(undecided[1], "the press after deciding");
+		// Outside the report's page the key is not the report's.
+		window.choose_modality(qt::review_modality::review, core::workbench_modality_entry::choose);
+		settle(s.Lanes);
+		expect(!action->isEnabled(), "BPR-2643: away from the report the key does nothing");
+		window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
+		settle(s.Lanes);
+		tests::open_feedback_report(window);
+		settle(s.Lanes);
+		expect(window.feedback_report_shown() && action->isEnabled(), "BPR-2643: and it is the report's again when the report is back");
+		// None left: the head says so, and there is nowhere to go.
+		for (auto index = std::size_t{ 1U }; index < undecided.size(); ++index) {
+			const auto item = std::ranges::find(shown.Items, undecided[index], &core::feedback_item::Id);
+			page->set_feedback_disposition(item->Id, core::dispositions_for(item->Kind).front(), item->Latest);
+			settle(s.Lanes);
+		}
+		expect(core::undecided_feedback_items(window.feedback_shown()).empty() && window.feedback_undecided_label()->text() == QStringLiteral("All decided")
+				   && window.feedback_undecided_label()->isVisibleTo(feedback) && !window.feedback_next_undecided_button()->isVisibleTo(feedback) && !action->isEnabled(),
+			   "BPR-2643: with every item decided the head says All decided and offers no next (" + window.feedback_undecided_label()->text().toStdString() + ")");
+		capture(window, QStringLiteral("feedback-all-decided"));
+		// As the course found them, for what follows.
+		for (const auto& item : shown.Items) {
+			page->set_feedback_disposition(item.Id, item.Disposition, item.Latest);
+			settle(s.Lanes);
+		}
+		expect(window.feedback_shown().Items.size() == shown.Items.size()
+				   && std::ranges::equal(window.feedback_shown().Items, shown.Items, { }, &core::feedback_item::Disposition, &core::feedback_item::Disposition),
+			   "the dispositions are as they were");
 	}
 
 	test_header_press(s);

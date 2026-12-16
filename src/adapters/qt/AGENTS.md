@@ -256,6 +256,28 @@ themes, rendering mechanics, and event translation.
   `core::follow_up_subject`; the page starts no run. A test that needs the
   report opens it through a tab dispatch
   (`tests/support/document_tab_stand_in.hpp`), not by showing the page.
+- A local draft's file has a document tab ([[BPR-2642]]; owner, 2026-12-15:
+  "then I have a file open without a document tab"). While a draft shows,
+  the comparison shows a file exactly while the strip has the tab
+  `core::show_local_file_tab_intent` keeps. A person's gesture for a draft's
+  code goes through `workbench_window::show_local_code`, which brings that
+  tab in front; `apply_local_comparison` names it behind whatever is in
+  front. Do not `choose_modality(review_modality::review)` for a draft's
+  code: `core::local_code_mode` decides the mode, and Author stays Author.
+  The left drawer's tabs are `core::decide_left_drawer_tabs`' (Author has
+  Files and Search beside This update). Author's Edit view is a page of the
+  document column placed by `place_document_column`, never a page of
+  `CentreStack`, so the tab strip stays over it.
+- Feedback's report is never closed for its code ([[BPR-2643]]; owner,
+  2026-12-15: "It should not close the report it should stay open in
+  author"). Code asked for from the report goes through `show_local_code`
+  and opens beside it; `close_local_tour_tab` closes the tour's tab alone.
+  Find on a report's page is `report_page_find` (the pane's
+  `source_find_bar` after `set_page_scope`), reached through View > Find
+  while `core::decide_find_key` names the report; do not write a second
+  find widget for a page of words. What is undecided, the next undecided
+  item and the head's words are the core's (`undecided_feedback_items`,
+  `next_undecided_feedback_item`, `undecided_feedback_words`).
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

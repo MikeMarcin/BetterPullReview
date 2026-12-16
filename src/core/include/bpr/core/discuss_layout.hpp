@@ -200,21 +200,28 @@ namespace bpr::core {
 		-> discuss_list_space;
 
 	/// \brief Which page Command-F finds in: Home's filter, Discuss's Find a
-	/// thread, or the file's Find in Review. The owner, 2026-12-09: "cmd+j
-	/// shows up as the hotkey for find here, but its the toggle. Looks like
-	/// cmd+f is free here can probably use that."
+	/// thread, Feedback's report in Author, or the file's Find. The owner,
+	/// 2026-12-09: "cmd+j shows up as the hotkey for find here, but its the
+	/// toggle. Looks like cmd+f is free here can probably use that."
 	enum class find_key_owner : std::uint8_t {
 		source,
 		home,
 		discuss,
+		/// [[BPR-2643]]. The owner, 2026-12-15, of the Feedback report: "I
+		/// wish cmd+f find worked on this page." View > Find and its Next
+		/// and Previous act on the report's page while it stands.
+		report,
 	};
 
 	/// \brief The owner of Command-F: Home while it shows, Discuss while
-	/// either layout shows, the file's Find otherwise. One action holds the
-	/// key at a time, so no press is ambiguous.
-	[[nodiscard]] constexpr auto decide_find_key(const bool aHome, const bool aDiscuss) noexcept -> find_key_owner
+	/// either layout shows, Feedback's report while its page stands, the
+	/// file's Find otherwise. One action holds the key at a time, so no
+	/// press is ambiguous. The report's page stands in Author alone, so it
+	/// and Discuss never both ask; Home covers both.
+	[[nodiscard]] constexpr auto decide_find_key(const bool aHome, const bool aDiscuss, const bool aReport) noexcept -> find_key_owner
 	{
 		return aHome ? find_key_owner::home : aDiscuss ? find_key_owner::discuss
+			: aReport                                  ? find_key_owner::report
 													   : find_key_owner::source;
 	}
 }

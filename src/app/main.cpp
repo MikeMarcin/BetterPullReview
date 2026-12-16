@@ -14,6 +14,7 @@
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/diff_link_map.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/epoch_history_model.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -6029,6 +6030,61 @@ namespace {
 			}
 			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_ITEMS" << itemsText << '\n';
 			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_OPENED:" << line << '\n';
+			// [[BPR-2643]]. The head counts what is undecided, and an item's
+			// place opens its lines beside the report, through the window's
+			// own tab host: the report's tab stays and Author stays.
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_UNDECIDED:words=" << aWindow.feedback_undecided_label()->text() << ":next="
+								  << (aWindow.feedback_next_undecided_button()->isVisibleTo(feedback) ? 1 : 0) << '\n';
+			if (auto* const show = feedback->findChild<QAbstractButton*>(QStringLiteral("workbenchFeedbackShow")); show != nullptr) {
+				show->click();
+				aStage = 24;
+				return false;
+			}
+			aFinish(QStringLiteral("ATTENDED_ADDRESS_FEEDBACK_FAILED:no placed item offers its lines"));
+			return true;
+		}
+		case 24:
+		case 25:
+		case 26: {
+			// [[BPR-2643]]. 24: the lines' file is in front and the report is
+			// kept. 25: in Review the report's tab is gone. 26: back in
+			// Author it is there again, behind the code.
+			const auto& strip  = aWindow.document_tabs()->tabs();
+			const auto  file   = std::ranges::find(strip, true, &bpr::qt::document_tab_presentation::Local);
+			const auto  report = std::ranges::find(strip, true, &bpr::qt::document_tab_presentation::Report);
+			const auto  author = aWindow.current_modality() == bpr::qt::review_modality::author;
+			const auto  said   = [&] {
+				return QStringLiteral("mode=%1:report=%2:file=%3")
+					.arg(author ? QStringLiteral("author") : QStringLiteral("other"), report == strip.end() ? QStringLiteral("none") : report->Active ? QStringLiteral("front")
+																																					  : QStringLiteral("behind"),
+						 file == strip.end() ? QStringLiteral("none") : file->Active ? QStringLiteral("front")
+																					 : QStringLiteral("behind"));
+			};
+			if (file == strip.end() || !file->Active) {
+				return false;
+			}
+			if (aStage == 24) {
+				if (report == strip.end() || aWindow.feedback_report_shown()) {
+					return false;
+				}
+				QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_CODE:" << said() << '\n';
+				aWindow.choose_modality(bpr::qt::review_modality::review);
+				aStage = 25;
+				return false;
+			}
+			if (aStage == 25) {
+				if (report != strip.end() || author) {
+					return false;
+				}
+				QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_LEFT:" << said() << '\n';
+				aWindow.choose_modality(bpr::qt::review_modality::author);
+				aStage = 26;
+				return false;
+			}
+			if (report == strip.end() || !author) {
+				return false;
+			}
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_RETURNED:" << said() << '\n';
 			// Again, from the pull request: its draft is associated now, so
 			// it opens on Feedback without asking for a folder.
 			aWindow.set_author_folder_chooser([](const QString&, const QString&) { return QString{ }; });

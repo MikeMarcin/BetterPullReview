@@ -49,6 +49,30 @@ Since 2026-12-14 the publish steps are rows of that checklist, not an area under
 it ([RFC-BPR-0111](RFC-BPR-0111-draft-publication-and-continuity.md)); with a
 workflow's own publisher, its Hand Off Plan row stands in the creation's place.
 
+### Owner correction: Author keeps Files and Search, and a draft's file is a tab (2026-12-15)
+
+At the second look at the Feedback report (attended session
+`9f8c59baa19939056007b3a5d8230194`, candidate `tour-tab-close`) the owner
+said of Author on a local draft: "If I click open first file it goes to
+review tab, not author, and then I have a file open without a document tab.
+Seems totally busted. I also seemingly don't have files or search in author
+anymore."
+
+The design this amendment accepted describes Author's left column as This
+update, and [BPR-2196](../issues/60-done/BPR-2196-author-the-authors-mode.md)
+built that by hiding Files and Search in Author. That was the build's
+reading of the drawing; no decision here removed them. Corrected by
+[[BPR-2642]]:
+
+- Author's left drawer has **Files**, **Search** and **This update**. It
+  still opens on This update, and the author's pick of another tab stays
+  while they are in Author.
+- A local draft's file is a **document tab**, in Author as in Review.
+  Asking for a file from Author (Open first file, Next file, Files, This
+  update, a Search result) keeps Author. Closing the tab leaves no file
+  open.
+- The Edit view stands where the comparison stands, under the tab strip.
+
 ## Problem and grounded current behavior
 
 The user's enterprise create-PR skill combines classification, ticket work,

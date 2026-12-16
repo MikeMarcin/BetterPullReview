@@ -89,6 +89,7 @@
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
+#include "bpr/qt/source_find_bar.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -1387,9 +1388,47 @@ namespace {
 								const auto principles = qt::drawer_principles{ };
 								expect(page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
 									   "the counts are one line" + at);
+								// [[BPR-2643]]. What is left to decide is counted beside
+								// the counts, with the way to the next of them: "I wish I
+								// could jump to next not decided."
+								{
+									const auto  undecided = core::undecided_feedback_items(window.feedback_shown());
+									auto* const count     = window.feedback_undecided_label();
+									auto* const next      = window.feedback_next_undecided_button();
+									expect(!undecided.empty() && count != nullptr && count->isVisibleTo(page) && count->text() == QStringLiteral("%1 undecided").arg(undecided.size()),
+										   "the head counts the undecided items" + at);
+									expect(next != nullptr && next->isVisibleTo(page) && next->text() == QStringLiteral("Next undecided") && next->width() >= next->sizeHint().width()
+											   && next->parentWidget() == count->parentWidget() && next->geometry().left() >= count->geometry().right(),
+										   "Next undecided stands whole beside the count" + at);
+									next->click();
+									settle();
+									expect(window.feedback_undecided_at() == undecided.front(), "Next undecided goes to the first undecided item" + at);
+								}
 								require_whole(*page, "Feedback's report with its items" + at, &principles);
 								require_drawer(*drawer, "the chats beside Feedback's report" + at);
 								save(window, QStringLiteral("author-feedback-items-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+								// [[BPR-2643]]. Find on the page ("I wish cmd+f find worked
+								// on this page"): the pane's bar, whole inside the page at
+								// every width, with a match marked.
+								{
+									auto* const find = window.findChild<QAction*>(QStringLiteral("sourceFindAction"));
+									auto* const bar  = window.feedback_find_bar();
+									find->trigger();
+									settle();
+									expect(window.feedback_find_shown() && bar != nullptr && bar->isVisibleTo(page), "Find opens the report's bar" + at);
+									bar->query_editor()->setPlainText(QStringLiteral("to answer"));
+									bar->flush();
+									settle();
+									const auto place = QRect{ bar->mapTo(page, QPoint{ 0, 0 }), bar->size() };
+									expect(window.feedback_find_matches() >= 1U && window.feedback_find_text() == QStringLiteral("to answer") && page->rect().contains(place),
+										   "Find finds the page's words and its bar stands inside the page (" + std::to_string(place.left()) + ".." + std::to_string(place.right()) + " of "
+											   + std::to_string(page->width()) + ")" + at);
+									require_whole(*page, "Feedback's report with Find open" + at, &principles);
+									save(window, QStringLiteral("author-feedback-find-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									bar->Dispatch(qt::source_find_gesture::close);
+									settle();
+									expect(!window.feedback_find_shown() && !bar->isVisible(), "the bar's Close closes Find" + at);
+								}
 								// RFC-BPR-0123 ([[BPR-2108]]). Evaluated: a Fix with its plan,
 								// Needs your answer, Not from this change, one item not
 								// evaluated, and Accept all for the undecided.

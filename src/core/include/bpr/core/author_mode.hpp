@@ -87,6 +87,73 @@ namespace bpr::core {
 	/// pull request exists, so a draft left there opens in Author.
 	[[nodiscard]] auto opening_mode(std::optional<author_case> aCase, std::optional<author_mode> aLeftIn, author_mode aOtherwise) noexcept -> author_mode;
 
+	/// \brief [[BPR-2642]]. The mode a local draft's code is read in when a
+	/// person asks for a file of it (a file chosen, Next file, Open first
+	/// file, a cited line).
+	///
+	/// \details The owner, 2026-12-15: "If I click open first file it goes
+	/// to review tab, not author". Author and Review both show the draft's
+	/// code, so each keeps the reader where they are; Overview, which shows
+	/// none, gives way to Review. One case still leaves Author: a stop's
+	/// place pressed in the tour's tab (`aTourInFront`), which RFC-BPR-0133
+	/// reads in Review with the tour followed beside it.
+	[[nodiscard]] auto local_code_mode(author_mode aShown, bool aTourInFront) noexcept -> author_mode;
+
+	/// \brief One tab of the left drawer.
+	enum class left_drawer_tab : std::uint8_t {
+		files,
+		search,
+		/// Author's own: the files that would go, the commit box and the push.
+		this_update,
+		/// Author asking for the pull request's worktree.
+		worktree,
+	};
+	[[nodiscard]] auto stable_name(left_drawer_tab aTab) noexcept -> std::string_view;
+
+	/// \brief What the left drawer's tabs are decided from.
+	struct left_drawer_facts
+	{
+		/// The window stands in Author, on a pull request or draft it offers
+		/// Author for.
+		bool Authoring = false;
+		/// A local draft shows (none: a pull request read from GitHub).
+		bool Draft = false;
+		/// The author's own Git reads the draft's worktree: This update has
+		/// something to list.
+		bool AuthorGit = false;
+
+		auto operator==(const left_drawer_facts&) const -> bool = default;
+	};
+
+	/// \brief The left drawer's tabs, and the one a mode opens on.
+	struct left_drawer_tabs
+	{
+		bool Files      = false;
+		bool Search     = false;
+		bool ThisUpdate = false;
+		bool Worktree   = false;
+		/// The tab in front when the mode is entered, and whenever the tab
+		/// in front is one the mode does not have.
+		left_drawer_tab Entry = left_drawer_tab::files;
+
+		[[nodiscard]] auto holds(left_drawer_tab aTab) const noexcept -> bool;
+
+		auto operator==(const left_drawer_tabs&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2642]]. Decides the left drawer's tabs.
+	///
+	/// \details The owner, 2026-12-15: "I also seemingly don't have files or
+	/// search in author anymore." [[BPR-2196]] gave Author's left drawer to
+	/// This update alone, as design `local-draft-workflow-v2` drew it, and
+	/// hid Files and Search there. Author keeps opening on This update, and
+	/// now has Files and Search beside it whenever a draft shows: the
+	/// candidate's files and Find in files are the author's as they are the
+	/// reader's. A pull request with no worktree yet still shows only the
+	/// request for one. Outside Author the drawer is Files and Search, as it
+	/// always was.
+	[[nodiscard]] auto decide_left_drawer_tabs(const left_drawer_facts& aFacts) noexcept -> left_drawer_tabs;
+
 	/// \brief The one handoff at the right end of Author's bar.
 	enum class author_handoff : std::uint8_t {
 		/// Create Draft PR…: BetterPullReview creates the pull request.

@@ -159,8 +159,13 @@ class QToolBar;
 class QToolButton;
 class QVBoxLayout;
 
+namespace bpr::core {
+	enum class find_key_owner : std::uint8_t;
+}
+
 namespace bpr::qt {
 	class compose_review_sheet;
+	class report_page_find;
 	class replies_sheet;
 	class home_babysitting_section;
 	class prepared_answer_mark;
@@ -1823,6 +1828,33 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_report_shown() const noexcept -> bool { return FeedbackReportShown; }
 		[[nodiscard]] auto feedback_address_all_button() const noexcept -> QPushButton* { return FeedbackAddressAllButton; }
 		[[nodiscard]] auto feedback_close_report_button() const noexcept -> QPushButton* { return FeedbackCloseButton; }
+		/// \brief [[BPR-2643]]. What is left to decide, and the way to it.
+		///
+		/// \details The owner, 2026-12-15: "I wish I could jump to next not
+		/// decided. Right now it seems I have no way to even know that there
+		/// is one that wants my answer still unless I'm looking at it." The
+		/// head's counts row says how many items have no disposition ("3
+		/// undecided", "All decided"); Next undecided, and its key, scroll to
+		/// the next of them in the report's order and put the keyboard on
+		/// its disposition, beginning again at the top past the last
+		/// (`core::next_undecided_feedback_item`).
+		[[nodiscard]] auto feedback_undecided_label() const noexcept -> QLabel* { return FeedbackUndecidedLabel; }
+		[[nodiscard]] auto feedback_next_undecided_button() const noexcept -> QPushButton* { return FeedbackNextUndecidedButton; }
+		[[nodiscard]] auto feedback_next_undecided_action() const noexcept -> QAction* { return FeedbackNextUndecidedAction; }
+		/// \brief The item Next undecided last went to; empty before any.
+		[[nodiscard]] auto feedback_undecided_at() const noexcept -> const std::string& { return FeedbackUndecidedAt; }
+		/// \brief [[BPR-2643]]. Find on the report's page ("I wish cmd+f
+		/// find worked on this page"): the pane's Find bar in its page scope,
+		/// opened by View > Find while the report's page stands. Null until
+		/// the page is built.
+		[[nodiscard]] auto feedback_find_bar() const -> source_find_bar*;
+		[[nodiscard]] auto feedback_find_shown() const -> bool;
+		[[nodiscard]] auto feedback_find_matches() const -> std::size_t;
+		/// \brief The ordinal of the match in front, and the widget and
+		/// words it marks.
+		[[nodiscard]] auto feedback_find_current() const -> std::optional<std::size_t>;
+		[[nodiscard]] auto feedback_find_part() const -> QWidget*;
+		[[nodiscard]] auto feedback_find_text() const -> QString;
 		void               open_feedback_report();
 		void               set_feedback_chat_dispatch(std::function<void(core::follow_up_subject)> aOpen);
 		/// \brief The subject of the item a feedback chat's key names, as the
@@ -2944,6 +2976,50 @@ namespace bpr::qt {
 		void step_local_file(bool aNext);
 		/// \brief Shows the comparison of the source the open tab names.
 		void apply_local_comparison();
+		/// \brief [[BPR-2642]]. A local draft's file has a document tab.
+		///
+		/// \details The owner, 2026-12-15: "then I have a file open without
+		/// a document tab." A draft's file is presented by the draft's own
+		/// host and never reached the tab host, so the strip had no tab for
+		/// it and a report had nothing to stand beside. The core holds the
+		/// tab (`core::show_local_file_tab_intent`); these perform it.
+		/// `show_local_code` is a person's gesture for \p aPath: its tab
+		/// comes in front once the draft shows it, and a tab the author
+		/// closed opens again. `sync_local_file_tab` names the tab after the
+		/// file the draft shows, behind whatever is in front.
+		/// `settle_local_file_tab` reads what the host published: a tab the
+		/// author closed leaves the comparison with no file open.
+		void               show_local_code(const std::string& aPath);
+		void               sync_local_file_tab();
+		void               settle_local_file_tab();
+		[[nodiscard]] auto local_file_path() const -> std::string;
+		[[nodiscard]] auto local_file_tab() const -> const application::document_tab_entry*;
+		/// The path asked of the tab host and not yet published; the path a
+		/// person asked for and the draft does not show yet; the path whose
+		/// tab the author closed; and the stray tab told to close.
+		std::optional<std::string>           LocalTabAsked;
+		std::optional<std::string>           LocalFrontWanted;
+		std::string                          LocalTabClosedFor;
+		std::optional<core::document_tab_id> LocalTabClosing;
+		bool                                 LocalTabSeen = false;
+		/// \brief [[BPR-2642]]. What stands in the document column: a
+		/// document whose tab is in front, else Author's Edit view, else the
+		/// comparison. One place, so the three never disagree.
+		void               place_document_column();
+		[[nodiscard]] auto local_edit_shown() const -> bool;
+		/// \brief The mode a local draft's code is read in when a person
+		/// asks for it now (`core::local_code_mode`).
+		[[nodiscard]] auto local_code_modality() const -> review_modality;
+		/// \brief The mode code is read in when a command asks for it: a
+		/// local draft's by `local_code_modality`, a pull request's in Review.
+		[[nodiscard]] auto code_modality() const -> review_modality;
+		/// \brief Whether the comparison's panes are what the centre shows:
+		/// Review, or Author on a local draft with no document or Edit view
+		/// over them. The pane's Find and Go to line read this.
+		[[nodiscard]] auto reading_code() const -> bool;
+		/// [[BPR-2642]]. The left drawer's tabs as the core last decided
+		/// them: the mode's own tab comes in front when they change.
+		std::optional<core::left_drawer_tabs> LeftTabsApplied;
 		/// \brief [[BPR-1331]] v003. Paints the review bar's progress button
 		/// with the selected file's mark and each of its menu's actions with
 		/// the mark it names, all from one painter in the theme's colours.
@@ -3950,9 +4026,22 @@ namespace bpr::qt {
 		QLabel*            FeedbackTitle            = nullptr;
 		QPushButton*       FeedbackAddressAllButton = nullptr;
 		QPushButton*       FeedbackCloseButton      = nullptr;
+		/// [[BPR-2643]]. The undecided count, the way to the next of them,
+		/// the item last gone to, and the page's Find.
+		QLabel*           FeedbackUndecidedLabel      = nullptr;
+		QPushButton*      FeedbackNextUndecidedButton = nullptr;
+		QAction*          FeedbackNextUndecidedAction = nullptr;
+		std::string       FeedbackUndecidedAt;
+		report_page_find* FeedbackFind = nullptr;
+		void              present_feedback_undecided();
+		void              go_to_next_undecided();
+		/// \brief Who Find's key belongs to now (`core::decide_find_key`).
+		[[nodiscard]] auto find_key_owner() const -> core::find_key_owner;
 		/// [[BPR-2639]]. The draft (`author_key`) whose report was open when
 		/// Author was left; the close this window sent and the host has not
 		/// yet published; and the guard against settling within a settle.
+		/// [[BPR-2643]]. And whether it stood behind the code when left.
+		bool                                         FeedbackReportKeptBehind = false;
 		QString                                      FeedbackReportKeptFor;
 		std::optional<core::document_tab_id>         FeedbackReportClosing;
 		bool                                         FeedbackReportSettling = false;
@@ -4050,8 +4139,11 @@ namespace bpr::qt {
 		core::overview_tour_kind  TourKind       = core::overview_tour_kind::hidden;
 		void                      apply_tour_drawer_content();
 		void                      show_followed_stop();
-		/// \brief RFC-BPR-0133. A local draft's files are not tabs: its
-		/// tour's tab is the one tab, and showing the draft's code closes it.
+		/// \brief RFC-BPR-0133, as built. In a local draft, showing the
+		/// draft's code closes the tour's tab and the drawer follows the
+		/// tour. [[BPR-2642]]: the file shown has a tab of its own.
+		/// [[BPR-2643]]: Feedback's report stays beside it; the tour's tab is
+		/// unchanged.
 		void close_local_tour_tab();
 		/// RFC-BPR-0133 ([[BPR-2449]]). Tour writing is the author's: the
 		/// entry points exist for them alone.

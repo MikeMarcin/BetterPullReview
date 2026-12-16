@@ -383,6 +383,10 @@ namespace bpr::core {
 			}
 			const auto open = std::ranges::find(aState.Tabs, aIntent.Report, &document_tab::Report);
 			if (open != aState.Tabs.end()) {
+				// [[BPR-2643]]. Asked for behind: it is where it is.
+				if (!aIntent.Front && aState.Active) {
+					return { };
+				}
 				if (aState.Active == open->Id) {
 					aState.Chosen.reset();
 					return { };
@@ -396,6 +400,12 @@ namespace bpr::core {
 			tab->Report      = aIntent.Report;
 			const auto index = active_index(aState);
 			const auto at    = index ? *index + 1U : aState.Tabs.size();
+			// [[BPR-2643]]. Behind the tab in front: the reader stays where
+			// they are, and the report is a ready document beside it.
+			if (!aIntent.Front && index) {
+				aState.Tabs.insert(aState.Tabs.begin() + static_cast<std::ptrdiff_t>(at), std::move(*tab));
+				return { .Changed = true, .Load = std::nullopt, .Reason = none };
+			}
 			aState.Tabs.insert(aState.Tabs.begin() + static_cast<std::ptrdiff_t>(at), std::move(*tab));
 			return activate(aState, at);
 		}
@@ -421,6 +431,53 @@ namespace bpr::core {
 			const auto at    = index ? *index + 1U : aState.Tabs.size();
 			aState.Tabs.insert(aState.Tabs.begin() + static_cast<std::ptrdiff_t>(at), std::move(*tab));
 			return activate(aState, at);
+		}
+
+		[[nodiscard]] auto apply(document_tabs_state& aState, const show_local_file_tab_intent& aIntent) -> document_tabs_output
+		{
+			if (aIntent.Path.empty()) {
+				return refused(invalid_file);
+			}
+			// [[BPR-2642]]. One local tab: the draft shows one file. It keeps
+			// its place in the strip and takes the file's name.
+			const auto open = std::ranges::find_if(aState.Tabs, &document_tab::local);
+			if (open != aState.Tabs.end()) {
+				const auto at      = static_cast<std::size_t>(std::distance(aState.Tabs.begin(), open));
+				const auto renamed = open->Local != aIntent.Path;
+				open->Local        = aIntent.Path;
+				if (aIntent.Front && aState.Active != open->Id) {
+					return activate(aState, at);
+				}
+				if (aIntent.Front) {
+					// A later gesture than a file chosen before it.
+					aState.Chosen.reset();
+				}
+				return { .Changed = renamed, .Load = std::nullopt, .Reason = none };
+			}
+			auto tab = new_tab(aState, window_review_position{ });
+			if (!tab) {
+				return refused(tab_limit);
+			}
+			tab->Local       = aIntent.Path;
+			const auto index = active_index(aState);
+			const auto at    = index ? *index + 1U : aState.Tabs.size();
+			// Behind a document in front only: a pull request's file tab left
+			// in front would name a file the comparison does not show.
+			const auto behind = !aIntent.Front && index && aState.Tabs[*index].document();
+			aState.Tabs.insert(aState.Tabs.begin() + static_cast<std::ptrdiff_t>(at), std::move(*tab));
+			if (!behind) {
+				return activate(aState, at);
+			}
+			return { .Changed = true, .Load = std::nullopt, .Reason = none };
+		}
+
+		[[nodiscard]] auto apply(document_tabs_state& aState, const close_local_file_tab_intent& /*aIntent*/) -> document_tabs_output
+		{
+			const auto open = std::ranges::find_if(aState.Tabs, &document_tab::local);
+			if (open == aState.Tabs.end()) {
+				return { };
+			}
+			return apply(aState, close_tab_intent{ .Tab = open->Id });
 		}
 
 		[[nodiscard]] auto needs_window(const document_tab_intent& aIntent) -> bool

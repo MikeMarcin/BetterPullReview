@@ -128,6 +128,36 @@ namespace {
 		expect(core::opening_mode(author_case::local_draft, author_mode::discuss, author_mode::overview) == author_mode::author, "a draft has no Discuss");
 	}
 
+	/// [[BPR-2642]]. A local draft's code is read where the reader is.
+	void test_a_drafts_code_is_read_where_the_reader_is()
+	{
+		expect(core::local_code_mode(author_mode::author, false) == author_mode::author, "a file asked for in Author is read in Author");
+		expect(core::local_code_mode(author_mode::review, false) == author_mode::review, "a file asked for in Review is read in Review");
+		expect(core::local_code_mode(author_mode::overview, false) == author_mode::review, "Overview shows no code: Review does");
+		expect(core::local_code_mode(author_mode::discuss, false) == author_mode::review, "Discuss shows no code of a draft: Review does");
+		expect(core::local_code_mode(author_mode::author, true) == author_mode::review, "a stop's place in the tour's tab is read in Review, as RFC-BPR-0133 has it");
+		expect(core::local_code_mode(author_mode::review, true) == author_mode::review, "and in Review it stays there");
+	}
+
+	/// [[BPR-2642]]. Author has Files and Search beside This update.
+	void test_the_left_drawers_tabs()
+	{
+		using core::left_drawer_tab;
+		const auto reading = core::decide_left_drawer_tabs({ .Authoring = false, .Draft = true, .AuthorGit = true });
+		expect(reading == core::left_drawer_tabs{ .Files = true, .Search = true, .Entry = left_drawer_tab::files }, "outside Author: Files and Search, opening on Files");
+		expect(core::decide_left_drawer_tabs({ }) == reading, "and the same for a pull request read from GitHub");
+		const auto author = core::decide_left_drawer_tabs({ .Authoring = true, .Draft = true, .AuthorGit = true });
+		expect(author == core::left_drawer_tabs{ .Files = true, .Search = true, .ThisUpdate = true, .Entry = left_drawer_tab::this_update },
+			   "Author with the author's worktree read: Files, Search and This update, opening on This update");
+		expect(author.holds(left_drawer_tab::files) && author.holds(left_drawer_tab::search) && author.holds(left_drawer_tab::this_update) && !author.holds(left_drawer_tab::worktree),
+			   "Author holds the reader's two tabs and its own");
+		const auto unread = core::decide_left_drawer_tabs({ .Authoring = true, .Draft = true, .AuthorGit = false });
+		expect(unread == core::left_drawer_tabs{ .Files = true, .Search = true, .Entry = left_drawer_tab::files }, "Author on a draft the author's Git has not read: Files and Search");
+		const auto asking = core::decide_left_drawer_tabs({ .Authoring = true, .Draft = false, .AuthorGit = false });
+		expect(asking == core::left_drawer_tabs{ .Worktree = true, .Entry = left_drawer_tab::worktree }, "Author on a pull request with no worktree: the request for one, alone");
+		expect(core::stable_name(left_drawer_tab::this_update) == "this_update" && core::stable_name(left_drawer_tab::worktree) == "worktree", "the tabs are named");
+	}
+
 	void test_the_handoff()
 	{
 		expect(core::author_handoff_of(author_case::local_draft, core::workflow_publisher::built_in) == core::author_handoff::create_draft_pull_request, "Create Draft PR…");
@@ -395,6 +425,8 @@ auto main() -> int
 {
 	test_author_is_offered_to_the_owner_alone();
 	test_the_opening_mode_per_case();
+	test_a_drafts_code_is_read_where_the_reader_is();
+	test_the_left_drawers_tabs();
 	test_the_handoff();
 	test_the_checklist_marks();
 	test_a_pull_request_without_a_worktree();

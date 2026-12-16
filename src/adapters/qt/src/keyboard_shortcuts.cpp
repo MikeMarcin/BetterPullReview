@@ -59,6 +59,9 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::next_new_comment, .Group = navigation, .Binding = bound, .Title = "Next new comment", .Keys = "Alt+N", .Objects = "nextNewCommentAction" },
 			shortcut_entry{ .Command = command::previous_comment, .Group = navigation, .Binding = bound, .Title = "Previous comment", .Keys = "Alt+[", .StepsAsideWhileTyping = true, .Objects = "previousCommentAction" },
 			shortcut_entry{ .Command = command::next_comment, .Group = navigation, .Binding = bound, .Title = "Next comment", .Keys = "Alt+]", .StepsAsideWhileTyping = true, .Objects = "nextCommentAction" },
+			// [[BPR-2643]]. Option-D, for what is left to decide: the owner, 2026-12-15, "I wish I could jump to next not decided."
+			// Not Alt+U: off macOS that opens the Pull Request menu, whose mnemonic it is.
+			shortcut_entry{ .Command = command::feedback_next_undecided, .Group = navigation, .Binding = bound, .Title = "Next undecided item", .Place = "In the Feedback report", .Keys = "Alt+D", .StepsAsideWhileTyping = true, .Objects = "feedbackNextUndecidedAction" },
 			shortcut_entry{ .Command = command::home, .Group = navigation, .Binding = bound, .Title = "Home, or back to the review", .Keys = "Ctrl+Shift+H", .Objects = "workbenchHomeAction" },
 #if defined(Q_OS_MACOS)
 			// Control-Tab on macOS too, which Qt names Meta.

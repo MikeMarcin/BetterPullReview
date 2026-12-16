@@ -86,16 +86,25 @@ namespace bpr::core {
 		bool Open = false;
 		/// The tab was open when Author was last left (`Kept` of the
 		/// decision before this one).
-		bool Kept                                                = false;
+		bool Kept = false;
+		/// [[BPR-2643]]. The open tab stands behind another tab: the author
+		/// is reading the code a line of it cited.
+		bool Behind = false;
+		/// It stood behind another tab when Author was last left (`Behind`
+		/// of the decision before this one).
+		bool KeptBehind                                          = false;
 		auto operator<=>(const feedback_report_tab_facts&) const = default;
 	};
 
 	/// \brief The step to take, and what to keep for the next decision.
 	struct feedback_report_tab_decision
 	{
-		feedback_report_tab_step Step                                                   = feedback_report_tab_step::none;
-		bool                     Kept                                                   = false;
-		auto                     operator<=>(const feedback_report_tab_decision&) const = default;
+		feedback_report_tab_step Step = feedback_report_tab_step::none;
+		bool                     Kept = false;
+		/// [[BPR-2643]]. With `open`: the tab opens behind the tab in front,
+		/// as it was left. With `Kept`: it was behind when Author was left.
+		bool Behind                                                 = false;
+		auto operator<=>(const feedback_report_tab_decision&) const = default;
 	};
 
 	/// \brief [[BPR-2639]]. The report's tab belongs to Author. Leaving
@@ -104,12 +113,72 @@ namespace bpr::core {
 	/// With no draft on GitHub there is no report: an open tab closes and
 	/// nothing is kept. Open Feedback Report and Address feedback open it
 	/// whatever was kept.
+	///
+	/// \details [[BPR-2643]]. The owner, 2026-12-15, rejecting a report
+	/// that closed for its code: "It should not close the report it should
+	/// stay open in author." Code asked for from the report opens in its own
+	/// tab and the report's tab stays in the strip, so a report can now
+	/// stand behind the code. Leaving Author keeps that too, and coming back
+	/// opens it behind the tab in front: the author returns to what they
+	/// were reading.
 	[[nodiscard]] auto decide_feedback_report_tab(const feedback_report_tab_facts& aFacts) noexcept -> feedback_report_tab_decision;
 
 	/// \brief Whether the report's page stands where the comparison stands:
 	/// its tab is the one in front, there is feedback to report, and the
 	/// window is in Author. In Review, Discuss and Overview it never does.
 	[[nodiscard]] auto feedback_report_stands(bool aAuthor, bool aOffered, bool aTabInFront) noexcept -> bool;
+
+	// --- What is left to decide --------------------------------------------------------
+
+	/// \brief [[BPR-2643]]. The control's name; it starts no run.
+	inline constexpr std::string_view next_undecided_words = "Next undecided";
+
+	/// \brief [[BPR-2643]]. The items with no disposition, in the report's
+	/// order.
+	///
+	/// \details The owner, 2026-12-15: "I wish I could jump to next not
+	/// decided. Right now it seems I have no way to even know that there is
+	/// one that wants my answer still unless I'm looking at it." An item is
+	/// undecided while the author has chosen no disposition for it, whatever
+	/// an agent proposed: a proposal is not a decision until it is accepted.
+	[[nodiscard]] auto undecided_feedback_items(const feedback_list& aList) -> std::vector<std::string>;
+
+	/// \brief Where Next undecided goes.
+	struct feedback_undecided_step
+	{
+		/// The item to show; none when every item is decided.
+		std::optional<std::string> Item;
+		/// The step passed the end of the report and began again at its top.
+		bool Wrapped                                           = false;
+		auto operator<=>(const feedback_undecided_step&) const = default;
+	};
+
+	/// \brief The first undecided item after `aAfter` in the report's order,
+	/// beginning again at the top past the end. `aAfter` is the item last
+	/// gone to; empty, or an item no longer listed, starts at the top. The
+	/// one undecided item is its own next.
+	[[nodiscard]] auto next_undecided_feedback_item(const feedback_list& aList, std::string_view aAfter) -> feedback_undecided_step;
+
+	/// \brief What the report's head says of them: "3 undecided", "1
+	/// undecided", "All decided" when every item has a disposition, and
+	/// nothing for a report with no items.
+	[[nodiscard]] auto undecided_feedback_words(const feedback_list& aList) -> std::string;
+
+	// --- Find on the report's page -----------------------------------------------------
+
+	/// \brief Where a step of Find lands among the page's matches.
+	struct report_find_step
+	{
+		std::optional<std::size_t> At;
+		/// The step passed the last match (or the first, going back).
+		bool Wrapped                                    = false;
+		auto operator<=>(const report_find_step&) const = default;
+	};
+
+	/// \brief [[BPR-2643]]. The match after (or before) `aCurrent` of
+	/// `aCount`, wrapping at either end. With no current match a step
+	/// forward is the first and a step back the last. No matches: none.
+	[[nodiscard]] auto step_report_find(std::size_t aCount, std::optional<std::size_t> aCurrent, bool aForward) noexcept -> report_find_step;
 
 	// --- A suggestion -----------------------------------------------------------------
 

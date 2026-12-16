@@ -2042,9 +2042,10 @@ never invents enabled state.
 | Next file ([[BPR-1328]]); in Discuss, the next file it lists (RFC-BPR-0146) | `Ctrl+Alt+Down` (⌥⌘↓) |
 | View > Go to header/source ([[BPR-1416]]) | `Alt+O` (⌥O) |
 | View > Go to line… ([[BPR-1948]]) | Physical Control-G on macOS; Ctrl+G on Windows/Linux |
-| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
+| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146); on Feedback's report, Find in the report's page ([[BPR-2643]]). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
 | Filter Home from one of its lists ([[BPR-1865]]) | `/`, or start typing |
-| View > Find > Next / Previous Match ([[BPR-1422]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
+| View > Find > Next / Previous Match ([[BPR-1422]]); on Feedback's report, the report's matches ([[BPR-2643]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
+| Next undecided item, on Feedback's report ([[BPR-2643]]); left to a field being typed in | `Alt+D` (⌥D) |
 | In the pane Find query ([[BPR-1422]], [[BPR-1503]]) | `Enter` / `Shift+Enter` navigate; `Ctrl+Enter` inserts a newline; `Escape` closes; `Alt+W` (⌥W) toggles Whole Word and `Alt+L` (⌥L) Find in Selection, claimed only while the query has focus; `Alt+C` and `Alt+R` stay Comment and Compose review (owner, 2026-10-14) |
 | Previous review change ([[BPR-1328]]) | `Alt+Up` (⌥↑), or `Alt+PgUp` |
 | Next review change ([[BPR-1328]]) | `Alt+Down` (⌥↓), or `Alt+PgDown` |

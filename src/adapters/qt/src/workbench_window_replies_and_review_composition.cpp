@@ -624,12 +624,10 @@ namespace bpr::qt {
 		}
 		const auto enteringOverview = page == OverviewPage && CentreStack->currentWidget() != OverviewPage;
 		const auto enteringThreads  = page == ThreadsPage && CentreStack->currentWidget() != ThreadsPage;
-		// Author state's Edit view covers Review's comparison.
-		if (LocalDraftShown && LocalEditHolder != nullptr && LocalDraft != nullptr && LocalDraft->author() && ReviewViewPicker != nullptr
-			&& ReviewViewPicker->view() == review_view::edit && page == ComparisonPage) {
-			page = LocalEditHolder;
-		}
 		CentreStack->setCurrentWidget(page);
+		// [[BPR-2642]]. Author's Edit view stands in the comparison's place,
+		// under the document tabs, and gives way to a document in front.
+		place_document_column();
 		// RFC-BPR-0146 (owner amendment, 2026-12-09). Discuss's one bar goes
 		// to the layout shown before any focus is given: moving it takes the
 		// keyboard off the field it holds.

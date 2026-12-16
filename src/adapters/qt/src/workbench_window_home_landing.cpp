@@ -26,6 +26,7 @@
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/type_preview.hpp"
 #include "bpr/qt/workbench_window.hpp"
+#include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 #include "zoom_pill.hpp"
 
@@ -888,7 +889,7 @@ namespace bpr::qt {
 		if (HomeFilterAction == nullptr || SourceFindActions[0] == nullptr) {
 			return;
 		}
-		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown());
+		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown(), !aHome && FeedbackReportShown);
 		for (auto* const action : { static_cast<QAction*>(HomeFilterAction), SourceFindActions[0], DiscussFindAction }) {
 			if (action != nullptr) {
 				action->setShortcuts({ });
@@ -901,10 +902,19 @@ namespace bpr::qt {
 		case core::find_key_owner::discuss:
 			DiscussFindAction->setShortcuts(shortcut_keys(shortcut_command::discuss_find));
 			break;
+		// [[BPR-2643]]. View > Find is the report's while its page stands:
+		// the same action holds the key and finds in the page in front.
+		case core::find_key_owner::report:
 		case core::find_key_owner::source:
 			SourceFindActions[0]->setShortcuts(shortcut_keys(shortcut_command::find));
 			break;
 		}
+	}
+
+	auto workbench_window::find_key_owner() const -> core::find_key_owner
+	{
+		const auto home = showing_home();
+		return core::decide_find_key(home, !home && DiscussFindAction != nullptr && discuss_surface_shown(), !home && FeedbackReportShown && FeedbackFind != nullptr);
 	}
 
 	auto workbench_window::showing_home() const -> bool
@@ -1310,7 +1320,8 @@ namespace bpr::qt {
 		// A local draft counts its own files, as the core counts a pull request's.
 		if (LocalDraftShown && LocalDraft != nullptr) {
 			const auto& shown = LocalDraft->projection().File;
-			const auto  found = shown ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
+			// With the file's tab closed no file is open ([[BPR-2642]]).
+			const auto found = shown && LocalTabClosedFor.empty() ? std::ranges::find(LocalFiles, shown->Path) : LocalFiles.end();
 			if (found != LocalFiles.end()) {
 				fileWords = QStringLiteral("File %1 of %2").arg(std::distance(LocalFiles.begin(), found) + 1).arg(LocalFiles.size());
 				fileText  = fileWords;
@@ -1628,7 +1639,22 @@ namespace bpr::qt {
 				describe_action(SourceFilesActions[index], filesCommands[index], index == 0 ? tr("Search full changed files in the active comparison") : tr("Open the next exact search occurrence"), tr("Open a pull request and leave modal dialogs"));
 			}
 		}
-		const auto commands = core::project_source_find_commands({ .Reader         = !showing_home() && !CompositionPage && current_modality() == review_modality::review,
+		// [[BPR-2643]]. While Feedback's report stands, Find and its Next and
+		// Previous are the page's: there is always a page to find in, and a
+		// match to step to once its bar holds a query that found one.
+		if (find_key_owner() == core::find_key_owner::report) {
+			const auto found = core::project_source_find_commands({ .Reader   = true,
+																	.Material = true,
+																	.Modal    = QApplication::activeModalWidget() != nullptr,
+																	.Query    = FeedbackFind->shown() && !FeedbackFind->bar()->query().empty(),
+																	.Hits     = FeedbackFind->match_count() != 0U });
+			for (std::size_t index = 0; index < SourceFindActions.size(); ++index) {
+				describe_action(SourceFindActions[index], found[index], index == 0U ? tr("Find in the Feedback report") : tr("Go to the next or previous match in the Feedback report"),
+								index == 0U ? tr("Leave the dialog to find in the report") : tr("Find something in the report first"));
+			}
+			return;
+		}
+		const auto commands = core::project_source_find_commands({ .Reader         = reading_code(),
 																   .Material       = ComparisonSurface->source_find_available(),
 																   .EditorOwnsFind = textFocus && !sourceFocus && !queryFocus,
 																   .Modal          = QApplication::activeModalWidget() != nullptr,

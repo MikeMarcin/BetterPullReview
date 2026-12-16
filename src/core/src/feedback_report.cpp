@@ -75,13 +75,67 @@ namespace bpr::core {
 		if (!aFacts.Offered) {
 			return { .Step = aFacts.Open ? feedback_report_tab_step::close : feedback_report_tab_step::none, .Kept = false };
 		}
-		// Outside Author the tab is not in the strip; that it was is kept.
+		// Outside Author the tab is not in the strip; that it was is kept,
+		// and whether it stood behind the author's code.
 		if (!aFacts.Author) {
-			return aFacts.Open ? feedback_report_tab_decision{ .Step = feedback_report_tab_step::close, .Kept = true }
-							   : feedback_report_tab_decision{ .Step = feedback_report_tab_step::none, .Kept = aFacts.Kept };
+			return aFacts.Open ? feedback_report_tab_decision{ .Step = feedback_report_tab_step::close, .Kept = true, .Behind = aFacts.Behind }
+							   : feedback_report_tab_decision{ .Step = feedback_report_tab_step::none, .Kept = aFacts.Kept, .Behind = aFacts.Kept && aFacts.KeptBehind };
 		}
-		// In Author: back once if it was left open, and then the author's own.
-		return { .Step = !aFacts.Open && aFacts.Kept ? feedback_report_tab_step::open : feedback_report_tab_step::none, .Kept = false };
+		// In Author: back once if it was left open, where it stood, and then
+		// the author's own.
+		if (!aFacts.Open && aFacts.Kept) {
+			return { .Step = feedback_report_tab_step::open, .Kept = false, .Behind = aFacts.KeptBehind };
+		}
+		return { };
+	}
+
+	auto undecided_feedback_items(const feedback_list& aList) -> std::vector<std::string>
+	{
+		auto undecided = std::vector<std::string>{ };
+		for (const auto& item : aList.Items) {
+			if (!item.Disposition) {
+				undecided.push_back(item.Id);
+			}
+		}
+		return undecided;
+	}
+
+	auto next_undecided_feedback_item(const feedback_list& aList, const std::string_view aAfter) -> feedback_undecided_step
+	{
+		const auto& items = aList.Items;
+		const auto  from  = aAfter.empty() ? items.end() : std::ranges::find(items, aAfter, &feedback_item::Id);
+		// After the item last gone to, then from the top up to and including it.
+		const auto start = from == items.end() ? std::size_t{ 0U } : static_cast<std::size_t>(std::distance(items.begin(), from)) + 1U;
+		for (auto offset = std::size_t{ 0U }; offset < items.size(); ++offset) {
+			const auto index = (start + offset) % items.size();
+			if (!items[index].Disposition) {
+				return { .Item = items[index].Id, .Wrapped = from != items.end() && start + offset >= items.size() };
+			}
+		}
+		return { };
+	}
+
+	auto undecided_feedback_words(const feedback_list& aList) -> std::string
+	{
+		if (aList.Items.empty()) {
+			return { };
+		}
+		const auto count = undecided_feedback_items(aList).size();
+		return count == 0U ? std::string{ "All decided" } : std::to_string(count) + " undecided";
+	}
+
+	auto step_report_find(const std::size_t aCount, const std::optional<std::size_t> aCurrent, const bool aForward) noexcept -> report_find_step
+	{
+		if (aCount == 0U) {
+			return { };
+		}
+		if (!aCurrent || *aCurrent >= aCount) {
+			return { .At = aForward ? std::size_t{ 0U } : aCount - 1U, .Wrapped = false };
+		}
+		if (aForward) {
+			return *aCurrent + 1U < aCount ? report_find_step{ .At = *aCurrent + 1U, .Wrapped = false } : report_find_step{ .At = std::size_t{ 0U }, .Wrapped = true };
+		}
+		return *aCurrent > 0U ? report_find_step{ .At = *aCurrent - 1U, .Wrapped = false } : report_find_step{ .At = aCount - 1U, .Wrapped = true };
 	}
 
 	auto feedback_report_stands(const bool aAuthor, const bool aOffered, const bool aTabInFront) noexcept -> bool { return aAuthor && aOffered && aTabInFront; }

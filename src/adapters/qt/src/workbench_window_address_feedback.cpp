@@ -52,6 +52,17 @@
 /// asking every item again, the head has Close report, and the report's tab
 /// stands in Author alone: `settle_feedback_report_tab` performs what
 /// `core::decide_feedback_report_tab` decides whenever the mode is applied.
+///
+/// [[BPR-2643]]. The owner's second look (2026-12-15) rejected a report that
+/// closed for its code ("It should not close the report it should stay open
+/// in author") and asked for two ways round the page: "I wish cmd+f find
+/// worked on this page", and "I wish I could jump to next not decided. Right
+/// now it seems I have no way to even know that there is one that wants my
+/// answer still unless I'm looking at it." So code asked for from the report
+/// opens in the file's own tab beside it, in Author; the head says how many
+/// items have no disposition and offers Next undecided
+/// (`core::next_undecided_feedback_item`); and View > Find finds in the page
+/// (`report_page_find`, the pane's Find bar over the page's words).
 
 #include "agent_card_frame.hpp"
 #include "bpr/core/address_feedback.hpp"
@@ -80,6 +91,7 @@
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "feedback_parts.hpp"
+#include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 #include "wrapping_row.hpp"
 
@@ -99,6 +111,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -295,6 +308,27 @@ namespace bpr::qt {
 			FeedbackCounts->setTextFormat(Qt::PlainText);
 			FeedbackCounts->setWordWrap(true);
 			row->addWidget(FeedbackCounts, 1);
+			// [[BPR-2643]]. What still wants an answer, said where the
+			// counts are said, and the way to the next of them. Both are
+			// quiet: the row's one coloured thing stays Address all.
+			FeedbackUndecidedLabel = new QLabel{ head };
+			FeedbackUndecidedLabel->setObjectName(QStringLiteral("workbenchFeedbackUndecided"));
+			FeedbackUndecidedLabel->setTextFormat(Qt::PlainText);
+			FeedbackUndecidedLabel->hide();
+			FeedbackNextUndecidedButton = new quiet_push_button{ QString::fromUtf8(core::next_undecided_words.data()), head };
+			FeedbackNextUndecidedButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			FeedbackNextUndecidedButton->setObjectName(QStringLiteral("workbenchFeedbackNextUndecided"));
+			connect(FeedbackNextUndecidedButton, &QPushButton::clicked, this, [this] { go_to_next_undecided(); });
+			FeedbackNextUndecidedButton->hide();
+			// The count reads on the button's line: the pair is one group at
+			// the row's top, the count centred on the button beside it.
+			auto* const undecided = new QHBoxLayout{ };
+			undecided->setContentsMargins(0, 0, 0, 0);
+			undecided->setSpacing(10);
+			undecided->addWidget(FeedbackUndecidedLabel);
+			undecided->addWidget(FeedbackNextUndecidedButton);
+			row->addLayout(undecided);
+			row->setAlignment(undecided, Qt::AlignTop);
 			// The accent on its own wash, not filled: the page's one filled
 			// button is the stage's decision in the foot. It is about the
 			// items with no decision and no suggestion.
@@ -333,10 +367,18 @@ namespace bpr::qt {
 		standing->addWidget(FeedbackHeadDetail);
 		column->addWidget(headBand);
 		column->addWidget(new feedback_parts::hairline{ AuthorFeedbackPage });
+		// [[BPR-2643]]. Find's row, between the head and the list, shown
+		// while Find is open: the bar stands at its trailing end, as the
+		// pane's stands at the pane's top right.
+		auto* const findRow = new QWidget{ AuthorFeedbackPage };
+		findRow->setObjectName(QStringLiteral("workbenchFeedbackFindRow"));
+		column->addWidget(findRow);
 
 		// The list: the fix run's changes, then the items.
 		auto* const scroll = new QScrollArea{ AuthorFeedbackPage };
 		scroll->setObjectName(QStringLiteral("workbenchFeedbackScroll"));
+		FeedbackFind = new report_page_find{ *AuthorFeedbackPage, *scroll, *findRow, tr("Feedback report") };
+		FeedbackFind->set_changed([this] { update_source_find_actions(); });
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
 		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -563,6 +605,27 @@ namespace bpr::qt {
 			static_cast<QVBoxLayout*>(DocumentColumn->layout())->addWidget(AuthorFeedbackPage, 1);
 		}
 		set_feedback_reading_limit(FeedbackReadingLimit);
+
+		// [[BPR-2643]]. Next undecided's key, the window's while the report's
+		// page stands: Option-D (Alt+D), which no menu's mnemonic takes.
+		FeedbackNextUndecidedAction = new QAction{ QString::fromUtf8(core::next_undecided_words.data()), this };
+		FeedbackNextUndecidedAction->setObjectName(QStringLiteral("feedbackNextUndecidedAction"));
+		FeedbackNextUndecidedAction->setShortcuts(shortcut_keys(shortcut_command::feedback_next_undecided));
+		FeedbackNextUndecidedAction->setShortcutContext(Qt::WindowShortcut);
+		FeedbackNextUndecidedAction->setEnabled(false);
+		addAction(FeedbackNextUndecidedAction);
+		connect(FeedbackNextUndecidedAction, &QAction::triggered, this, [this] {
+			// The key is left to a field being typed in, on every platform.
+			if (const auto* const focused = QApplication::focusWidget(); focused != nullptr && isAncestorOf(focused) && takes_typed_text(focused)) {
+				return;
+			}
+			go_to_next_undecided();
+		});
+		{
+			const auto key = FeedbackNextUndecidedAction->shortcut().toString(QKeySequence::NativeText);
+			FeedbackNextUndecidedButton->setToolTip(tr("Go to the next item with no disposition, starting again at the top after the last (%1).").arg(key));
+			FeedbackNextUndecidedButton->setAccessibleDescription(tr("Scrolls to the next item with no disposition and puts the keyboard on its disposition. Shortcut: %1.").arg(key));
+		}
 
 		// Pull Request > Address Feedback, beside the author's other actions on it.
 		AddressFeedbackAction = new QAction{ tr("Address &Feedback"), this };
@@ -873,6 +936,7 @@ namespace bpr::qt {
 		}
 		// Opened by the author: nothing kept from an earlier leave is owed.
 		FeedbackReportKeptFor.clear();
+		FeedbackReportKeptBehind = false;
 		FeedbackReportClosing.reset();
 		DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key } });
 		apply_report_surface();
@@ -919,13 +983,21 @@ namespace bpr::qt {
 		if (FeedbackReportClosing && tab != FeedbackReportClosing) {
 			FeedbackReportClosing.reset();
 		}
-		const auto key         = author_key();
-		const auto decision    = core::decide_feedback_report_tab({ .Author  = feedback_report_in_author(),
-																	.Offered = feedback_tab_offered(),
-																	.Open    = tab.has_value() && tab != FeedbackReportClosing,
-																	.Kept    = !key.isEmpty() && FeedbackReportKeptFor == key });
-		FeedbackReportKeptFor  = decision.Kept ? key : QString{ };
-		FeedbackReportSettling = true;
+		const auto key  = author_key();
+		const auto open = tab.has_value() && tab != FeedbackReportClosing;
+		const auto kept = !key.isEmpty() && FeedbackReportKeptFor == key;
+		// [[BPR-2643]]. The report can stand behind the code it cited; it is
+		// then left, and comes back, behind it.
+		const auto behind        = open && std::ranges::none_of(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Active && core::is_feedback_report(aTab.Report); });
+		const auto decision      = core::decide_feedback_report_tab({ .Author     = feedback_report_in_author(),
+																	  .Offered    = feedback_tab_offered(),
+																	  .Open       = open,
+																	  .Kept       = kept,
+																	  .Behind     = behind,
+																	  .KeptBehind = kept && FeedbackReportKeptBehind });
+		FeedbackReportKeptFor    = decision.Kept ? key : QString{ };
+		FeedbackReportKeptBehind = decision.Kept && decision.Behind;
+		FeedbackReportSettling   = true;
 		if (DocumentTabDispatch) {
 			switch (decision.Step) {
 			case core::feedback_report_tab_step::none: break;
@@ -935,7 +1007,7 @@ namespace bpr::qt {
 				break;
 			case core::feedback_report_tab_step::open:
 				FeedbackReportClosing.reset();
-				DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key } });
+				DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key }, .Front = !decision.Behind });
 				break;
 			}
 		}
@@ -944,6 +1016,80 @@ namespace bpr::qt {
 		// until the host answers.
 		apply_report_surface();
 	}
+
+	void workbench_window::present_feedback_undecided()
+	{
+		if (FeedbackUndecidedLabel == nullptr || FeedbackNextUndecidedButton == nullptr || FeedbackNextUndecidedAction == nullptr) {
+			return;
+		}
+		// The core's words: "3 undecided", "All decided", or nothing for a
+		// report with no items.
+		const auto undecided = core::undecided_feedback_items(FeedbackShown).size();
+		const auto words     = QString::fromStdString(core::undecided_feedback_words(FeedbackShown));
+		FeedbackUndecidedLabel->setText(words);
+		FeedbackUndecidedLabel->setVisible(!words.isEmpty());
+		// With none left the words are quiet and there is nowhere to go.
+		FeedbackUndecidedLabel->setForegroundRole(undecided == 0U ? QPalette::PlaceholderText : QPalette::WindowText);
+		FeedbackUndecidedLabel->setAccessibleName(undecided == 0U ? words : tr("%n item(s) with no disposition", nullptr, static_cast<int>(undecided)));
+		FeedbackNextUndecidedButton->setVisible(undecided != 0U);
+		FeedbackNextUndecidedAction->setEnabled(FeedbackReportShown && undecided != 0U);
+		// An item no longer listed is no place to step from.
+		if (!FeedbackUndecidedAt.empty() && std::ranges::find(FeedbackShown.Items, FeedbackUndecidedAt, &core::feedback_item::Id) == FeedbackShown.Items.end()) {
+			FeedbackUndecidedAt.clear();
+		}
+	}
+
+	void workbench_window::go_to_next_undecided()
+	{
+		if (!FeedbackReportShown || FeedbackItems == nullptr || AuthorFeedbackPage == nullptr) {
+			return;
+		}
+		// The core says which; this scrolls to it and moves the keyboard.
+		const auto step = core::next_undecided_feedback_item(FeedbackShown, FeedbackUndecidedAt);
+		if (!step.Item) {
+			return;
+		}
+		QWidget* card = nullptr;
+		for (auto* const candidate : FeedbackItems->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
+			if (candidate->property("bprFeedbackItem").toString().toStdString() == *step.Item) {
+				card = candidate;
+				break;
+			}
+		}
+		if (card == nullptr) {
+			return;
+		}
+		FeedbackUndecidedAt = *step.Item;
+		// The card's top near the list's top, so the item reads from its
+		// start; a card near the end goes as far up as the list scrolls.
+		if (auto* const scroll = AuthorFeedbackPage->findChild<QScrollArea*>(QStringLiteral("workbenchFeedbackScroll")); scroll != nullptr && scroll->widget() != nullptr) {
+			scroll->widget()->layout()->activate();
+			auto* const bar = scroll->verticalScrollBar();
+			bar->setValue(std::clamp(card->mapTo(scroll->widget(), QPoint{ 0, 0 }).y() - 12, bar->minimum(), bar->maximum()));
+		}
+		// The keyboard on the item's disposition: Space or Return opens its
+		// choices, and the key pressed again goes on to the next.
+		if (auto* const choice = card->findChild<QWidget*>(QStringLiteral("workbenchFeedbackDisposition")); choice != nullptr && choice->isEnabled() && choice->isVisibleTo(card)) {
+			choice->setFocus(Qt::ShortcutFocusReason);
+		} else {
+			card->setFocus(Qt::ShortcutFocusReason);
+		}
+		if (step.Wrapped && statusBar() != nullptr) {
+			statusBar()->showMessage(tr("Back at the first undecided item."), 4000);
+		}
+	}
+
+	auto workbench_window::feedback_find_bar() const -> source_find_bar* { return FeedbackFind == nullptr ? nullptr : FeedbackFind->bar(); }
+
+	auto workbench_window::feedback_find_shown() const -> bool { return FeedbackFind != nullptr && FeedbackFind->shown(); }
+
+	auto workbench_window::feedback_find_matches() const -> std::size_t { return FeedbackFind == nullptr ? std::size_t{ 0U } : FeedbackFind->match_count(); }
+
+	auto workbench_window::feedback_find_current() const -> std::optional<std::size_t> { return FeedbackFind == nullptr ? std::nullopt : FeedbackFind->current_match(); }
+
+	auto workbench_window::feedback_find_part() const -> QWidget* { return FeedbackFind == nullptr ? nullptr : FeedbackFind->current_part(); }
+
+	auto workbench_window::feedback_find_text() const -> QString { return FeedbackFind == nullptr ? QString{ } : FeedbackFind->current_text(); }
 
 	void workbench_window::set_feedback_reading_limit(const std::optional<std::uint32_t> aLimit)
 	{
@@ -1822,7 +1968,12 @@ namespace bpr::qt {
 		if (changed) {
 			FeedbackBuilt = true;
 			build_feedback_items(FeedbackShown);
+			// [[BPR-2643]]. Find looks again in the cards just built.
+			if (FeedbackFind != nullptr) {
+				FeedbackFind->page_changed();
+			}
 		}
+		present_feedback_undecided();
 		// RFC-BPR-0145 AC01. A press from Home, the header or the menu, now
 		// that its items are read: Evaluate feedback starts, or nothing does.
 		if (FeedbackEvaluationWanted && ours) {
