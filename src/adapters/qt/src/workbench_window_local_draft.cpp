@@ -118,6 +118,8 @@ namespace bpr::qt {
 			// conversations are on this draft.
 			FeedbackAnchorsAsked.clear();
 			FeedbackAskedFor = 0U;
+			// [[BPR-2645]]. What Hide Drawers hid is the draft's own.
+			LocalHiddenDrawers.reset();
 			// What a pull request open behind the draft shows comes back on leaving.
 			OverviewBehindDraft            = PresentedOverview;
 			DescriptionEditableBehindDraft = OverviewPage != nullptr && OverviewPage->description_editable();
@@ -191,6 +193,7 @@ namespace bpr::qt {
 		}
 		LocalDraftShown   = false;
 		LocalChangesShown = false;
+		LocalHiddenDrawers.reset();
 		FeedbackEvaluationWanted.reset();
 		FeedbackTabWanted = false;
 		FeedbackWorktreeAsked.reset();
