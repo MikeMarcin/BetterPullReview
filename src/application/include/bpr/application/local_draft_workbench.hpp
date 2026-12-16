@@ -18,6 +18,7 @@
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_check.hpp"
 #include "bpr/core/local_draft_history.hpp"
@@ -215,7 +216,16 @@ namespace bpr::application {
 		/// (`local_draft_workbench_projection::DraftedReplies`) for the pull
 		/// request's own drafts; nothing is posted. Empty for any other question.
 		std::vector<core::feedback_asked_item> FeedbackReplies;
-		bool                                   AcceptsProposals = true;
+		/// [[BPR-2634]]. Ask for a suggestion, for one item or for all: what
+		/// the ask covers, with `Evaluation` naming its items. The answer's
+		/// verdicts join the draft's evaluation for those items and leave
+		/// every other item's as they were. None for any other question.
+		std::optional<core::feedback_suggestion_scope> Suggestion;
+		bool                                           SuggestionAgain = false;
+		/// The request the host began for it (`core::begin_feedback_suggestions`);
+		/// set by the host, never by the asker.
+		std::uint64_t SuggestionRequest = 0U;
+		bool          AcceptsProposals  = true;
 	};
 
 	/// \brief RFC-BPR-0120. What a run of the draft's agent is for: a
@@ -529,6 +539,10 @@ namespace bpr::application {
 		/// for the commit box.
 		std::optional<core::commit_message_suggestion> DraftedCommit;
 		std::uint64_t                                  DraftedRepliesRun = 0;
+		/// [[BPR-2634]]. The request for suggestions with the agent: its
+		/// identity and the items it asks about. None when no such request
+		/// is in force.
+		std::optional<core::feedback_suggestion_request> Suggesting;
 		/// A write lost to another writer was re-read.
 		bool Reread                                                     = false;
 		bool Busy                                                       = false;

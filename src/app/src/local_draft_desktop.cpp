@@ -282,6 +282,7 @@ namespace bpr::app {
 			// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback, Accept and Stop.
 			.FeedbackAgentReady = [this] { return agent_ready(); },
 			.EvaluateFeedback   = [this](core::feedback_evaluation_brief aBrief) { evaluate_feedback(std::move(aBrief)); },
+			.SuggestFeedback    = [this](core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief) { suggest_feedback(std::move(aPlan), std::move(aBrief)); },
 			.AcceptFeedback     = [this](const core::feedback_list& aList, std::vector<std::string> aItems) { return Host->accept_feedback(aList, std::move(aItems)); },
 			.AnswerFeedback     = [this](std::string aItem, std::string aText) { Host->answer_feedback(std::move(aItem), std::move(aText)); },
 			.StopAsking         = [this] { Host->stop_asking(); },
@@ -1010,6 +1011,27 @@ namespace bpr::app {
 					.Data            = std::move(aBrief.Data),
 					.Evaluation      = std::move(aBrief.Asked),
 					.EvaluationWords = std::move(aBrief.Words) });
+	}
+
+	void local_draft_desktop::suggest_feedback(core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief)
+	{
+		const auto choice = AgentChooser ? AgentChooser() : std::nullopt;
+		if (!choice || View == nullptr || !View->projection().Draft || aPlan.Items.empty()) {
+			return;
+		}
+		// [[BPR-2634]]. Evaluate feedback's own conversation, prompt and
+		// read-only path, about the items the core's plan names. The host
+		// begins the request and joins its answer to the evaluation.
+		ask_local({ .Thread          = std::string{ core::local_feedback_thread },
+					.Text            = std::move(aBrief.Question),
+					.Instructions    = application::with_flow_contract(core::flow_prompt::local_feedback_evaluate, choice->FeedbackEvaluate),
+					.Version         = choice->FeedbackEvaluateVersion,
+					.Brief           = core::feedback_evaluation_details(choice->FeedbackEvaluateBuiltIn, choice->FeedbackEvaluateVersion),
+					.Data            = std::move(aBrief.Data),
+					.Evaluation      = std::move(aBrief.Asked),
+					.EvaluationWords = std::move(aBrief.Words),
+					.Suggestion      = aPlan.Scope,
+					.SuggestionAgain = aPlan.Again });
 	}
 
 	void local_draft_desktop::fix_feedback(core::feedback_fix_brief aBrief)

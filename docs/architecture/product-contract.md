@@ -539,22 +539,35 @@ items are failed required checks on the head, Overview offers **Fix the
 failure**. Opening Feedback sends nothing to GitHub.
 
 With a local draft already associated with the pull request it opens that
-draft in Author on its **Feedback** tab. With none it opens Author on its
+draft in Author with its **Feedback report** in front. With none it opens Author on its
 **Workflow** tab and opens no folder chooser by itself ([[BPR-2632]]): the
 worktree row and This update offer **Choose Existing…**, **Set Up a
 Worktree…** and, when one is found, its use. A folder given there while the
 pull request is shown is judged exactly as Choose Existing… judges any; an
 accepted folder's draft opens on Feedback, and a refused one leaves the reason
 in Author, where another folder can still be given. Showing another pull
-request drops the press. The
-Feedback tab, shown only for a draft associated with a pull request, says how
+request drops the press.
+
+Feedback is a **report in a document tab** ([[BPR-2634]]; the owner,
+2026-12-15: "for address feedback I'm finding the drawer super constraining,
+I have to scroll forever to get to the bottom, I think it needs to move to a
+document tab report style"). The tab is named **Feedback on #N**, stands
+where the comparison stands, keeps the reading width of the agent's review
+report and follows Text zoom. A window has one. Author's **Feedback** tab in
+the drawer, shown only for a draft associated with a pull request, is a
+summary: the stage, the counts, how the branch stands and **Open Feedback
+Report**. Beside the report the drawer holds the report's **Chats**. A local
+draft has no file tabs, so showing code closes the report's tab and Open
+Feedback Report brings it back as it was scrolled.
+
+The report says how
 the worktree's branch stands to the pull request: **At the pull request's
 head** or **Ahead of the pull request**, naming the commits, or, when it is
 behind, apart, or lacks the pull request's head, a recovery task naming both
 commits. Nothing moves a branch or fetches to make them agree, and opening
 changes nothing in the worktree.
 
-Below that, Feedback lists its **items** ([[BPR-2106]]): one for each
+Below that, the report lists its **items** ([[BPR-2106]]): one for each
 unresolved review conversation whose latest comment is someone else's, one
 for each submitted review that requested changes or commented with summary
 text, and one for each required check that failed on the head. Each shows who
@@ -596,6 +609,25 @@ disposition changes until the author presses **Accept** on an item, or
 decided and keeps a disposition set by hand. The latest evaluation is kept
 with the draft and a new one replaces it; Stop ends a run and keeps the last.
 The agent resolves nothing, posts nothing and marks nothing Done.
+
+Each item also offers **Ask for a suggestion** ([[BPR-2634]]): the same
+question about that item alone. The answer is a proposal on the item, with
+its reason, and it joins the evaluation, so every other item keeps what it
+had; the press then says **Ask again**. **Ask for all (N)**, beside the
+counts (the owner: "Should also be one ask for all"), is one request for the
+N open items that have neither a disposition nor a suggestion made for their
+latest comment. **Ask again for all (N)** asks about every open item. Neither
+changes a disposition: Accept, Accept all (N) and the disposition menu do.
+One request runs at a time and the core names it; an answer for any other
+request is dropped, an item the answer leaves out reads Not evaluated, and a
+run that fails or is stopped leaves every suggestion as it was.
+
+Each item offers **Chat**: the side chat the agent's review report opens on
+a finding, about this item (the conversation and its lines, the review's
+summary, or the failed check). It is read-only, kept with the pull request
+and listed in the drawer beside the report. For a conversation or a review
+it can draft a reply, and **Use** puts that with the pull request's unsent
+replies. Nothing is sent to GitHub.
 
 Feedback is a workflow of four **stages** (RFC-BPR-0145, [[BPR-2571]]): The
 feedback, The proposal, Changes and replies, Published. A strip at the top

@@ -5999,6 +5999,11 @@ namespace {
 			if (!items.ThreadsRead || aWindow.feedback_placing()) {
 				return false;
 			}
+			// [[BPR-2634]]. And its report is the document in front, opened
+			// through the window's own tab host.
+			if (!aWindow.feedback_report_shown() || !aWindow.author_feedback_page()->isVisible()) {
+				return false;
+			}
 			auto places = std::map<std::string, int>{ };
 			for (const auto& placement : aWindow.feedback_placements_shown()) {
 				++places[std::string{ bpr::core::stable_name(placement.State) }];

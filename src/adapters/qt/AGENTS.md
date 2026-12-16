@@ -246,6 +246,16 @@ themes, rendering mechanics, and event translation.
   while it belongs to a report's tab, and is the column beside the code
   otherwise; the window opens it through `open_item_side_chat`, which
   decides where, and never by placing it itself.
+- Feedback is a report too ([[BPR-2634]]; owner, 2026-12-15: "I think it
+  needs to move to a document tab report style"): `AuthorFeedbackPage` is a
+  page of the document column under the tab keyed
+  `core::feedback_report_key`, shown and hidden by `apply_report_surface`
+  like the agent's report, never a drawer page. The drawer's Feedback tab is
+  `AuthorFeedbackSummary`. Its asks leave as a `core::feedback_suggestion_plan`
+  through `local_draft_dispatch::SuggestFeedback` and its Chat as a
+  `core::follow_up_subject`; the page starts no run. A test that needs the
+  report opens it through a tab dispatch
+  (`tests/support/document_tab_stand_in.hpp`), not by showing the page.
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

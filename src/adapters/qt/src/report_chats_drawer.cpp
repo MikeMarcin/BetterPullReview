@@ -264,6 +264,16 @@ namespace bpr::qt {
 		};
 	}
 
+	auto report_chats_drawer::feedback_words() -> report_chats_words
+	{
+		return {
+			.Heading         = tr("Chats about this feedback"),
+			.Empty           = tr("No chats yet. Press Chat on an item in the report to start one; it opens here."),
+			.NoPlace         = tr("The pull request"),
+			.ProposalWaiting = tr("A proposed reply waits for Use"),
+		};
+	}
+
 	auto report_chats_drawer::tour_words() -> report_chats_words
 	{
 		return {

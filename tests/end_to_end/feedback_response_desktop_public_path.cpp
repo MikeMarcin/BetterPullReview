@@ -1,5 +1,6 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
+#include "../support/document_tab_stand_in.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
@@ -238,6 +239,9 @@ namespace {
 			Window->set_markdown_code_dispatch([this](std::vector<application::markdown_code_syntax_request> aRequests) { Syntax.request(aRequests); });
 			Window->resize(1280, 900);
 			Window->show();
+			// [[BPR-2634]]. The window's tab host, as the application composes
+			// it: Feedback's report is a document's tab.
+			tests::stand_in_for_document_tabs(*Window);
 			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
 			Drafts->set_change_questions([](const std::string&) { return true; }, [](const std::string&) { return true; });
 			Drafts->set_consent_question([this] { ++Questions;return true; });
@@ -283,6 +287,7 @@ namespace {
 		~session()
 		{
 			Drafts->shutdown();
+			Window->set_document_tab_dispatch({ });
 			Window->set_markdown_code_dispatch({ });
 			Syntax.shutdown();
 			settle(Lanes);
@@ -664,8 +669,12 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 	expect(tabs != nullptr && tabs->isTabVisible(3), "the associated draft has Feedback");
 	tabs->setCurrentIndex(3);
 	settle(s.Lanes);
+	// [[BPR-2634]]. Feedback is a report in a document's tab.
+	tests::open_feedback_report(window);
+	settle(s.Lanes);
 	auto* const feedback = window.author_feedback_page();
-	auto        kept     = replies_kept{ };
+	expect(window.feedback_report_shown() && feedback->isVisible(), "BPR-2634: Feedback's report is in front");
+	auto kept = replies_kept{ };
 	window.set_replies_context({ .Number = 7U, .Viewer = "author", .Threads = source().Threads });
 	window.set_feedback_reply_dispatch([&kept, &window](std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, std::function<void(std::optional<std::size_t>)> aDone) {
 		auto made = std::size_t{ 0U };

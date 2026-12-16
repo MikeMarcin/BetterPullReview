@@ -45,7 +45,8 @@ And of the suggestions: "Should also be one ask for all".
   disposition menu chooses another. The other items' suggestions stay.
 - **Ask for all**, on the report: one request for every open item with no
   disposition and no current suggestion. Items that have either are passed
-  over; **Ask Again for Every Item** asks about all of them.
+  over; **Ask again for all**, a second button beside it, asks about every
+  open item and still changes no disposition.
 - **Chat**, on each item: the side chat about one review item the review
   report has, in the drawer beside the report. Draft reply's Use keeps the
   reply as the item's draft reply. Nothing is posted.
@@ -70,5 +71,5 @@ And of the suggestions: "Should also be one ask for all".
 - AC4. Ask for a suggestion, Ask for all and Chat each dispatch from the
   report, with the Fixture agent in the composed course; Accept and the
   disposition menu still decide.
-- AC5. RFC-BPR-0122, RFC-BPR-0145 and the product contract carry the owner
-  correction; the documentation gate, clang-format 22 and clang-tidy pass.
+- AC5. RFC-BPR-0122, RFC-BPR-0123, RFC-BPR-0145 and the product contract
+  carry the owner correction; the documentation gate, clang-format 22 and clang-tidy pass.

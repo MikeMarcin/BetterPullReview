@@ -8,6 +8,26 @@ depends_on: ["RFC-BPR-0114", "RFC-BPR-0115", "RFC-BPR-0122", "RFC-BPR-0123", "RF
 
 # Addressing feedback is three decisions: take it up, implement or iterate, then push and post
 
+## Owner correction: the stages are read in a report tab (2026-12-15)
+
+The owner: "for address feedback I'm finding the drawer super constraining,
+I have to scroll forever to get to the bottom, I think it needs to move to a
+document tab report style. I also feel like there needs to be a way to ask
+agent for a suggestion on each item if we should resolve it as fix, reply
+only, wont fix etc, and the option to chat about them like we can in the pr
+review report." And: "Should also be one ask for all". [[BPR-2634]] moves
+the strip, its three decisions, the items and the response from Author's
+drawer into the **Feedback on #N** report tab; the drawer's Feedback tab
+keeps a summary and **Open Feedback Report**. The three decisions, their
+order and what each may do are unchanged. Two presses are added that are
+not decisions and move no stage by themselves beyond what an evaluation
+already does: **Ask for a suggestion** on one item and **Ask for all**
+beside the counts, each a read-only evaluation of the items it names whose
+answer joins the proposal instead of replacing it; and **Chat** on an item,
+the review report's item chat. Iterate… still revises the whole proposal.
+The full correction is in
+[RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-feedback-is-a-report-in-a-document-tab-2026-12-15).
+
 ## Problem and grounded current behavior
 
 The owner, on how a returned pull request should be answered
