@@ -771,7 +771,10 @@ press of its own to be sent.
 ## Discuss: one page for the conversation (RFC-BPR-0146)
 
 The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4
-on my own pull request or local draft. Discuss is the one page for the whole
+on my own pull request or local draft. A local draft has Discuss once its
+pull request exists and the window has read that pull request's conversation,
+as Address feedback leaves it; until then Discuss's segment and ⌘3 are
+disabled and say why ([[BPR-2652]]). Discuss is the one page for the whole
 pull request's conversation, with two layouts of the same conversations:
 **Tree**, one line per post on rails, grouped by file (the page that was
 Threads), and **Cards**, each thread a card that reads and answers in place.

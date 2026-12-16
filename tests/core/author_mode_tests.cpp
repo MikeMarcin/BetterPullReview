@@ -128,6 +128,40 @@ namespace {
 		expect(core::opening_mode(author_case::local_draft, author_mode::discuss, author_mode::overview) == author_mode::author, "a draft has no Discuss");
 	}
 
+	/// [[BPR-2652]]. Discuss is the pull request's conversation: a pull
+	/// request offers it, and a local draft once its pull request exists and
+	/// the window has read that pull request's conversation.
+	void test_discuss_is_offered_where_a_conversation_is_read()
+	{
+		using core::discuss_refusal;
+		expect(core::discuss_refusal_of({ }) == discuss_refusal::none, "a pull request window offers Discuss");
+		const auto plain = make_draft();
+		expect(core::discuss_refusal_of({ .Draft = &plain }) == discuss_refusal::no_pull_request, "a draft whose pull request does not exist has no Discuss");
+		expect(core::discuss_refusal_of({ .Draft = &plain, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 41U }) == discuss_refusal::no_pull_request,
+			   "nor when another pull request of its repository was read");
+
+		auto associated        = plain;
+		associated.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		expect(core::discuss_refusal_of({ .Draft = &associated }) == discuss_refusal::conversation_unread, "Address feedback's draft before its pull request is read waits for it");
+		expect(core::discuss_refusal_of({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 41U }) == discuss_refusal::none,
+			   "Address feedback's draft, its pull request read, offers Discuss");
+		expect(core::discuss_refusal_of({ .Draft = &associated, .ReadOwner = "ACME", .ReadRepository = "Engine", .ReadNumber = 41U }) == discuss_refusal::none,
+			   "owner and repository compare without regard to ASCII case");
+		expect(core::discuss_refusal_of({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 42U }) == discuss_refusal::conversation_unread,
+			   "another pull request's conversation is not the draft's");
+		expect(core::discuss_refusal_of({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "other", .ReadNumber = 41U }) == discuss_refusal::conversation_unread,
+			   "nor is the same number in another repository");
+
+		auto linked                       = plain;
+		linked.Publication                = core::local_draft_publication{ };
+		linked.Publication->Journal.Phase = core::local_publication_phase::linked;
+		linked.Publication->Journal.Link  = core::local_publication_link{ .Number = 52U, .Draft = true };
+		expect(core::discuss_refusal_of({ .Draft = &linked, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 52U }) == discuss_refusal::none,
+			   "a draft published here offers Discuss once its pull request is read, in the repository it targets");
+		expect(core::stable_name(discuss_refusal::conversation_unread) == "conversation_unread" && core::stable_name(discuss_refusal::no_pull_request) == "no_pull_request",
+			   "each refusal has a stable name");
+	}
+
 	/// [[BPR-2642]]. A local draft's code is read where the reader is.
 	void test_a_drafts_code_is_read_where_the_reader_is()
 	{
@@ -425,6 +459,7 @@ auto main() -> int
 {
 	test_author_is_offered_to_the_owner_alone();
 	test_the_opening_mode_per_case();
+	test_discuss_is_offered_where_a_conversation_is_read();
 	test_a_drafts_code_is_read_where_the_reader_is();
 	test_the_left_drawers_tabs();
 	test_the_handoff();

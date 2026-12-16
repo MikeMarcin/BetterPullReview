@@ -1960,6 +1960,11 @@ namespace bpr::qt {
 			if (aId == id::toggle_drawers && local_overview()) {
 				return core::workbench_command_projection{ .Id = aId, .Enabled = false, .DisabledReason = core::workbench_reason_code::overview_keeps_drawers_collapsed };
 			}
+			// [[BPR-2652]]. In the draft's Discuss, as in a pull request's,
+			// the conversation is the page.
+			if (aId == id::toggle_drawers && !showing_home() && Modality != nullptr && Modality->current() == review_modality::discuss) {
+				return core::workbench_command_projection{ .Id = aId, .Enabled = false, .DisabledReason = core::workbench_reason_code::discuss_shows_the_conversation };
+			}
 			const auto local = aId == id::previous_file || aId == id::next_file || aId == id::previous_change || aId == id::next_change || aId == id::toggle_files_drawer
 				|| aId == id::toggle_conversations_drawer || aId == id::toggle_drawers || aId == id::toggle_one_pane || aId == id::toggle_line_numbers
 				|| ((aId == id::first_change || aId == id::last_change) && ComparisonSurface != nullptr && ComparisonSurface->current_result());

@@ -1402,10 +1402,17 @@ namespace bpr::qt {
 			EnteringLayout.reset();
 			Finding = false;
 		}
-		// A local draft has Overview, Review and Author; Discuss waits until
-		// a pull request exists.
+		// A local draft has Overview, Review and Author, and Discuss once
+		// its pull request exists and the window has read its conversation
+		// ([[BPR-2652]], as the core decides). Discuss refused is Review, as
+		// it always was for a draft.
 		if (LocalDraftShown && !showing_home()) {
-			const auto chosen = aModality == review_modality::overview || aModality == review_modality::author ? aModality : review_modality::review;
+			const auto discuss = aModality == review_modality::discuss && discuss_refusal() == core::discuss_refusal::none;
+			const auto chosen  = aModality == review_modality::overview || aModality == review_modality::author || discuss ? aModality : review_modality::review;
+			// Discuss's page and its conversation panel are placed as a pull
+			// request's Discuss places them, entering it and leaving it.
+			const auto discussing = discuss || (ConversationPanel != nullptr && ConversationPanel->parentWidget() == DiscussPage)
+				|| (CentreStack != nullptr && (CentreStack->currentWidget() == DiscussPage || (ThreadsPage != nullptr && CentreStack->currentWidget() == ThreadsPage)));
 			if (Modality != nullptr) {
 				Modality->adopt(chosen);
 			}
@@ -1414,6 +1421,9 @@ namespace bpr::qt {
 			}
 			if (enteringAuthor) {
 				enter_author_mode();
+			}
+			if (discussing) {
+				apply_modality_surface();
 			}
 			apply_local_draft_surface();
 			return;

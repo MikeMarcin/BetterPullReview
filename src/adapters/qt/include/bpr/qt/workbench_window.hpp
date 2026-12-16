@@ -2951,6 +2951,13 @@ namespace bpr::qt {
 		void build_author_slots();
 		/// \brief [[BPR-2196]]. Shows or removes Author in the switcher, as the core decides.
 		void apply_author_offer();
+		/// \brief [[BPR-2652]]. Whether Discuss is offered where the window
+		/// stands, as the core decides from the draft shown and the pull
+		/// request whose conversation the window read.
+		[[nodiscard]] auto discuss_refusal() const -> core::discuss_refusal;
+		/// \brief [[BPR-2652]]. Offers Discuss in the switcher, or disables
+		/// its segment and key and says why; leaves a Discuss no longer offered.
+		void apply_discuss_offer();
 		/// \brief [[BPR-2196]]. Author's left drawer, drawer tabs and bar, or the other modes'.
 		void apply_author_surface();
 		/// \brief [[BPR-2196]]. The case's handoff and checklist, from the core, to the parts.
