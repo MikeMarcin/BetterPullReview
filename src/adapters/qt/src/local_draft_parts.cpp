@@ -525,6 +525,15 @@ namespace bpr::qt {
 		}
 	}
 
+	auto local_draft_parts::suggestions_offered() const -> bool { return static_cast<bool>(Dispatch.SuggestFeedback); }
+
+	void local_draft_parts::suggest_feedback(core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief)
+	{
+		if (Dispatch.SuggestFeedback) {
+			Dispatch.SuggestFeedback(std::move(aPlan), std::move(aBrief));
+		}
+	}
+
 	void local_draft_parts::answer_feedback(std::string aItem, std::string aText)
 	{
 		if (Dispatch.AnswerFeedback) {

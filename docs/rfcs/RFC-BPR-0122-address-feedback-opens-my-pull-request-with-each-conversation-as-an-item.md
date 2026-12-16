@@ -66,6 +66,61 @@ each refused by name with the worktree's branch, index and files as they
 were. Nothing is reset, merged into or discarded. The Feedback tab's
 recovery task for an associated draft is unchanged.
 
+## Owner correction: Feedback is a report in a document tab (2026-12-15)
+
+The owner, of the Feedback tab in Author's drawer: "for address feedback I'm
+finding the drawer super constraining, I have to scroll forever to get to
+the bottom, I think it needs to move to a document tab report style. I also
+feel like there needs to be a way to ask agent for a suggestion on each item
+if we should resolve it as fix, reply only, wont fix etc, and the option to
+chat about them like we can in the pr review report." And of the
+suggestions: "Should also be one ask for all". [[BPR-2634]] corrects where
+the items of the fourth and fifth bullets of Address feedback below are
+shown, and adds two things to each item.
+
+- **The report.** The items, the stage strip with its decision, the counts,
+  the branch's standing and the response open as **Feedback on #N**, a
+  report in a document tab where the comparison stands, at the reading
+  width the agent's review report uses and under Text zoom. A window has
+  one such tab. Every way into Feedback (Home, the header, the Pull Request
+  menu, an accepted worktree) opens it. Author's Feedback tab in the drawer
+  keeps a summary (the stage, the counts, the branch's standing and **Open
+  Feedback Report**), and beside the report the drawer holds the report's
+  chats, as it does beside the agent's review report. A local draft has no
+  file tabs, so showing code (Show lines, a cited line, a file) closes the
+  report's tab; Open Feedback Report brings it back where it was scrolled.
+- **Ask for a suggestion**, on each item, asks the chosen agent about that
+  item alone: the evaluation question of RFC-BPR-0123, read-only, with the
+  same verdicts (Fix, Reply only, Won't change, Already addressed, Not from
+  this change for a check, or Needs your answer) and a reason. The owner's
+  "wont fix" is the disposition this product already calls Won't change.
+  The answer is shown on the item as the agent's proposal and changes no
+  disposition: **Accept** takes it, and the disposition menu chooses
+  another. It joins the draft's evaluation: every other item keeps what it
+  had. Once an item was asked about the press says **Ask again**.
+- **Ask for all**, beside the counts, is one request for every open item
+  that has neither a disposition nor a suggestion made for its latest
+  comment, and names how many that is. An item passed over keeps what it
+  has. **Ask again for all** asks about every open item, the decided ones
+  included, and still changes no disposition. **Accept all (N)** takes every
+  suggestion on an item the author has not decided, as before.
+- **One request at a time.** The core gives each ask an identity and names
+  the items it covers; the answer of any other request is dropped, an item
+  the answer says nothing of reads Not evaluated, and a run that fails or
+  is stopped leaves every suggestion as it was. The host runs the agent.
+  No widget starts one.
+- **Chat**, on each item, opens the side chat the agent's review report
+  opens on a finding, with the item as its subject: the conversation with
+  its posts and lines, the review's summary, or the failed check by name.
+  It is kept with the pull request, listed in the drawer beside the report,
+  read-only, and grants nothing. For a conversation or a review it may
+  draft a reply; **Use** puts it with the pull request's unsent replies,
+  where the review's own words or a reply already written are replaced only
+  by that press. Nothing is sent to GitHub until the response is published.
+
+AC04's items, AC05's dispositions and AC06's placement are unchanged; they
+are read in the report instead of the drawer.
+
 ## Problem and grounded current behavior
 
 The owner leaves BetterPullReview to answer a review: "I often leave BPR go

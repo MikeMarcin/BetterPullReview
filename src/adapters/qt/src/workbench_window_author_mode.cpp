@@ -533,9 +533,9 @@ namespace bpr::qt {
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
 			}
-		} else if (aIndex == author_feedback_tab && AuthorFeedbackPage != nullptr) {
+		} else if (aIndex == author_feedback_tab && AuthorFeedbackSummary != nullptr) {
 			// RFC-BPR-0122. Feedback, Author's own page as Workflow is.
-			TrayPages->setCurrentWidget(AuthorFeedbackPage);
+			TrayPages->setCurrentWidget(AuthorFeedbackSummary);
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
 			}
@@ -796,7 +796,7 @@ namespace bpr::qt {
 		if (authoring && DrawerTabs.Context == core::drawer_context::code) {
 			show_author_tab(AuthorTabs->currentIndex());
 		} else if (TrayPages != nullptr && TrayTabs != nullptr
-				   && (TrayPages->currentWidget() == AuthorWorkflowHolder || (AuthorFeedbackPage != nullptr && TrayPages->currentWidget() == AuthorFeedbackPage))) {
+				   && (TrayPages->currentWidget() == AuthorWorkflowHolder || (AuthorFeedbackSummary != nullptr && TrayPages->currentWidget() == AuthorFeedbackSummary))) {
 			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();

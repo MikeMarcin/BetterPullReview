@@ -790,7 +790,9 @@ namespace bpr::application {
 		void open_location(std::string aLocation, std::optional<std::string> aContext)
 		{
 			++Generation;
-			Projection          = { };
+			Projection = { };
+			// [[BPR-2634]]. Another draft's request is out of force.
+			Suggestions.Pending.reset();
 			Projection.Stage    = local_draft_stage::opening;
 			Projection.Location = aLocation;
 			Discovery.reset();
@@ -826,7 +828,8 @@ namespace bpr::application {
 		void resume(core::local_draft_id aId, std::optional<local_draft_discovery> aObserved)
 		{
 			++Generation;
-			Projection       = { };
+			Projection = { };
+			Suggestions.Pending.reset();
 			Projection.Stage = local_draft_stage::opening;
 			Discovery.reset();
 			publish();
@@ -1510,6 +1513,17 @@ namespace bpr::application {
 			if (latest == nullptr || Projection.Asking || !AgentRunner || AgentLane == nullptr || aQuestion.Text.empty()) {
 				return;
 			}
+			// [[BPR-2634]]. An ask for suggestions is one request of the core's:
+			// it is in force until its run ends, and only its answer is taken.
+			if (aQuestion.Suggestion) {
+				auto begun = core::begin_feedback_suggestions(Suggestions, *aQuestion.Suggestion, aQuestion.SuggestionAgain, aQuestion.Evaluation);
+				if (!begun) {
+					return;
+				}
+				aQuestion.SuggestionRequest = begun->Id;
+				aQuestion.Evaluation        = begun->Asked;
+				Projection.Suggesting       = std::move(*begun);
+			}
 			Projection.Asking       = true;
 			Projection.AskingThread = aQuestion.Thread;
 			Projection.AskingText   = aQuestion.Text;
@@ -1585,6 +1599,7 @@ namespace bpr::application {
 				[question = aQuestion, ordinal = latest->Ordinal, path, handle, number](implementation& aSelf, prepared aPrepared) mutable {
 					auto& view = aSelf.Projection;
 					if (!aPrepared.Request) {
+						static_cast<void>(aSelf.end_suggestions(question));
 						view.Asking      = false;
 						view.AskingRun   = 0U;
 						view.AnsweredRun = number;
@@ -1637,6 +1652,19 @@ namespace bpr::application {
 				});
 		}
 
+		/// [[BPR-2634]]. Ends the request a question's run was for and takes
+		/// it off the projection. None for any other question, or for a
+		/// request that is no longer the one in force.
+		[[nodiscard]] auto end_suggestions(const local_draft_question& aQuestion) -> std::optional<core::feedback_suggestion_request>
+		{
+			if (aQuestion.SuggestionRequest == 0U) {
+				return std::nullopt;
+			}
+			auto ended            = core::end_feedback_suggestions(Suggestions, aQuestion.SuggestionRequest);
+			Projection.Suggesting = Suggestions.Pending;
+			return ended ? std::optional{ std::move(*ended) } : std::nullopt;
+		}
+
 		void answered(const std::uint64_t aGeneration, const std::uint64_t aOrdinal, local_draft_question aQuestion, std::vector<core::local_file_reading> aFiles,
 					  local_draft_agent_answer aAnswer, const core::agent_run_path aPath, const std::string& aResumed, const std::uint64_t aRun)
 		{
@@ -1651,6 +1679,8 @@ namespace bpr::application {
 			view.AnsweredRun    = aRun;
 			view.AnsweredSteers = aAnswer.Steered;
 			const auto action   = std::exchange(PendingAgentAction, std::string{ });
+			// [[BPR-2634]]. The run's request ends with it, answered or not.
+			const auto suggested = end_suggestions(aQuestion);
 			if (aGeneration != Generation || !view.Draft) {
 				publish();
 				return;
@@ -1749,7 +1779,16 @@ namespace bpr::application {
 			if (!action.empty()) {
 				reply->first = settle_agent_action(std::move(reply->first), action, true, parsed.Prose);
 			}
-			if (evaluated) {
+			if (evaluated && aQuestion.Suggestion) {
+				// [[BPR-2634]]. The suggestions join the evaluation: the items
+				// asked about take the answer's, every other item keeps its own.
+				if (suggested) {
+					if (auto kept = core::record_feedback_suggestions(reply->first, reply->first.Version, *suggested, evaluated->Proposals, aOrdinal, aQuestion.Agent,
+																	  std::string_view{ aQuestion.AgentName }.substr(0U, core::maximum_feedback_agent_name_bytes), now)) {
+						reply->first = std::move(*kept);
+					}
+				}
+			} else if (evaluated) {
 				const auto round = reply->first.Evaluation ? reply->first.Evaluation->Round + 1U : std::uint64_t{ 1U };
 				auto       kept  = core::record_feedback_evaluation(reply->first, reply->first.Version,
 																	core::feedback_evaluation{ .Round     = round,
@@ -2324,6 +2363,9 @@ namespace bpr::application {
 			AskStop.request_stop();
 			++Generation;
 			Projection = { };
+			// [[BPR-2634]]. A closed draft's request is out of force; its
+			// identity is never minted again, so its late answer is stale.
+			Suggestions.Pending.reset();
 			PendingHistory.reset();
 			Discovery.reset();
 			publish();
@@ -2355,6 +2397,9 @@ namespace bpr::application {
 		/// [[BPR-2154]]. The discussion questions asked, for their numbers.
 		std::uint64_t              AskRuns = 0U;
 		std::atomic<std::uint64_t> AgentPending{ 0U };
+		/// [[BPR-2634]]. The suggestions' requests: the core mints each one's
+		/// identity and says which answer is taken.
+		core::feedback_suggestion_state Suggestions;
 		/// RFC-BPR-0111. Create draft PR…: the account, asked on the decision
 		/// lane, and the lane GitHub is called on.
 		std::function<std::optional<github_publication_account>()> Account;

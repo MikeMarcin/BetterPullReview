@@ -36,6 +36,7 @@
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/core/feedback_response.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/home_open.hpp"
@@ -1804,6 +1805,35 @@ namespace bpr::qt {
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
 		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
+		/// \brief [[BPR-2634]]. Feedback is a report in a document tab
+		/// (`core::feedback_report_key`): `author_feedback_page` is that
+		/// report's page, in front while its tab is. Author's Feedback tab
+		/// holds a summary with Open Feedback Report, which opens the tab as
+		/// Address feedback does. The page offers Ask for all (and Ask again
+		/// for all once some item is decided or suggested for), each item Ask
+		/// for a suggestion and Chat; a chat is the report's item chat, opened
+		/// through `set_feedback_chat_dispatch` with the item as its subject.
+		[[nodiscard]] auto author_feedback_summary() const noexcept -> QWidget* { return AuthorFeedbackSummary; }
+		[[nodiscard]] auto feedback_open_report_button() const noexcept -> QPushButton* { return FeedbackOpenReportButton; }
+		[[nodiscard]] auto feedback_report_shown() const noexcept -> bool { return FeedbackReportShown; }
+		[[nodiscard]] auto feedback_ask_all_button() const noexcept -> QPushButton* { return FeedbackAskAllButton; }
+		[[nodiscard]] auto feedback_ask_all_again_button() const noexcept -> QPushButton* { return FeedbackAskAllAgainButton; }
+		void               open_feedback_report();
+		void               set_feedback_chat_dispatch(std::function<void(core::follow_up_subject)> aOpen);
+		/// \brief The subject of the item a feedback chat's key names, as the
+		/// report holds it now; none when the key is no item's of this report.
+		[[nodiscard]] auto feedback_chat_subject(const std::string& aKey) const -> std::optional<core::follow_up_subject>;
+		/// \brief Puts a feedback chat's proposed reply where the item's reply
+		/// waits unsent: a conversation's among the pull request's replies.
+		/// \return False when the key names no conversation of this report,
+		/// or nothing takes replies; the words are then left with the caller.
+		auto draft_feedback_chat_reply(const std::string& aKey, const QString& aText) -> bool;
+		/// \brief The unsent reply a feedback chat's proposal would replace:
+		/// the conversation's, as Replies holds it, or empty with none; none
+		/// when the key names no item of this report that takes a reply.
+		[[nodiscard]] auto feedback_chat_reply_text(const std::string& aKey) const -> std::optional<std::string>;
+		/// \brief Shows the lines of the candidate a feedback chat's item is on, when they are placed.
+		void               reveal_feedback_chat(const std::string& aKey);
 		[[nodiscard]] auto feedback_head_shown() const noexcept -> const core::feedback_head& { return FeedbackHeadShown; }
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). The accepted read of the
 		/// viewer's own pull request, as Feedback needs it, or none. Feedback
@@ -3892,21 +3922,41 @@ namespace bpr::qt {
 		void                                    present_address_feedback_offer();
 		void                                    present_author_feedback();
 		void                                    open_feedback_tab();
-		void                                    follow_address_feedback();
-		void                                    open_author_destination(const core::queue_item& aItem, author_destination aDestination);
-		void                                    offer_babysat_folder(const core::queue_item& aItem);
-		void                                    observe_babysat_feedback(bool aRunning);
-		std::optional<core::pull_request_ref>   ConflictWanted;
-		std::optional<core::babysat_workflow>   LastWorkflow;
-		std::uint64_t                           DeliveredFeedbackRun = 0U;
-		[[nodiscard]] auto                      feedback_tab_offered() const -> bool;
-		std::map<QString, review_modality>      ModeLeftIn;
-		QString                                 AuthorOpenedFor;
-		QString                                 LocalOpenedFor;
-		QString                                 AuthorFilePickedFor;
-		QString                                 AuthorComparisonPickedFor;
-		bool                                    AuthorPicking  = false;
-		bool                                    AuthorApplying = false;
+		/// [[BPR-2634]]. The report's tab, the asks and an item's chat.
+		void                                         close_feedback_report();
+		[[nodiscard]] auto                           feedback_report_title() const -> QString;
+		void                                         set_feedback_reading_limit(std::optional<std::uint32_t> aLimit);
+		void                                         suggest_feedback(const std::string& aItem);
+		void                                         suggest_all_feedback(bool aAgain);
+		void                                         chat_feedback(const std::string& aItem);
+		void                                         present_feedback_suggestions();
+		QWidget*                                     AuthorFeedbackSummary     = nullptr;
+		QLabel*                                      FeedbackSummaryStage      = nullptr;
+		QLabel*                                      FeedbackSummaryCounts     = nullptr;
+		QLabel*                                      FeedbackSummaryHead       = nullptr;
+		QPushButton*                                 FeedbackOpenReportButton  = nullptr;
+		QLabel*                                      FeedbackTitle             = nullptr;
+		QPushButton*                                 FeedbackAskAllButton      = nullptr;
+		QPushButton*                                 FeedbackAskAllAgainButton = nullptr;
+		std::vector<QWidget*>                        FeedbackMeasured;
+		std::optional<std::uint32_t>                 FeedbackReadingLimit;
+		bool                                         FeedbackReportShown = false;
+		std::function<void(core::follow_up_subject)> FeedbackChatDispatch;
+		void                                         follow_address_feedback();
+		void                                         open_author_destination(const core::queue_item& aItem, author_destination aDestination);
+		void                                         offer_babysat_folder(const core::queue_item& aItem);
+		void                                         observe_babysat_feedback(bool aRunning);
+		std::optional<core::pull_request_ref>        ConflictWanted;
+		std::optional<core::babysat_workflow>        LastWorkflow;
+		std::uint64_t                                DeliveredFeedbackRun = 0U;
+		[[nodiscard]] auto                           feedback_tab_offered() const -> bool;
+		std::map<QString, review_modality>           ModeLeftIn;
+		QString                                      AuthorOpenedFor;
+		QString                                      LocalOpenedFor;
+		QString                                      AuthorFilePickedFor;
+		QString                                      AuthorComparisonPickedFor;
+		bool                                         AuthorPicking  = false;
+		bool                                         AuthorApplying = false;
 		/// Author's surface is the one applied.
 		bool AuthorShown = false;
 		/// The centre's Edit page holder and the draft's notice row holder.

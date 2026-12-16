@@ -1879,13 +1879,17 @@ namespace bpr::qt {
 	auto workbench_window::text_zoom_anchor() const -> QWidget*
 	{
 		const auto* const focus = QApplication::focusWidget();
-		for (auto* const part : { static_cast<QWidget*>(ItemSideChat), static_cast<QWidget*>(ReportView), TourDocument, DiscussPage, static_cast<QWidget*>(Drawers[1].Panel) }) {
+		for (auto* const part : { static_cast<QWidget*>(ItemSideChat), static_cast<QWidget*>(ReportView), AuthorFeedbackPage, TourDocument, DiscussPage, static_cast<QWidget*>(Drawers[1].Panel) }) {
 			if (part != nullptr && part->isVisible() && focus != nullptr && (part == focus || part->isAncestorOf(focus))) {
 				return part;
 			}
 		}
 		if (CentreStack != nullptr && DiscussPage != nullptr && CentreStack->currentWidget() == DiscussPage) {
 			return DiscussPage;
+		}
+		// [[BPR-2634]]. Feedback's report is the report in front.
+		if (FeedbackReportShown && AuthorFeedbackPage != nullptr && AuthorFeedbackPage->isVisible()) {
+			return AuthorFeedbackPage;
 		}
 		if (ReportShown && ReportView != nullptr && ReportView->isVisible()) {
 			return ReportView;

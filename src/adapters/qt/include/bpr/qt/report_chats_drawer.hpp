@@ -61,6 +61,9 @@ namespace bpr::qt {
 
 		/// \brief A report's words: the default.
 		[[nodiscard]] static auto report_words() -> report_chats_words;
+		/// \brief [[BPR-2634]]. The words beside Feedback's report, whose
+		/// items' chats these are.
+		[[nodiscard]] static auto feedback_words() -> report_chats_words;
 		/// \brief RFC-BPR-0133. A tour's words.
 		[[nodiscard]] static auto tour_words() -> report_chats_words;
 		void                      set_words(report_chats_words aWords);

@@ -523,13 +523,16 @@ namespace bpr::qt {
 		// The tray: Comments and Tour hold the draft's. RFC-BPR-0127: the
 		// draft's notes are its Comments, until the pull request has its own.
 		if (TrayTabs != nullptr) {
-			if (local && TrayTabs->currentIndex() == tray_comments_tab) {
+			// [[BPR-2634]]. Beside a report (Feedback's is one) the first tab
+			// holds the report's chats and stays: turning from it here moved
+			// Author's own row to Tour behind the report.
+			if (local && TrayTabs->currentIndex() == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report) {
 				TrayTabs->setCurrentIndex(tray_tour_tab);
 			}
 			// [[BPR-2629]]. Author's own page stays: apply_author_surface below
 			// settles it. Going through the tray's page and back hid it on
 			// every presentation, and keyboard focus left its row.
-			const auto authors = TrayPages != nullptr && TrayPages->currentWidget() != nullptr && (TrayPages->currentWidget() == AuthorWorkflowHolder || TrayPages->currentWidget() == AuthorFeedbackPage);
+			const auto authors = TrayPages != nullptr && TrayPages->currentWidget() != nullptr && (TrayPages->currentWidget() == AuthorWorkflowHolder || TrayPages->currentWidget() == AuthorFeedbackSummary);
 			if (TrayPages != nullptr && !authors) {
 				const auto index = TrayTabs->currentIndex();
 				if (local && index == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report) {

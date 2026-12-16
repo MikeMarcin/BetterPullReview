@@ -163,6 +163,7 @@ add_library(
         src/feedback_response.cpp
         src/feedback_result.cpp
         src/feedback_workflow.cpp
+        src/feedback_report.cpp
         src/feedback_items.cpp
         src/babysat_status.cpp
         src/babysitting.cpp

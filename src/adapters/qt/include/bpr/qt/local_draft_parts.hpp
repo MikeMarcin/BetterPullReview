@@ -8,6 +8,7 @@
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_replies.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
@@ -85,9 +86,13 @@ namespace bpr::qt {
 		/// Accept the proposals of these items of the list shown; and Stop the
 		/// question with the agent. Without EvaluateFeedback the control is
 		/// absent.
-		std::function<bool()>                                                            FeedbackAgentReady;
-		std::function<void(core::feedback_evaluation_brief)>                             EvaluateFeedback;
-		std::function<std::size_t(const core::feedback_list&, std::vector<std::string>)> AcceptFeedback;
+		std::function<bool()>                                FeedbackAgentReady;
+		std::function<void(core::feedback_evaluation_brief)> EvaluateFeedback;
+		/// [[BPR-2634]]. Ask for a suggestion, for one item or for all: the
+		/// core's plan of what the ask covers and the brief for its items.
+		/// Without it the controls are absent.
+		std::function<void(core::feedback_suggestion_plan, core::feedback_evaluation_brief)> SuggestFeedback;
+		std::function<std::size_t(const core::feedback_list&, std::vector<std::string>)>     AcceptFeedback;
 		/// RFC-BPR-0145 ([[BPR-2571]]). An answer to Needs your answer.
 		std::function<void(std::string, std::string)> AnswerFeedback;
 		std::function<void()>                         StopAsking;
@@ -228,6 +233,9 @@ namespace bpr::qt {
 		/// \brief Whether the composed evaluation runner has a selected eligible agent.
 		[[nodiscard]] auto feedback_agent_ready() const -> bool;
 		void               evaluate_feedback(core::feedback_evaluation_brief aBrief);
+		/// \brief [[BPR-2634]]. Ask for a suggestion, through the dispatch.
+		[[nodiscard]] auto suggestions_offered() const -> bool;
+		void               suggest_feedback(core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief);
 		auto               accept_feedback(const core::feedback_list& aList, std::vector<std::string> aItems) -> std::size_t;
 		void               answer_feedback(std::string aItem, std::string aText);
 		void               stop_asking();

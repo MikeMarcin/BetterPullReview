@@ -1,5 +1,6 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
+#include "../support/document_tab_stand_in.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
@@ -8,8 +9,11 @@
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/application/writing_hooks.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
@@ -74,6 +78,16 @@
 /// plan is a link that opens and selects those lines of the candidate; each
 /// item's Select box is the selection a card click makes, and with items
 /// selected the press evaluates those alone ("Evaluate N selected").
+///
+/// [[BPR-2634]]: Feedback is a report in a document tab. Author's Feedback
+/// tab holds a summary and Open Feedback Report; the report stands where the
+/// comparison stands, named for its pull request. Each item's Ask for a
+/// suggestion is one read-only question about that item, whose answer joins
+/// the evaluation and leaves every other item's suggestion as it was. Ask for
+/// all is one request for every item with no decision and no suggestion; Ask
+/// Again for Every Item asks about them all. While a request runs the page
+/// says so, and a run that gives no answer leaves the evaluation as it was.
+/// No disposition changes until I accept one.
 
 namespace {
 	using namespace bpr;
@@ -198,6 +212,8 @@ namespace {
 		/// When set, the next run answers this instead of the fixture agent;
 		/// an empty text is no answer at all.
 		std::optional<std::string> Canned;
+		/// [[BPR-2634]]. Called while a run is with the agent, before it answers.
+		std::function<void()> DuringRun;
 
 		session(const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const std::filesystem::path& aWorktree, const QString& aAgent)
 		{
@@ -205,11 +221,17 @@ namespace {
 			// A look may ask for a taller window, so more of Feedback's column shows.
 			Window->resize(1280, std::max(860, qEnvironmentVariableIntValue("BPR_FEEDBACK_LOOK_HEIGHT")));
 			Window->show();
+			// [[BPR-2634]]. The window's tab host, as the application composes
+			// it: Feedback's report is a document's tab.
+			tests::stand_in_for_document_tabs(*Window);
 			Drafts = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ }, &Lanes);
 			Drafts->set_folder_chooser([chosen = QString::fromStdString(aWorktree.string())] { return chosen; });
 			Drafts->set_agent(
 				[this, aAgent](const application::local_draft_agent_run& aRun, const std::stop_token) {
 					Runs.push_back(aRun);
+					if (DuringRun) {
+						DuringRun();
+					}
 					if (auto canned = std::exchange(Canned, std::nullopt)) {
 						return canned->empty() ? application::local_draft_agent_answer{ .Answered = false, .Failure = "The agent stopped." }
 											   : application::local_draft_agent_answer{ .Answered = true, .Text = *canned };
@@ -236,6 +258,7 @@ namespace {
 		{
 			Drafts->shutdown();
 			settle(Lanes);
+			Window->set_document_tab_dispatch({ });
 		}
 
 		session(const session&)                    = delete;
@@ -292,6 +315,7 @@ namespace {
 			}
 			settle(aSession.Lanes);
 			expect(window.showing_local_draft() && window.author_tabs()->currentIndex() == 3, "the header reopens the associated draft on Feedback");
+			expect(window.feedback_report_shown() && window.author_feedback_page()->isVisible(), "BPR-2634: Address feedback opens the report itself");
 		};
 		open("elsewhere.example", false);
 		expect(aSession.Runs.size() == before, "a stale cross-host press does not evaluate the opened draft");
@@ -336,6 +360,27 @@ try {
 	tabs->setCurrentIndex(3);
 	settle(s.Lanes);
 	expect(window.feedback_shown().Items.size() == 4U, "four items to answer");
+	// [[BPR-2634]]. Author's Feedback tab is a summary; the report is a
+	// document's tab, opened from it, standing where the comparison stood.
+	{
+		auto* const summary = window.author_feedback_summary();
+		auto* const report  = window.author_feedback_page();
+		auto* const open    = window.feedback_open_report_button();
+		expect(summary != nullptr && summary->isVisibleTo(window.conversations_drawer()) && !window.feedback_report_shown() && !report->isVisible(),
+			   "BPR-2634: the drawer's Feedback tab is a summary, not the items");
+		expect(open != nullptr && open->isVisibleTo(summary) && open->text() == QStringLiteral("Open Feedback Report")
+				   && summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryCounts"))->text() == QStringLiteral("4 to answer."),
+			   "BPR-2634: the summary counts the items and offers the report");
+		open->click();
+		settle(s.Lanes);
+		const auto& strip  = window.document_tabs()->tabs();
+		const auto  active = std::ranges::find(strip, true, &qt::document_tab_presentation::Active);
+		expect(window.feedback_report_shown() && report->isVisible() && report->isVisibleTo(window.document_column()) && !window.comparison_surface()->isVisible(),
+			   "BPR-2634: the report stands in the document column in place of the comparison");
+		expect(active != strip.end() && active->Report && active->Name == QStringLiteral("Feedback on #7"), "BPR-2634: its tab is named for the pull request");
+		expect(report->width() > window.conversations_drawer()->width(), "BPR-2634: the report has the document's width, not the drawer's");
+		capture(window, QStringLiteral("feedback-report-tab"));
+	}
 	auto other = source(false);
 	other.Host = "elsewhere.example";
 	window.set_feedback_source(std::move(other));
@@ -487,11 +532,17 @@ try {
 	expect(revealed && revealed->Path == "src/parser.cpp" && revealed->Last == revealed->First + 1U
 			   && read(plan).contains(QStringLiteral("src/parser.cpp:%1-%2</a>").arg(revealed->First).arg(revealed->Last)),
 		   "AC2: the link selects the lines it names");
+	// [[BPR-2634]]. A local draft's file has no tab of its own: the lines
+	// take the report's place, and Open Feedback Report brings it back.
+	expect(!window.feedback_report_shown() && !feedback->isVisible() && window.comparison_surface()->isVisible(), "BPR-2634: the lines show in place of the report");
 	window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
 	settle(s.Lanes);
 	tabs->setCurrentIndex(3);
 	settle(s.Lanes);
-	expect(feedback->isVisible(), "back on Feedback");
+	expect(window.author_feedback_summary()->isVisibleTo(window.conversations_drawer()), "BPR-2634: Author's Feedback tab shows its summary beside the code");
+	window.feedback_open_report_button()->click();
+	settle(s.Lanes);
+	expect(window.feedback_report_shown() && feedback->isVisible(), "back on Feedback");
 
 	// Accept on one item, then Accept all; the hand-set disposition is kept.
 	auto* const accept = feedback->findChild<QPushButton*>(QStringLiteral("workbenchFeedbackAccept"));
@@ -722,6 +773,171 @@ try {
 	settle(s.Lanes);
 	expect(window.feedback_shown().Resolved == 1U && window.feedback_shown().Items.size() == 4U && box(QStringLiteral("thread:T1")) == nullptr,
 		   "RFC-BPR-0122 AC06: a resolved conversation leaves the cards and remains in the count");
+
+	// [[BPR-2634]]. Ask for a suggestion on one item, Ask for all, and Ask
+	// Again for Every Item: each one request of the core's, run by the host
+	// as one read-only question, its answer joined to the evaluation.
+	{
+		auto asked    = core::feedback_source{ .Host = "github.com", .Repository = "acme/parser", .Number = 7U, .Viewer = "author", .Head = std::string(40U, 'e'), .ThreadsRead = true };
+		asked.Threads = {
+			{ .Id = "S1", .Path = "src/parser.cpp", .Line = 1U, .Posts = { { .Id = "s1", .Author = "reviewer", .Body = "nit: Name this for what it counts." } } },
+			{ .Id = "S2", .Path = "src/parser.cpp", .Line = 2U, .Posts = { { .Id = "s2", .Author = "reviewer", .Body = "issue: This returns before the count is kept." } } },
+			{ .Id = "S3", .Path = "src/parser.cpp", .Line = 3U, .Posts = { { .Id = "s3", .Author = "second-reviewer", .Body = "question: Should an empty input be an error?" } } },
+		};
+		asked.Reviews = { { .Id = "RS", .Author = "reviewer", .Body = "Two things before this goes in.", .Kind = core::feedback_review_kind::changes_requested } };
+		asked.Checks  = { { .Name = "lint", .Run = "lint-1", .Commit = asked.Head, .Required = true, .Failed = true } };
+		window.set_feedback_source(asked);
+		settle(s.Lanes);
+		expect(window.feedback_report_shown() && feedback->isVisible() && window.feedback_shown().Items.size() == 5U, "BPR-2634: five items on the report");
+		const auto ask = [&](const QString& aItem) -> QPushButton* {
+			for (auto* const found : feedback->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk"))) {
+				if (found->property("bprFeedbackItem").toString() == aItem) {
+					return found;
+				}
+			}
+			return nullptr;
+		};
+		const auto proposal = [&](const std::string_view aItem) -> const core::feedback_proposal* {
+			const auto& made  = s.draft().Evaluation->Proposals;
+			const auto  found = std::ranges::find(made, aItem, &core::feedback_proposal::Item);
+			return found == made.end() ? nullptr : &*found;
+		};
+		const auto  asks     = feedback->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk"));
+		auto* const askAll   = window.feedback_ask_all_button();
+		auto* const askAgain = window.feedback_ask_all_again_button();
+		expect(asks.size() == 5 && std::ranges::all_of(asks, [](const QPushButton* aButton) {
+				   return aButton->text() == QStringLiteral("Ask for a suggestion") && aButton->isEnabled() && qt::agent_run_control(*aButton);
+			   }),
+			   "BPR-2634: every item offers Ask for a suggestion, as an agent control");
+		expect(askAll != nullptr && askAll->isVisibleTo(feedback) && askAll->isEnabled() && askAll->text() == QStringLiteral("Ask for all (5)") && qt::agent_run_control(*askAll),
+			   "BPR-2634: the report offers one ask for every item");
+		expect(askAgain != nullptr && !askAgain->isVisibleTo(feedback), "BPR-2634: with nothing decided or suggested there is nothing to ask again");
+
+		// One item: one read-only question about it alone.
+		auto during = std::optional<core::feedback_suggestion_request>{ };
+		auto words  = QString{ };
+		s.DuringRun = [&] {
+			during = window.local_draft()->projection().Suggesting;
+			words  = ask(QStringLiteral("thread:S2"))->text() + QStringLiteral("|") + askAll->text();
+		};
+		auto runs = s.Runs.size();
+		ask(QStringLiteral("thread:S2"))->click();
+		settle(s.Lanes);
+		expect(s.Runs.size() == runs + 1U, "BPR-2634: one run for one item's suggestion");
+		expect(during && during->Scope == core::feedback_suggestion_scope::item && during->Id != 0U && during->Asked.size() == 1U && during->Asked.front().Item == "thread:S2"
+				   && words == QStringLiteral("Asking…|Ask for all (5)"),
+			   "BPR-2634: while it runs the request is in force and its item says Asking…");
+		const auto firstRequest = during->Id;
+		expect(s.Runs.back().Path == core::agent_run_path::address_feedback_run && !s.Runs.back().Change && !s.Runs.back().Git
+				   && s.Runs.back().Prompt.find("1 item") != std::string::npos && s.Runs.back().Prompt.find("\"item\":\"thread:S2\"") != std::string::npos
+				   && s.Runs.back().Prompt.find("\"item\":\"thread:S1\"") == std::string::npos && s.Runs.back().Prompt.find("\"item\":\"thread:S3\"") == std::string::npos,
+			   "BPR-2634: the question is read-only and about that item alone");
+		expect(!window.local_draft()->projection().Suggesting && proposal("thread:S2") != nullptr && core::disposition_of(proposal("thread:S2")->Verdict).has_value()
+				   && proposal("thread:S3") == nullptr && proposal("thread:T3") != nullptr && !s.item("thread:S2").Disposition,
+			   "BPR-2634: its suggestion joins the evaluation as a proposal; the others' stay, and no disposition changed");
+		expect(ask(QStringLiteral("thread:S2"))->text() == QStringLiteral("Ask again") && ask(QStringLiteral("thread:S1"))->text() == QStringLiteral("Ask for a suggestion")
+				   && askAll->text() == QStringLiteral("Ask for all (4)") && askAgain->isVisibleTo(feedback) && askAgain->text() == QStringLiteral("Ask again for all (5)"),
+			   "BPR-2634: the suggested item offers Ask again, Ask for all leaves it out, and Ask again for all covers it");
+		const auto suggested = *proposal("thread:S2");
+		capture(window, QStringLiteral("feedback-report-suggestion"));
+
+		// An item I decided is left out too.
+		page->set_feedback_disposition("thread:S1", core::feedback_disposition::reply_only, "s1");
+		settle(s.Lanes);
+		expect(askAll->text() == QStringLiteral("Ask for all (3)"), "BPR-2634: Ask for all leaves out an item I decided");
+
+		// Ask for all: one request, one run, for the three items left.
+		during.reset();
+		s.DuringRun = [&] {
+			during = window.local_draft()->projection().Suggesting;
+			words  = ask(QStringLiteral("thread:S3"))->text() + QStringLiteral("|") + ask(QStringLiteral("thread:S2"))->text() + QStringLiteral("|") + askAll->text();
+		};
+		runs = s.Runs.size();
+		askAll->click();
+		settle(s.Lanes);
+		expect(s.Runs.size() == runs + 1U, "BPR-2634: Ask for all is one run");
+		expect(during && during->Scope == core::feedback_suggestion_scope::all && !during->Again && during->Id > firstRequest && during->Asked.size() == 3U
+				   && words == QStringLiteral("Asking…|Ask again|Asking about 3 items…"),
+			   "BPR-2634: one request with its own identity covers the three items, and only they say Asking…");
+		const auto& batch = s.Runs.back().Prompt;
+		expect(batch.find("3 items") != std::string::npos && batch.find("\"item\":\"thread:S3\"") != std::string::npos && batch.find("\"item\":\"review:RS\"") != std::string::npos
+				   && batch.find("\"item\":\"check:lint\"") != std::string::npos && batch.find("\"item\":\"thread:S1\"") == std::string::npos
+				   && batch.find("\"item\":\"thread:S2\"") == std::string::npos,
+			   "BPR-2634: the decided item and the suggested item are not asked about again");
+		expect(proposal("thread:S2") != nullptr && *proposal("thread:S2") == suggested, "BPR-2634: an item not asked about keeps its suggestion");
+		const auto answeredNow = static_cast<int>(proposal("thread:S3") != nullptr) + static_cast<int>(proposal("review:RS") != nullptr) + static_cast<int>(proposal("check:lint") != nullptr);
+		expect(answeredNow >= 2 && proposal("thread:S3") != nullptr && proposal("thread:S3")->Reason.find("thread:S3") != std::string::npos
+				   && s.item("thread:S1").Disposition == core::feedback_disposition::reply_only && !s.item("thread:S3").Disposition && !s.item("review:RS").Disposition,
+			   "BPR-2634: each item asked about shows its own suggestion and reason, and no disposition changed");
+		// What is left to ask is the core's plan: the items the agent left
+		// out, or with none, every item again.
+		const auto left = core::plan_feedback_suggestions(window.feedback_shown(), s.draft().Evaluation, false);
+		expect(askAgain->isVisibleTo(feedback) && askAgain->isEnabled() && askAgain->text() == QStringLiteral("Ask again for all (5)")
+				   && (left ? askAll->isVisibleTo(feedback) && askAll->text() == QStringLiteral("Ask for all (%1)").arg(left->Items.size()) : !askAll->isVisibleTo(feedback)),
+			   "BPR-2634: Ask for all names what is left to ask, and with nothing left only Ask again for all stands");
+		capture(window, QStringLiteral("feedback-report-ask-for-all"));
+
+		// Each suggestion has its own Accept; Accept all takes every one
+		// still undecided and keeps the disposition I set.
+		auto* const acceptAll = window.feedback_accept_all_button();
+		const auto  undecided = core::accept_all_candidates(s.draft().Evaluation, window.feedback_shown()).size();
+		expect(undecided >= 3U && acceptAll->isVisibleTo(feedback) && acceptAll->text() == QStringLiteral("Accept all (%1)").arg(undecided)
+				   && feedback->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackAccept")).size() == static_cast<qsizetype>(undecided),
+			   "BPR-2634: each suggestion has its Accept, and Accept all counts them");
+		acceptAll->click();
+		settle(s.Lanes);
+		expect(s.item("thread:S2").Disposition == core::disposition_of(suggested.Verdict) && s.item("thread:S1").Disposition == core::feedback_disposition::reply_only
+				   && s.item("thread:S3").Disposition.has_value() && !acceptAll->isVisibleTo(feedback),
+			   "BPR-2634: accepting takes the suggestions and keeps the one I set");
+
+		// A run that gives no answer leaves the evaluation as it was.
+		const auto before = s.draft().Evaluation;
+		s.DuringRun       = { };
+		s.Canned          = std::string{ };
+		runs              = s.Runs.size();
+		askAgain->click();
+		settle(s.Lanes);
+		expect(s.Runs.size() == runs + 1U && s.draft().Evaluation == before && !window.local_draft()->projection().Suggesting && askAgain->isEnabled()
+				   && askAgain->text() == QStringLiteral("Ask again for all (5)"),
+			   "BPR-2634: no answer leaves every suggestion as it was, and the request is over");
+
+		// Ask again for all: all five in one request, the decided ones
+		// included. Only the asked items' suggestions are replaced.
+		during.reset();
+		s.DuringRun = [&] {
+			during = window.local_draft()->projection().Suggesting;
+			words  = askAgain->text();
+		};
+		s.Canned = std::string{ "Only one of them changes.\n\n```bpr-feedback-evaluation\n{\"items\": [{\"item\": \"thread:S3\", \"disposition\": \"wont_change\", \"reason\": \"An empty input is valid here.\"}]}\n```" };
+		runs     = s.Runs.size();
+		askAgain->click();
+		settle(s.Lanes);
+		expect(s.Runs.size() == runs + 1U && during && during->Again && during->Scope == core::feedback_suggestion_scope::all && during->Asked.size() == 5U
+				   && words == QStringLiteral("Asking about 5 items…") && s.Runs.back().Prompt.find("5 items") != std::string::npos,
+			   "BPR-2634: asking again covers every item in one request");
+		expect(proposal("thread:S3") != nullptr && proposal("thread:S3")->Verdict == core::feedback_verdict::wont_change && proposal("thread:S2") == nullptr && proposal("thread:T3") != nullptr,
+			   "BPR-2634: the asked items take the new answer; an item not asked about keeps its own");
+		expect(s.item("thread:S2").Disposition == core::disposition_of(suggested.Verdict) && s.item("thread:S1").Disposition == core::feedback_disposition::reply_only,
+			   "BPR-2634: asking again changes no decision");
+		s.DuringRun = { };
+
+		// Chat on an item opens the report's item chat on that item.
+		auto subjects = std::vector<core::follow_up_subject>{ };
+		window.set_feedback_chat_dispatch([&subjects](core::follow_up_subject aSubject) { subjects.push_back(std::move(aSubject)); });
+		settle(s.Lanes);
+		auto* chat = static_cast<QPushButton*>(nullptr);
+		for (auto* const found : feedback->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemChat"))) {
+			chat = found->property("bprFeedbackItem").toString() == QStringLiteral("thread:S3") ? found : chat;
+		}
+		expect(chat != nullptr && chat->isVisibleTo(feedback) && feedback->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemChat")).size() == 5, "BPR-2634: every item offers Chat");
+		chat->click();
+		settle(s.Lanes);
+		expect(subjects.size() == 1U && subjects.front().Key == core::feedback_chat_key("thread:S3") && subjects.front().Kind == core::follow_up_subject_kind::thread && subjects.front().Replies
+				   && subjects.front().Path == "src/parser.cpp" && subjects.front().Thread.size() == 1U && core::valid(subjects.front()),
+			   "BPR-2634: Chat hands the item to the item chat as its subject");
+		window.set_feedback_chat_dispatch({ });
+		settle(s.Lanes);
+	}
 
 	test_header_press(s);
 
