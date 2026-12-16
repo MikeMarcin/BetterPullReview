@@ -2927,7 +2927,12 @@ namespace bpr::e2e::large_review {
 			} else if (report.UnavailableCourse) {
 				enter_review(*application, report, budget);
 				const auto limitedPath = report.Extended.PathologicalCourse ? QStringLiteral("generated/table.inc") : QStringLiteral("large/comparison.cpp");
-				require(measure_wait(*application, budget, report, "unavailable_file_selection", [&] { select_file(window, limitedPath); }, [&] { return selected(surface, limitedPath) && quiet(*application) && !window.grab().isNull(); }), "unavailable selection timed out");
+				// [[BPR-2526]]. The settled window is drawn once, inside the timed
+				// interval: in the readiness check it was drawn in the timer and
+				// again in the recheck after it, both in the phase's last gap.
+				auto limitedFrame = QPixmap{ };
+				require(measure_wait(*application, budget, report, "unavailable_file_selection", [&] { select_file(window, limitedPath); }, [&] { return selected(surface, limitedPath) && quiet(*application); }, { }, [&] { limitedFrame = window.grab(); }), "unavailable selection timed out");
+				require(!limitedFrame.isNull(), "the unavailable selection did not render");
 				const auto alignment   = surface.current_result()->Alignment;
 				const auto limitedFile = std::ranges::find(manifest.files, limitedPath.toStdString(), &fixture_file::path);
 				require(limitedFile != manifest.files.end() && alignment.Key.LeftBlob == core::parse_git_blob_oid(limitedFile->base.oid)
