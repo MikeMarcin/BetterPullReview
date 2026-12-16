@@ -190,6 +190,21 @@ namespace {
 			   "the three pages are the report's chats' own decision");
 	}
 
+	/// [[BPR-2653]]. The owner, 2026-12-16: "I'm not sure that the tour
+	/// drawer tab or feedback drawer tab justify their existence anymore",
+	/// and "in author that is, in review tour tab is still fine." Author's
+	/// drawer has no Tour tab, so a tour is followed in Review.
+	void a_tour_is_followed_in_review()
+	{
+		for (const auto mode : { author_mode::overview, author_mode::review, author_mode::discuss, author_mode::author }) {
+			expect(tour_follow_mode(mode, false) == author_mode::review, std::string{ stable_name(mode) } + ": Start tour, a link and Open in tour follow in Review");
+		}
+		expect(tour_follow_mode(author_mode::author, true) == author_mode::author, "a stop's place pressed in the tour's own tab keeps Author: the author is writing");
+		for (const auto mode : { author_mode::overview, author_mode::review, author_mode::discuss }) {
+			expect(tour_follow_mode(mode, true) == author_mode::review, std::string{ stable_name(mode) } + ": the tour's tab stands in Author alone, so a place pressed anywhere else is the follower's");
+		}
+	}
+
 	void the_workflow_row()
 	{
 		expect(!decide_tour_workflow_row(nullptr, std::nullopt).Shown, "no Review tour row where tour writing is not offered");
@@ -235,6 +250,7 @@ auto main() -> int
 	the_drawers_tour_tab();
 	the_tours_chats_in_brief();
 	a_chats_key();
+	a_tour_is_followed_in_review();
 	the_workflow_row();
 	std::cout << "tour authoring core tests passed\n";
 	return EXIT_SUCCESS;

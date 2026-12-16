@@ -27,6 +27,18 @@
 /// here: which context the drawer is in, which tabs it has, which one is in
 /// front, and where a tab asked for goes when the context does not hold it.
 /// Pure.
+///
+/// [[BPR-2653]]. The owner, 2026-12-16, of Author's own row (Workflow, Tour,
+/// Agent and, for a draft on GitHub, Feedback): "I'm not sure that the tour
+/// drawer tab or feedback drawer tab justify their existence anymore. Both
+/// could just be opened from a button in workflow I think." And: "in author
+/// that is, in review tour tab is still fine." So beside the code Author's
+/// drawer is Workflow and Agent, whatever the tour is; the tour's tab and
+/// Feedback's report are opened from Workflow's own rows
+/// (`with_tour_row`, `with_feedback_row`). Review keeps its Tour tab, for
+/// the reader who follows a tour and for the author who reads theirs there.
+/// A document's drawer is unchanged: a report's chats beside the report, the
+/// tour's chats beside the tour's tab.
 namespace bpr::core {
 	/// \brief What the right drawer stands beside.
 	enum class drawer_context : std::uint8_t {
@@ -56,6 +68,7 @@ namespace bpr::core {
 		/// Author's checklist.
 		workflow,
 		/// The tour: to follow beside the code, its chats beside its tab.
+		/// [[BPR-2653]]: never beside the code in Author.
 		tour,
 		agent,
 		/// The chats about the report in front.
@@ -102,9 +115,10 @@ namespace bpr::core {
 
 	/// \brief Decides the drawer's tabs.
 	/// \details Beside a report: Chats alone. Beside the tour's tab: Tour
-	/// alone. Beside the code: Workflow, Tour and Agent in Author, and
-	/// Comments, Tour and Agent in every other mode, with Tour only while it
-	/// holds something (`tour_drawer_content::nothing`: no Tour tab).
+	/// alone. Beside the code: Workflow and Agent in Author ([[BPR-2653]]: no
+	/// Tour tab there, whatever the tour is), and Comments, Tour and Agent in
+	/// every other mode, with Tour only while it holds something
+	/// (`tour_drawer_content::nothing`: no Tour tab).
 	[[nodiscard]] auto decide_drawer_tabs(const drawer_tab_facts& aFacts) noexcept -> drawer_tabs;
 
 	/// \brief The tab in front.
@@ -144,6 +158,11 @@ namespace bpr::core {
 	/// code's context, never shown beside the document, and a person's
 	/// gesture for it brings a file's tab in front, so the tab asked for is
 	/// seen. Nothing but a gesture takes a reader out of a document.
+	///
+	/// [[BPR-2653]]. One tab is asked for beside the code and not turned to:
+	/// Tour in Author, whose row has none. It is remembered for the mode
+	/// that has it and nothing turns; a window that means to follow a tour
+	/// goes to Review first.
 	[[nodiscard]] auto route_drawer_tab(const drawer_tabs& aTabs, drawer_tab aWanted, drawer_tab_ask aAsk) noexcept -> drawer_tab_route;
 
 	/// \brief The file's tab that comes in front when a gesture leaves the

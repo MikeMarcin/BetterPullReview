@@ -71,6 +71,7 @@
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
 #include "bpr/core/feedback_result.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/review_role.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -82,6 +83,7 @@
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
@@ -148,60 +150,10 @@ namespace bpr::qt {
 		if (AuthorTabs == nullptr || TrayPages == nullptr) {
 			return;
 		}
-		// The tab: last in Author's row, shown only for a draft associated
-		// with a pull request (`feedback_tab_offered`).
-		const auto index = AuthorTabs->addTab(tr("Feedback"));
-		AuthorTabs->setTabToolTip(index, tr("The pull request's review, answered from your worktree. Nothing here changes GitHub."));
-		AuthorTabs->setTabVisible(index, false);
-		// [[BPR-2634]]. The drawer's tab holds a summary and the way to the
-		// report; the report itself stands where the comparison stands.
-		AuthorFeedbackSummary = new QWidget{ TrayPages };
-		AuthorFeedbackSummary->setObjectName(QStringLiteral("workbenchAuthorFeedbackSummary"));
-		AuthorFeedbackSummary->setAccessibleName(tr("Feedback"));
-		{
-			auto* const told = new QVBoxLayout{ AuthorFeedbackSummary };
-			told->setContentsMargins(14, 12, 14, 12);
-			told->setSpacing(6);
-			FeedbackSummaryStage = new QLabel{ AuthorFeedbackSummary };
-			FeedbackSummaryStage->setObjectName(QStringLiteral("workbenchFeedbackSummaryStage"));
-			FeedbackSummaryStage->setTextFormat(Qt::PlainText);
-			FeedbackSummaryStage->setWordWrap(true);
-			auto stageFont = FeedbackSummaryStage->font();
-			stageFont.setWeight(QFont::DemiBold);
-			FeedbackSummaryStage->setFont(stageFont);
-			told->addWidget(FeedbackSummaryStage);
-			FeedbackSummaryCounts = new QLabel{ AuthorFeedbackSummary };
-			FeedbackSummaryCounts->setObjectName(QStringLiteral("workbenchFeedbackSummaryCounts"));
-			FeedbackSummaryCounts->setTextFormat(Qt::PlainText);
-			FeedbackSummaryCounts->setWordWrap(true);
-			told->addWidget(FeedbackSummaryCounts);
-			// The branch's standing, said here too: a recovery task must not
-			// wait behind a tab.
-			FeedbackSummaryHead = new QLabel{ AuthorFeedbackSummary };
-			FeedbackSummaryHead->setObjectName(QStringLiteral("workbenchFeedbackSummaryHead"));
-			FeedbackSummaryHead->setTextFormat(Qt::PlainText);
-			FeedbackSummaryHead->setWordWrap(true);
-			FeedbackSummaryHead->setTextInteractionFlags(Qt::TextSelectableByMouse);
-			FeedbackSummaryHead->hide();
-			told->addWidget(FeedbackSummaryHead);
-			auto* const where = new QLabel{ tr("Feedback is a report beside your code: every item at the page's width, with its chats here while it is in front. Nothing there is sent to GitHub until you publish it."),
-											AuthorFeedbackSummary };
-			where->setObjectName(QStringLiteral("workbenchFeedbackSummaryNote"));
-			where->setTextFormat(Qt::PlainText);
-			where->setWordWrap(true);
-			where->setForegroundRole(QPalette::PlaceholderText);
-			told->addWidget(where);
-			auto* const tools = new QWidget{ AuthorFeedbackSummary };
-			auto* const row   = new detail::wrapping_row{ tools, 6, 6 };
-			row->setContentsMargins(0, 4, 0, 0);
-			FeedbackOpenReportButton = new feedback_parts::decision_button{ tr("Open Feedback Report"), tools };
-			FeedbackOpenReportButton->setObjectName(QStringLiteral("workbenchFeedbackOpenReport"));
-			FeedbackOpenReportButton->setToolTip(tr("Open the feedback as a report where the code stands. It changes nothing and sends nothing."));
-			connect(FeedbackOpenReportButton, &QPushButton::clicked, this, [this] { open_feedback_report(); });
-			row->addWidget(FeedbackOpenReportButton);
-			told->addWidget(tools);
-			told->addStretch(1);
-		}
+		// [[BPR-2634]]. The report stands where the comparison stands.
+		// [[BPR-2653]]. It has no tab in Author's drawer (owner, 2026-12-16:
+		// "Both could just be opened from a button in workflow"): Workflow's
+		// Feedback row says where it stands and opens it (`feedback_row_view`).
 		AuthorFeedbackPage = new QWidget{ ComparisonPage != nullptr ? ComparisonPage : static_cast<QWidget*>(this) };
 		AuthorFeedbackPage->setObjectName(QStringLiteral("workbenchAuthorFeedback"));
 		AuthorFeedbackPage->setAccessibleName(tr("Feedback report"));
@@ -598,7 +550,6 @@ namespace bpr::qt {
 		FeedbackDraftRepliesButton->hide();
 		FeedbackRepliesButton->hide();
 		column->addWidget(footBand);
-		TrayPages->addWidget(AuthorFeedbackSummary);
 		// Where the comparison, an agent's report and the tour's document
 		// stand: shown while the report's tab is in front.
 		if (DocumentColumn != nullptr && DocumentColumn->layout() != nullptr) {
@@ -899,15 +850,42 @@ namespace bpr::qt {
 		if (current_modality() != review_modality::author) {
 			choose_modality(review_modality::author);
 		}
-		AuthorTabs->setTabVisible(author_feedback_tab, true);
-		if (AuthorTabs->currentIndex() != author_feedback_tab) {
-			AuthorTabs->setCurrentIndex(author_feedback_tab);
-		} else {
-			show_author_tab(author_feedback_tab);
+		// [[BPR-2653]]. Author's row has no Feedback tab to turn to: the
+		// drawer is the report's chats once the report is in front, and
+		// Workflow, whose Feedback row opens it again, beside the code.
+		if (AuthorTabs->currentIndex() != author_workflow_tab) {
+			AuthorTabs->setCurrentIndex(author_workflow_tab);
 		}
 		remember_author_mode();
 		// [[BPR-2634]]. Address feedback leads to the report itself.
 		open_feedback_report();
+	}
+
+	auto workbench_window::feedback_open_report_button() const -> QPushButton*
+	{
+		return LocalDraft == nullptr || LocalDraft->workflow() == nullptr ? nullptr : LocalDraft->workflow()->control(QStringLiteral("workbenchFeedbackOpenReport"));
+	}
+
+	auto workbench_window::feedback_row_view() const -> local_draft_feedback_view
+	{
+		// [[BPR-2653]]. What Author's Feedback tab said, for Workflow's row:
+		// the core's row (the stage, what is left, a recovery task), the
+		// read's counts in full and the branch's standing in the window's
+		// words.
+		auto view = local_draft_feedback_view{ };
+		if (AuthorFeedbackPage == nullptr || !feedback_tab_offered()) {
+			return view;
+		}
+		view.Row = core::decide_feedback_workflow_row(true, FeedbackOurs ? &FeedbackShown : nullptr, FeedbackStageShown, FeedbackHeadShown.recovery());
+		if (FeedbackCounts != nullptr) {
+			view.Counts = FeedbackCounts->text();
+		}
+		if (view.Row.Recovery) {
+			const auto words    = feedback_head_words_of(FeedbackHeadShown, QString::fromStdString(LocalDraft->projection().Draft->Branch));
+			view.Standing       = words.State;
+			view.StandingDetail = author_worktree_wrappable(words.Detail);
+		}
+		return view;
 	}
 
 	auto workbench_window::feedback_report_title() const -> QString
@@ -1259,13 +1237,7 @@ namespace bpr::qt {
 			return;
 		}
 		const auto offered = feedback_tab_offered();
-		if (AuthorTabs->isTabVisible(author_feedback_tab) != offered) {
-			AuthorTabs->setTabVisible(author_feedback_tab, offered);
-		}
 		if (!offered) {
-			if (AuthorTabs->currentIndex() == author_feedback_tab) {
-				AuthorTabs->setCurrentIndex(author_workflow_tab);
-			}
 			FeedbackHeadShown = { };
 			FeedbackBuilt     = false;
 			// [[BPR-2634]]. With no associated draft there is no report: its
@@ -1274,6 +1246,8 @@ namespace bpr::qt {
 			// A draft shown again asks again where its conversations are.
 			FeedbackAnchorsAsked.clear();
 			FeedbackAskedFor = 0U;
+			// [[BPR-2653]]. And Workflow has no Feedback row.
+			present_author_mode();
 			return;
 		}
 		const auto& draft = *LocalDraft->projection().Draft;
@@ -1311,14 +1285,12 @@ namespace bpr::qt {
 		FeedbackHeadState->setFont(stateFont);
 		FeedbackHeadState->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
 		FeedbackHeadDetail->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
-		// [[BPR-2634]]. The drawer's summary says the same of the branch.
-		FeedbackSummaryHead->setText(words.Detail.isEmpty() ? words.State : words.State + QStringLiteral("\n") + author_worktree_wrappable(words.Detail));
-		FeedbackSummaryHead->setVisible(!words.State.isEmpty());
-		FeedbackSummaryHead->setPalette(statePalette);
-		FeedbackSummaryHead->setForegroundRole(head.recovery() ? QPalette::WindowText : QPalette::PlaceholderText);
 		present_feedback_items();
 		// Feedback's dispositions show on the replies.
 		present_replies();
+		// [[BPR-2653]]. Workflow's Feedback row says the same in one line,
+		// and a recovery task under it.
+		present_author_mode();
 	}
 
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------
@@ -1909,9 +1881,6 @@ namespace bpr::qt {
 			}
 			FeedbackCounts->setText(counts.isEmpty() ? tr("Nothing to answer.") : counts.join(QStringLiteral(", ")) + QStringLiteral("."));
 		}
-		if (FeedbackSummaryCounts != nullptr) {
-			FeedbackSummaryCounts->setText(FeedbackCounts->text());
-		}
 		// [[BPR-2607]]. A card's face selects while an agent can be asked.
 		const auto selectable = ours && LocalDraft->evaluation_offered();
 		const auto changed    = !FeedbackBuilt || list != FeedbackShown || placements != FeedbackPlacementsShown || draft.Evaluation != FeedbackEvaluationShown
@@ -2078,10 +2047,6 @@ namespace bpr::qt {
 		FeedbackStages->setVisible(aOurs);
 		FeedbackStageRail->setVisible(aOurs);
 		FeedbackStageRail->setToolTip(FeedbackStages->toolTip());
-		// [[BPR-2634]]. The drawer's summary says where the report stands.
-		if (FeedbackSummaryStage != nullptr) {
-			FeedbackSummaryStage->setText(aOurs ? tr("Stage: %1").arg(QString::fromUtf8(core::stage_words(FeedbackStageShown).data())) : tr("Feedback"));
-		}
 
 		// The stage's decision; while the agent works, only Stop.
 		const auto agent    = LocalDraft->feedback_agent_ready();
@@ -2150,6 +2115,8 @@ namespace bpr::qt {
 																	: tr("About the whole proposal. Return sends it; select an item to make it about that item."))
 										  : selected == 1 ? tr("About the 1 selected item. Return sends it.")
 														  : tr("About the %1 selected items. Return sends it.").arg(selected));
+		// [[BPR-2653]]. Workflow's Feedback row follows the stage.
+		present_author_mode();
 	}
 
 	void workbench_window::press_address_feedback(const bool aWithoutAgent)

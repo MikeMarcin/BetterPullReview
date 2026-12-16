@@ -260,13 +260,13 @@ namespace {
 			settle();
 			expect(window.current_modality() == mode, where + ": the mode shows");
 			hides_and_shows(shown, *window.comparison_surface()->right_pane(), where + " with the comparison in front");
-			// Open Feedback Report pressed in Author's Feedback tab: the
-			// keyboard is wherever the press left it.
+			// Open Feedback Report pressed in the Workflow's Feedback row
+			// ([[BPR-2653]]): the keyboard is wherever the press left it.
 			if (mode == qt::review_modality::author) {
-				window.author_tabs()->setCurrentIndex(3);
+				window.author_tabs()->setCurrentIndex(0);
 				settle();
 				auto* const open = window.feedback_open_report_button();
-				expect(open->isVisible(), where + ": Author's Feedback tab offers Open Feedback Report");
+				expect(window.author_tabs()->count() == 2 && open != nullptr && open->isVisible(), where + ": the Workflow's Feedback row offers Open Feedback Report");
 				open->setFocus(Qt::MouseFocusReason);
 				open->click();
 			} else {

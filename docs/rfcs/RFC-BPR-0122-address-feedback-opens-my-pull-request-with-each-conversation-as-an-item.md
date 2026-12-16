@@ -240,6 +240,52 @@ in the second ("Showing code from the report … still closes its tab").
   the words (`undecided_feedback_items`, `next_undecided_feedback_item`,
   `undecided_feedback_words`).
 
+## Owner correction: Author's drawer has no Feedback tab; the report opens from the Workflow (2026-12-16)
+
+The owner, after accepting every candidate of attended session
+`29993bc4f280f1f875d47937854b3b35`, 2026-12-16:
+
+> I'm not sure that the tour drawer tab or feedback drawer tab justify their
+> existence anymore. Both could just be opened from a button in workflow I
+> think.
+
+And, asked where: "in author that is, in review tour tab is still fine."
+
+[[BPR-2653]] replaces the sentence of **The report** in the first correction
+above that begins "Author's Feedback tab in the drawer keeps a summary".
+Author's drawer beside the code is **Workflow** and **Agent**; it has no
+Feedback tab, shown or hidden.
+
+- **A row of the Workflow.** A draft associated with a pull request has a
+  **Feedback** row at the head of the checklist's **On GitHub** section,
+  before the update from the target and the push that send what answering
+  it makes. Its one button is **Open Feedback Report**, which opens the
+  report's tab or brings it in front, as the tab's button did. A draft not
+  on GitHub has no such row.
+- **What the tab said, said there.** The row's line says the stage and what
+  is left in the report's words: "Not read yet", "The feedback, 4 to
+  answer", "The proposal, 4 to answer, 3 undecided", "Changes and replies,
+  4 to answer, all decided", "Published", "Nothing to answer", or
+  "Conversations not read" where GitHub gave none. The read's counts in
+  full (to answer, waiting on the reviewer, resolved) are the line's
+  tooltip and the report's head. The row's mark follows: not yet, under way
+  from the proposal on, done once published or with nothing to answer.
+- **A recovery task is not hidden behind a tab.** While the branch must be
+  recovered (behind the pull request, diverged from it, a detached head,
+  another branch), the row is marked stopped and its standing and steps are
+  written under it in the danger ink, as the tab showed them. A branch that
+  needs nothing is said in the report's head alone.
+- **The chats.** "Chats about this feedback" stay where the first
+  correction put them: the drawer's one tab, **Chats**, beside the report.
+  Nothing of them was the Feedback tab's.
+- **Every way in is unchanged**: Home, the header, the Pull Request menu and
+  an accepted worktree open the report itself, in Author. Behind it Author's
+  drawer is left on Workflow.
+
+The core decides the row (`core::decide_feedback_workflow_row`,
+`core::feedback_row_words`, `core::with_feedback_row`); Qt draws it in the
+checklist it already draws. AC04 to AC06 are unchanged.
+
 ## Problem and grounded current behavior
 
 The owner leaves BetterPullReview to answer a review: "I often leave BPR go

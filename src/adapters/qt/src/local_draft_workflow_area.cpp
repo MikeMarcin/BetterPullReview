@@ -577,6 +577,18 @@ namespace bpr::qt {
 		Checklist = { };
 	}
 
+	void local_draft_workflow_area::set_feedback_dispatch(std::function<void()> aOpen) { OpenFeedback = std::move(aOpen); }
+
+	void local_draft_workflow_area::present_feedback(const local_draft_feedback_view& aFeedback)
+	{
+		if (Feedback == aFeedback) {
+			return;
+		}
+		Feedback = aFeedback;
+		// The row's words follow Feedback: the checklist is drawn again.
+		Checklist = { };
+	}
+
 	auto local_draft_workflow_area::tour_state_words(const core::tour_workflow_row& aTour) -> QString
 	{
 		switch (aTour.State) {
@@ -914,7 +926,9 @@ namespace bpr::qt {
 				whereAt->addWidget(who, 0, Qt::AlignTop);
 			}
 			// RFC-BPR-0133. The Review tour row says where the tour stands.
-			const auto tour     = entry.Id == core::tour_checklist_row_id;
+			const auto tour = entry.Id == core::tour_checklist_row_id;
+			// [[BPR-2653]]. And the Feedback row where Feedback does.
+			const auto feedback = entry.Id == core::feedback_checklist_row_id;
 			const auto worktree = entry.Id == core::worktree_checklist_row_id;
 			const auto pushRow  = entry.Id == core::push_checklist_row_id;
 			const auto update   = entry.Id == core::update_checklist_row_id;
@@ -926,10 +940,11 @@ namespace bpr::qt {
 			const auto  pullRequest = entry.Id == core::pull_request_checklist_row_id && Projection.Draft;
 			const auto  pushing     = Checklist.PushRun == core::push_run::running;
 			auto* const state       = label(tour                      ? tour_state_words(TourRow)
+												: feedback            ? text_of(core::feedback_row_words(Feedback.Row))
 												: worktree            ? author_worktree_state_text(WorktreeShown)
 												: branch              ? detail::branch_step_words(Projection, Checklist, Push.Failure)
 												: creation || linking ? detail::creation_step_words(Projection, Checklist, entry)
-												: publishTour         ? QObject::tr("After the pull request, from the Tour tab")
+												: publishTour         ? QObject::tr("After the pull request, from the tour's tab")
 												: pullRequest         ? detail::pull_request_step_words(*Projection.Draft)
 												: pushRow && pushing  ? QObject::tr("Pushing…")
 												: pushRow             ? detail::push_state_words(Checklist.Push)
@@ -939,7 +954,9 @@ namespace bpr::qt {
 			state->setTextFormat(Qt::PlainText);
 			// A step that stopped says so in its card, not on this line.
 			where->setHidden(state->text().isEmpty());
-			if (entry.Mark == core::checklist_mark::reported_unmet || (entry.Mark == core::checklist_mark::stopped && !branch) || (branch && entry.Mark == core::checklist_mark::stopped && !publishing.Checking)) {
+			// Feedback's own line stays quiet: what stopped it is said under it.
+			if (entry.Mark == core::checklist_mark::reported_unmet || (entry.Mark == core::checklist_mark::stopped && !branch && !feedback)
+				|| (branch && entry.Mark == core::checklist_mark::stopped && !publishing.Checking)) {
 				auto statePalette = state->palette();
 				statePalette.setColor(QPalette::WindowText, danger_ink(palette()));
 				state->setPalette(statePalette);
@@ -976,6 +993,12 @@ namespace bpr::qt {
 			if (worktree) {
 				tip << QObject::tr("Author works in a folder where this pull request's branch is checked out. Set one up from a clone you have, or choose one you already made.");
 			}
+			if (feedback) {
+				if (!Feedback.Counts.isEmpty()) {
+					tip << Feedback.Counts;
+				}
+				tip << QObject::tr("The pull request's review, answered from your worktree. The report says every item; its chats are in the drawer beside it.");
+			}
 			state->setToolTip(tip.join(QLatin1Char('\n')));
 			whereAt->addWidget(state, 1);
 
@@ -988,13 +1011,25 @@ namespace bpr::qt {
 				return control;
 			};
 			if (tour) {
-				// Its one button: the tour's tab, in Author.
+				// Its one button: the tour's tab, in Author. [[BPR-2653]]: the
+				// drawer has no Tour tab here, so the button says what it
+				// prepares by itself.
 				const auto started = TourRow.State != core::tour_workflow_state::not_started;
-				button(started ? QObject::tr("Open tour") : QObject::tr("Prepare"), QStringLiteral("authorReviewTour"), [this] {
+				button(started ? QObject::tr("Open tour") : QObject::tr("Prepare tour"), QStringLiteral("authorReviewTour"), [this] {
 					if (OpenTour) {
 						OpenTour();
 					}
 				})->setToolTip(started ? QObject::tr("Open the tour in its tab, to write it") : QObject::tr("Prepare a review tour: it opens in its own tab"));
+			}
+			if (feedback && OpenFeedback) {
+				// [[BPR-2653]]. Its one button: Feedback's report, in its tab.
+				auto* const open = button(text_of(core::open_feedback_report_words), QStringLiteral("workbenchFeedbackOpenReport"), [this] {
+					if (OpenFeedback) {
+						OpenFeedback();
+					}
+				});
+				open->setToolTip(QObject::tr("Open the feedback as a report, in its own tab"));
+				open->setAccessibleDescription(open->toolTip());
 			}
 			if (worktree) {
 				// [[BPR-2460]]. The core's offer, and only buttons that go
@@ -1203,6 +1238,19 @@ namespace bpr::qt {
 				reason->setTextFormat(Qt::PlainText);
 				reason->setToolTip(text_of(refused ? WorktreeShown.Outcome->Location : WorktreeShown.Stale->Worktree.Location));
 				rows->addWidget(reason);
+			}
+
+			// [[BPR-2653]]. The branch's standing while it is a recovery task,
+			// with its steps, as the Feedback tab said them: it must not wait
+			// behind the report's tab ([[BPR-2634]]).
+			if (feedback && Feedback.Row.Recovery && !Feedback.Standing.isEmpty()) {
+				auto* const standing = label(Feedback.StandingDetail.isEmpty() ? Feedback.Standing : Feedback.Standing + QLatin1Char('\n') + Feedback.StandingDetail, group, QStringLiteral("workbenchFeedbackStanding"));
+				standing->setContentsMargins(row_indent, 0, 0, 0);
+				auto standingPalette = standing->palette();
+				standingPalette.setColor(QPalette::WindowText, danger_ink(palette()));
+				standing->setPalette(standingPalette);
+				standing->setTextFormat(Qt::PlainText);
+				rows->addWidget(standing);
 			}
 
 			if (action != nullptr && action->Record && entry.Mark != core::checklist_mark::in_hand) {

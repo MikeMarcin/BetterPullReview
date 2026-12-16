@@ -18,6 +18,8 @@
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/item_side_chat.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/report_chats_drawer.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/tour_side_chat.hpp"
@@ -29,6 +31,7 @@
 #include <QComboBox>
 #include <QEventLoop>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSplitter>
 #include <QTabBar>
 #include <QTimer>
@@ -320,9 +323,9 @@ namespace {
 		// tab remembered for the code; then Review, on the Agent tab it was
 		// left on, with the question half typed.
 		tabs.front(file_tab);
-		expect(!window.tour_tab_shown() && !window.report_shown() && window.drawer_tabs().Context == context::code && held(window.drawer_tabs()) == (std::vector{ tab::workflow, tab::tour, tab::agent }),
-			   where + "beside the file Author has Workflow, Tour and Agent");
-		expect(authorHead->isVisibleTo(&window) && !trayHeader->isVisibleTo(&window) && window.author_tabs()->currentIndex() == 2 && agent->isVisibleTo(&window),
+		expect(!window.tour_tab_shown() && !window.report_shown() && window.drawer_tabs().Context == context::code && held(window.drawer_tabs()) == (std::vector{ tab::workflow, tab::agent }),
+			   where + "beside the file Author has Workflow and Agent ([[BPR-2653]]: no Tour tab)");
+		expect(authorHead->isVisibleTo(&window) && !trayHeader->isVisibleTo(&window) && window.author_tabs()->currentIndex() == 1 && agent->isVisibleTo(&window),
 			   where + "in Author's own header, on the Agent tab that was asked for while the tour was in front: tab " + std::to_string(window.author_tabs()->currentIndex()));
 		expect(drawer->width() == authorWidth, where + "back at the file the drawer has its width: " + std::to_string(drawer->width()) + " of " + std::to_string(authorWidth));
 		window.choose_modality(qt::review_modality::review);
@@ -445,8 +448,40 @@ namespace {
 		auto* const workflow   = window.findChild<QWidget*>(QStringLiteral("workbenchAuthorWorkflow"));
 		expect(author != nullptr && authorHead->isVisibleTo(&window) && !trayHeader->isVisibleTo(&window) && author->currentIndex() == 0 && workflow != nullptr && workflow->isVisibleTo(&window),
 			   where + "beside a file Author opens on Workflow, in its own header");
-		expect(held(window.drawer_tabs()) == (std::vector{ tab::workflow, tab::tour, tab::agent }), where + "with Workflow, Tour and Agent");
+		// [[BPR-2653]]. The owner, 2026-12-16: "I'm not sure that the tour
+		// drawer tab or feedback drawer tab justify their existence anymore.
+		// Both could just be opened from a button in workflow I think."
+		expect(held(window.drawer_tabs()) == (std::vector{ tab::workflow, tab::agent }), where + "with Workflow and Agent");
+		const auto names = [author] {
+			auto all = QStringList{ };
+			for (auto index = 0; index < author->count(); ++index) {
+				all << author->tabText(index);
+			}
+			return all;
+		};
+		expect(names() == (QStringList{ QStringLiteral("Workflow"), QStringLiteral("Agent") }), where + "Author's row has no Tour and no Feedback tab: " + names().join(QStringLiteral(", ")).toStdString());
+		// The tray's Tour tab is asked for behind Author's row (a restored
+		// window, a tour that arrives): nothing turns, and Workflow stays.
+		window.request_drawer_tab(tab::tour, core::drawer_tab_ask::turn);
+		settle();
+		expect(author->currentIndex() == 0 && workflow->isVisibleTo(&window) && !window.tour_editor()->isVisibleTo(&window) && window.code_drawer_tab() == tab::tour,
+			   where + "Tour asked for in Author is remembered for Review and Workflow stays in front");
+		window.request_drawer_tab(tab::tour, core::drawer_tab_ask::gesture);
+		settle();
+		expect(author->currentIndex() == 0 && workflow->isVisibleTo(&window) && window.current_modality() == qt::review_modality::author, where + "also by a gesture: the drawer has no Tour tab to turn to");
+		tray->setCurrentIndex(1);
+		settle();
+		expect(author->currentIndex() == 0 && workflow->isVisibleTo(&window) && !window.tour_editor()->isVisibleTo(&window) && !trayHeader->isVisibleTo(&window),
+			   where + "and the tray's own Tour tab, turned to behind Author's row, does not take Workflow's place");
+		// The Review tour row is the way to the tour's tab.
+		auto* const prepare = window.local_draft()->workflow()->control(QStringLiteral("authorReviewTour"));
+		expect(prepare != nullptr && prepare->isVisibleTo(&window) && prepare->text() == QStringLiteral("Prepare tour"), where + "Workflow's Review tour row offers Prepare tour");
 		const auto width = window.conversations_drawer()->width();
+		prepare->click();
+		settle();
+		expect(window.tour_tab_shown() && window.current_modality() == qt::review_modality::author && window.drawer_tabs().Context == context::tour, where + "which brings the tour's tab in front, in Author");
+		tabs.front(file_tab);
+		expect(!window.tour_tab_shown() && author->currentIndex() == 0 && workflow->isVisibleTo(&window), where + "and the file in front again is on Workflow");
 
 		window.open_tour_tab();
 		settle();
@@ -463,13 +498,42 @@ namespace {
 		expect(window.conversations_drawer()->width() == width, where + "and the drawer its width");
 
 		// Left on Agent, it comes back on Agent.
-		author->setCurrentIndex(2);
+		author->setCurrentIndex(1);
 		settle();
 		expect(window.agent_tab()->isVisibleTo(&window), where + "Author's Agent tab is in front");
 		tabs.front(tour_tab);
 		expect(window.drawer_tabs().Context == context::tour && shown_tabs(*tray) == std::vector{ 1 } && !window.agent_tab()->isVisibleTo(&window) && window.tour_chats()->isVisibleTo(&window), where + "the tour's tab has Tour alone again");
 		tabs.front(file_tab);
-		expect(authorHead->isVisibleTo(&window) && author->currentIndex() == 2 && window.agent_tab()->isVisibleTo(&window), where + "and the file comes back on the Agent tab");
+		expect(authorHead->isVisibleTo(&window) && author->currentIndex() == 1 && window.agent_tab()->isVisibleTo(&window), where + "and the file comes back on the Agent tab");
+		// [[BPR-2653]]. "in author that is, in review tour tab is still
+		// fine": the author's Review keeps Comments, Tour and Agent, and the
+		// Tour tab there holds the author's view of the tour. Author is left
+		// on Workflow: its Agent tab is the tray's own, and would be Review's.
+		author->setCurrentIndex(0);
+		settle();
+		window.choose_modality(qt::review_modality::review);
+		settle();
+		expect(window.current_modality() == qt::review_modality::review && held(window.drawer_tabs()) == (std::vector{ tab::comments, tab::tour, tab::agent }) && shown_tabs(*tray) == (std::vector{ 0, 1, 2 })
+				   && tray->tabText(1) == QStringLiteral("Tour") && trayHeader->isVisibleTo(&window) && !authorHead->isVisibleTo(&window),
+			   where + "the author's Review keeps its Tour tab");
+		tray->setCurrentIndex(1);
+		settle();
+		expect(tray->currentIndex() == 1 && window.tour_drawer_content() != core::tour_drawer_content::nothing && window.tour_drawer_content() != core::tour_drawer_content::chats,
+			   where + "which turns to the author's own view of the tour: " + std::string{ core::stable_name(window.tour_drawer_content()) });
+		window.choose_modality(qt::review_modality::author);
+		settle();
+		// The tour's tab is Author's and comes back with it ([[BPR-2644]]);
+		// Author's own row is the code's.
+		tabs.front(file_tab);
+		// Review was left on its Tour tab, which Author's row has not: no
+		// page of the tray's shows through, and the row is on a tab of its own.
+		expect(held(window.drawer_tabs()) == (std::vector{ tab::workflow, tab::agent }) && authorHead->isVisibleTo(&window) && !trayHeader->isVisibleTo(&window) && author->count() == 2
+				   && author->currentIndex() == 0 && workflow->isVisibleTo(&window) && !window.tour_editor()->isVisibleTo(&window) && !window.tour_invitation()->isVisibleTo(&window),
+			   where + "and Author beside the file is back on its own two tabs, with nothing of Review's Tour tab: tab " + std::to_string(author->currentIndex())
+				   + (authorHead->isVisibleTo(&window) ? ", its header" : ", the tray's header"));
+		window.choose_modality(qt::review_modality::review);
+		settle();
+		expect(tray->currentIndex() == 1 && shown_tabs(*tray) == (std::vector{ 0, 1, 2 }), where + "and Review comes back on the Tour tab it was left on: tab " + std::to_string(tray->currentIndex()));
 		window.hide();
 	}
 

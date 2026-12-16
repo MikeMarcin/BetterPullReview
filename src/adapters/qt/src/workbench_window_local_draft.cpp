@@ -662,13 +662,15 @@ namespace bpr::qt {
 			// [[BPR-2634]]. Beside a report (Feedback's is one) the first tab
 			// holds the report's chats and stays: turning from it here moved
 			// Author's own row to Tour behind the report.
-			if (local && TrayTabs->currentIndex() == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report) {
+			// [[BPR-2653]]. And only to a Tour tab the drawer has: Author's own
+			// row has none, so nothing turns behind it.
+			if (local && TrayTabs->currentIndex() == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report && DrawerTabs.holds(core::drawer_tab::tour)) {
 				TrayTabs->setCurrentIndex(tray_tour_tab);
 			}
 			// [[BPR-2629]]. Author's own page stays: apply_author_surface below
 			// settles it. Going through the tray's page and back hid it on
 			// every presentation, and keyboard focus left its row.
-			const auto authors = TrayPages != nullptr && TrayPages->currentWidget() != nullptr && (TrayPages->currentWidget() == AuthorWorkflowHolder || TrayPages->currentWidget() == AuthorFeedbackSummary);
+			const auto authors = TrayPages != nullptr && TrayPages->currentWidget() != nullptr && TrayPages->currentWidget() == AuthorWorkflowHolder;
 			if (TrayPages != nullptr && !authors) {
 				const auto index = TrayTabs->currentIndex();
 				if (local && index == tray_comments_tab && DrawerTabs.Context != core::drawer_context::report) {

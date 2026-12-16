@@ -1808,14 +1808,24 @@ namespace bpr::qt {
 		/// worktree is asked for.
 		void               address_feedback_from_home(const core::queue_item& aItem, bool aWithoutAgent = false);
 		[[nodiscard]] auto address_feedback_action() const noexcept -> QAction* { return AddressFeedbackAction; }
-		/// \brief RFC-BPR-0122. Author's Feedback tab's page, and the head state it shows.
+		/// \brief RFC-BPR-0122. Feedback's report's page, and the head state it shows.
 		[[nodiscard]] auto author_feedback_page() const noexcept -> QWidget* { return AuthorFeedbackPage; }
 		/// \brief [[BPR-2634]]. Feedback is a report in a document tab
 		/// (`core::feedback_report_key`): `author_feedback_page` is that
-		/// report's page, in front while its tab is. Author's Feedback tab
-		/// holds a summary with Open Feedback Report, which opens the tab as
-		/// Address feedback does. A chat is the report's item chat, opened
-		/// through `set_feedback_chat_dispatch` with the item as its subject.
+		/// report's page, in front while its tab is. A chat is the report's
+		/// item chat, opened through `set_feedback_chat_dispatch` with the
+		/// item as its subject; the drawer beside the report lists them
+		/// ("Chats about this feedback").
+		///
+		/// [[BPR-2653]]. Author's drawer has no Feedback tab (owner,
+		/// 2026-12-16: "Both could just be opened from a button in
+		/// workflow"). Workflow's Feedback row says the stage and what is
+		/// left in one line (`core::feedback_row_words`), the branch's
+		/// standing under it when that is a recovery task, and holds Open
+		/// Feedback Report, which opens the tab as Address feedback does.
+		/// `feedback_open_report_button` is that row's button: the rows are
+		/// made anew by a presentation, so ask again after one. Null while
+		/// the row is not shown.
 		///
 		/// [[BPR-2639]]. The page's head offers Address all (one ask about
 		/// every item not decided and not suggested for) and Close report;
@@ -1823,8 +1833,7 @@ namespace bpr::qt {
 		/// (`workbenchFeedbackItemSuggest`). The report's tab is Author's: it
 		/// leaves the strip when the window leaves Author and is back when
 		/// the window returns, if it was open (`core::decide_feedback_report_tab`).
-		[[nodiscard]] auto author_feedback_summary() const noexcept -> QWidget* { return AuthorFeedbackSummary; }
-		[[nodiscard]] auto feedback_open_report_button() const noexcept -> QPushButton* { return FeedbackOpenReportButton; }
+		[[nodiscard]] auto feedback_open_report_button() const -> QPushButton*;
 		[[nodiscard]] auto feedback_report_shown() const noexcept -> bool { return FeedbackReportShown; }
 		[[nodiscard]] auto feedback_address_all_button() const noexcept -> QPushButton* { return FeedbackAddressAllButton; }
 		[[nodiscard]] auto feedback_close_report_button() const noexcept -> QPushButton* { return FeedbackCloseButton; }
@@ -2021,8 +2030,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_response_tick(const std::string& aName) const -> QCheckBox*;
 		/// \brief The words the page says about the response (what failed, what to do).
 		[[nodiscard]] auto feedback_response_note() const noexcept -> QLabel* { return FeedbackResponseNote; }
-		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow, Tour, Agent and,
-		/// for a draft associated with a pull request, Feedback (RFC-BPR-0122).
+		/// \brief [[BPR-2196]]. Author's drawer tabs: Workflow and Agent.
+		/// [[BPR-2653]]: its Tour and Feedback tabs are gone; Workflow's rows
+		/// open the tour's tab and Feedback's report.
 		[[nodiscard]] auto author_tabs() const noexcept -> QTabBar*;
 		/// \brief [[BPR-2280]]. The pull request's description in Author's
 		/// Workflow tab: read, edited and saved by its author.
@@ -4006,6 +4016,8 @@ namespace bpr::qt {
 		void                                    present_address_feedback_offer();
 		void                                    present_author_feedback();
 		void                                    open_feedback_tab();
+		/// [[BPR-2653]]. Workflow's Feedback row, as the window knows it.
+		[[nodiscard]] auto feedback_row_view() const -> local_draft_feedback_view;
 		/// [[BPR-2634]]. The report's tab, the asks and an item's chat.
 		void               close_feedback_report();
 		[[nodiscard]] auto feedback_report_title() const -> QString;
@@ -4018,11 +4030,6 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_report_in_author() const -> bool;
 		void               chat_feedback(const std::string& aItem);
 		void               present_feedback_suggestions();
-		QWidget*           AuthorFeedbackSummary    = nullptr;
-		QLabel*            FeedbackSummaryStage     = nullptr;
-		QLabel*            FeedbackSummaryCounts    = nullptr;
-		QLabel*            FeedbackSummaryHead      = nullptr;
-		QPushButton*       FeedbackOpenReportButton = nullptr;
 		QLabel*            FeedbackTitle            = nullptr;
 		QPushButton*       FeedbackAddressAllButton = nullptr;
 		QPushButton*       FeedbackCloseButton      = nullptr;

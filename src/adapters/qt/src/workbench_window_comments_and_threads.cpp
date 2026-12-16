@@ -1291,11 +1291,21 @@ namespace bpr::qt {
 	void workbench_window::follow_tour(const bool aKeepStep)
 	{
 		// RFC-BPR-0133 ([[BPR-2448]]). Following is the drawer's, beside the
-		// code: in Review, or in Author where the window already is.
+		// code. [[BPR-2653]]: in Review, where the drawer's Tour tab is.
+		// Author's drawer has none (owner, 2026-12-16), so Start tour, a link
+		// to a published tour and Open in tour leave Author for Review. The
+		// core keeps Author for one thing: a stop's place pressed in the
+		// tour's own tab, whose file opens beside that tab.
 		close_review_composition(false);
 		close_review_sheet();
 		choose_home(false);
-		if (Modality != nullptr && Modality->current() != review_modality::review && Modality->current() != review_modality::author) {
+		const auto inAuthor = Modality != nullptr && Modality->current() == review_modality::author;
+		if (inAuthor && core::tour_follow_mode(core::author_mode::author, aKeepStep && TourShown) == core::author_mode::author) {
+			// The author is writing, not following: the drawer stays as it
+			// is, beside the code the place opens.
+			return;
+		}
+		if (Modality != nullptr && Modality->current() != review_modality::review) {
 			choose_modality(review_modality::review);
 		}
 		if (Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {

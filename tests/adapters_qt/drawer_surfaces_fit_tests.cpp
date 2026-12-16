@@ -748,9 +748,9 @@ namespace {
 				save(window, QStringLiteral("tour-follower-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 				// Beside the tour's tab: the tour's chats, how to start one and
 				// then a row each. The chat itself is the composed course's.
+				// [[BPR-2653]]. The tour's tab has the drawer's one tab, Tour,
+				// which holds its chats; Author's own row has no Tour tab.
 				window.open_tour_tab();
-				// Author's drawer opens on Workflow; its Tour tab is the chats'.
-				window.author_tabs()->setCurrentIndex(1);
 				settle();
 				{
 					auto* const tourChats = window.tour_chats();
@@ -1230,9 +1230,10 @@ namespace {
 						}
 					}
 					auto* const tabs = window.author_tabs();
-					// RFC-BPR-0122. Feedback is the fourth, shown only for a draft
-					// associated with a pull request (judged below).
-					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 4 && !tabs->isTabVisible(3), "Author's tabs show, without Feedback" + at);
+					// [[BPR-2653]]. Workflow and Agent. Feedback is a row of the
+					// Workflow, shown only for a draft associated with a pull
+					// request (judged below).
+					expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 2 && window.feedback_open_report_button() == nullptr, "Author's two tabs show, with no Feedback row" + at);
 					if (local) {
 						expect(window.local_draft()->workflow()->external_publisher()->isVisible(), "the publisher choice shows on the local draft" + at);
 					}
@@ -1312,18 +1313,32 @@ namespace {
 							window.present_local_changes(apart);
 							window.choose_modality(qt::review_modality::author);
 							settle();
-							expect(tabs->isTabVisible(3) && tabs->tabText(3) == QStringLiteral("Feedback"), "an associated draft has Feedback" + at);
-							tabs->setCurrentIndex(3);
+							// [[BPR-2653]] (owner, 2026-12-16: "Both could just be
+							// opened from a button in workflow I think"). Feedback is
+							// a row of the Workflow: where it stands, the branch's
+							// standing while it must be recovered, and Open Feedback
+							// Report. The items are a report in a document's tab
+							// ([[BPR-2634]]).
+							tabs->setCurrentIndex(0);
 							settle();
-							// [[BPR-2634]]. Author's Feedback tab is a summary: the
-							// branch's standing, the counts and Open Feedback Report.
-							// The items are a report in a document's tab.
-							auto* const summary  = window.author_feedback_summary();
-							auto* const standing = summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryHead"));
-							expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && summary->isVisibleTo(drawer) && !window.author_feedback_page()->isVisible()
-									   && standing != nullptr && standing->isVisibleTo(drawer) && !standing->text().isEmpty(),
-								   "Feedback shows the diverged branch's recovery" + at);
-							expect(window.feedback_open_report_button()->isVisibleTo(drawer) && window.feedback_open_report_button()->width() >= window.feedback_open_report_button()->sizeHint().width(),
+							auto* const workflowArea = window.local_draft()->workflow();
+							const auto  feedbackRow  = [workflowArea] { return workflowArea->findChild<QWidget*>(QStringLiteral("localDraftChecklist_feedback")); };
+							const auto  feedbackSays = [&feedbackRow]() -> QLabel* {
+								auto* const row = feedbackRow();
+								return row != nullptr ? row->findChild<QLabel*>(QStringLiteral("localDraftWorkflowState")) : nullptr;
+							};
+							expect(tabs->count() == 2 && feedbackRow() != nullptr && feedbackRow()->isVisibleTo(drawer) && feedbackSays() != nullptr && feedbackSays()->text() == QStringLiteral("Not read yet"),
+								   "an associated draft has Feedback's row in the Workflow, and no Feedback tab" + at);
+							{
+								auto* const standing = workflowArea->findChild<QLabel*>(QStringLiteral("workbenchFeedbackStanding"));
+								expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && !window.author_feedback_page()->isVisible() && standing != nullptr && standing->isVisibleTo(drawer)
+										   && !standing->text().isEmpty() && standing->parentWidget() == feedbackRow(),
+									   "Feedback's row shows the diverged branch's recovery" + at);
+								expect(standing != nullptr && standing->hasHeightForWidth() && standing->height() >= standing->heightForWidth(standing->width()), "the recovery's words are whole" + at);
+							}
+							expect(window.feedback_open_report_button() != nullptr && window.feedback_open_report_button()->isVisibleTo(drawer)
+									   && window.feedback_open_report_button()->text() == QStringLiteral("Open Feedback Report")
+									   && window.feedback_open_report_button()->width() >= window.feedback_open_report_button()->sizeHint().width(),
 								   "Open Feedback Report is whole" + at);
 							require_drawer(*drawer, "Author's Feedback with a recovery task" + at);
 							save(window, QStringLiteral("author-feedback-diverged-%1-%2").arg(QString::fromLatin1(name)).arg(width));
@@ -1352,9 +1367,10 @@ namespace {
 								const auto& shown = window.feedback_shown();
 								expect(shown.Items.size() == 4U && shown.Awaiting.size() == 1U && shown.Resolved == 1U && shown.Items[0].NewReply,
 									   "Feedback lists the items, one waiting on the reviewer, one resolved, a new reply marked" + at);
-								expect(summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
-									   "the summary counts the items" + at);
-								require_drawer(*drawer, "Author's Feedback summary with its counts" + at);
+								expect(feedbackSays() != nullptr && feedbackSays()->isVisibleTo(drawer) && feedbackSays()->text() == QStringLiteral("The feedback, 4 to answer")
+										   && feedbackSays()->toolTip().startsWith(QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved.")),
+									   "Feedback's row says the stage and what is to answer, and its tooltip the read's counts: " + (feedbackSays() != nullptr ? feedbackSays()->text().toStdString() : std::string{ "no row" }) + at);
+								require_drawer(*drawer, "Author's Feedback row with its counts" + at);
 								save(window, QStringLiteral("author-feedback-summary-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 								// [[BPR-2634]]. The report opens as a document's tab, where
 								// the comparison stood, and the drawer holds its chats.
@@ -1369,7 +1385,7 @@ namespace {
 										   "Feedback's report stands where the comparison stood" + at);
 									expect(active != strip.end() && active->Report && active->Name == QStringLiteral("Feedback on #4096"), "its tab is named for the pull request" + at);
 									expect(window.report_chats() != nullptr && window.report_chats()->isVisibleTo(drawer)
-											   && window.report_chats()->heading()->text() == QStringLiteral("Chats about this feedback") && !summary->isVisibleTo(drawer),
+											   && window.report_chats()->heading()->text() == QStringLiteral("Chats about this feedback") && !workflowArea->isVisibleTo(drawer),
 										   "beside the report the drawer holds its chats" + at);
 									expect(qt::text_zoom_root_of(*page) == page, "the report is a reading surface: Text zoom scales it" + at);
 									const auto* const content = page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackContent"));
@@ -1752,8 +1768,9 @@ namespace {
 										settle();
 										expect(gone(), "a report the author closed stays closed on returning to Author" + at);
 										// Open Feedback Report opens it again; Close report closes it.
-										tabs->setCurrentIndex(3);
+										tabs->setCurrentIndex(0);
 										settle();
+										expect(window.feedback_open_report_button() != nullptr && window.feedback_open_report_button()->isVisibleTo(drawer), "with the report closed the Workflow's row offers it again" + at);
 										window.feedback_open_report_button()->click();
 										settle();
 										expect(reportStands() && reported().has_value(), "Open Feedback Report opens it again" + at);
@@ -1787,7 +1804,9 @@ namespace {
 							window.present_local_draft(workflow_draft());
 							window.present_local_changes(changes);
 							settle();
-							expect(!tabs->isTabVisible(3), "a draft not on GitHub has no Feedback" + at);
+							expect(tabs->count() == 2 && window.feedback_open_report_button() == nullptr
+									   && window.local_draft()->workflow()->findChild<QWidget*>(QStringLiteral("localDraftChecklist_feedback")) == nullptr,
+								   "a draft not on GitHub has no Feedback row" + at);
 							// [[BPR-2634]]. Nor a report: its tab closed with it.
 							expect(!window.feedback_report_shown() && !window.author_feedback_page()->isVisible() && window.comparison_surface()->isVisible()
 									   && window.document_tabs()->tabs().empty(),
@@ -1877,16 +1896,20 @@ namespace {
 				const auto  at     = std::string{ " " } + name + " at " + std::to_string(width);
 				auto* const tabs   = window.author_tabs();
 				auto* const drawer = window.conversations_drawer();
-				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 4 && !tabs->isTabVisible(3), "Author's tabs show, without Feedback" + at);
-				tabs->setCurrentIndex(1);
-				settle();
-				expect(window.tour_drawer_content() == core::tour_drawer_content::invitation && window.tour_invitation()->isVisibleTo(drawer), "Author's Tour tab invites the author with no tour to prepare one" + at);
-				require_sentence_whole(*tabs, window.tour_invitation()->findChild<QLabel*>(QStringLiteral("workbenchTourInvitationText")),
-									   window.tour_invitation()->findChild<QPushButton*>(QStringLiteral("workbenchTourInvitationPrepare")), "Author's Tour invitation" + at);
-				require_drawer(*drawer, "Author's Tour invitation" + at);
-				save(window, QStringLiteral("author-tour-invitation-%1-%2").arg(QString::fromLatin1(name)).arg(width));
-				// Its siblings: every wrapped sentence the Workflow, Tour and
-				// Agent tabs show is whole and below the tabs.
+				// [[BPR-2653]]. Author's row is Workflow and Agent; the tour is
+				// prepared from the Workflow's Review tour row, whose button
+				// is whole and names what it prepares.
+				expect(tabs != nullptr && tabs->isVisible() && tabs->count() == 2 && tabs->tabText(0) == QStringLiteral("Workflow") && tabs->tabText(1) == QStringLiteral("Agent"), "Author's tabs are Workflow and Agent" + at);
+				{
+					auto* const prepare = window.local_draft()->workflow()->control(QStringLiteral("authorReviewTour"));
+					expect(prepare != nullptr && prepare->isVisibleTo(drawer) && prepare->text() == QStringLiteral("Prepare tour") && prepare->width() >= prepare->sizeHint().width(),
+						   "the Workflow's Review tour row offers Prepare tour, whole" + at);
+					expect(!window.tour_invitation()->isVisibleTo(drawer) && !window.tour_editor()->isVisibleTo(drawer), "and nothing of the Tour tab stands in Author's drawer" + at);
+				}
+				require_drawer(*drawer, "Author's Workflow with the Review tour row" + at);
+				save(window, QStringLiteral("author-workflow-tour-row-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+				// Its siblings: every wrapped sentence the Workflow and Agent
+				// tabs show is whole and below the tabs.
 				for (int index = 0; index < tabs->count(); ++index) {
 					if (!tabs->isTabVisible(index)) {
 						continue;

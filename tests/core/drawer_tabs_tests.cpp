@@ -75,8 +75,24 @@ namespace {
 			   "the author's invitation is a Tour tab too");
 		expect(tabs_of(decide_drawer_tabs({ .Mode = author_mode::review, .InFront = drawer_document::file, .Tour = tour_drawer_content::nothing })) == (list{ drawer_tab::comments, drawer_tab::agent }),
 			   "with no tour and no author there is no Tour tab");
-		expect(tabs_of(decide_drawer_tabs({ .Mode = author_mode::author, .InFront = drawer_document::file, .Tour = tour_drawer_content::invitation })) == (list{ drawer_tab::workflow, drawer_tab::tour, drawer_tab::agent }),
-			   "beside a file Author keeps Workflow, Tour and Agent");
+		// [[BPR-2653]]. The owner, 2026-12-16: "I'm not sure that the tour
+		// drawer tab or feedback drawer tab justify their existence anymore.
+		// Both could just be opened from a button in workflow I think." And:
+		// "in author that is, in review tour tab is still fine."
+		for (const auto content : tours) {
+			const auto author = decide_drawer_tabs({ .Mode = author_mode::author, .InFront = drawer_document::file, .Tour = content });
+			expect(author.Context == drawer_context::code && tabs_of(author) == (list{ drawer_tab::workflow, drawer_tab::agent }),
+				   "beside a file Author has Workflow and Agent, whatever the tour is: " + std::string{ stable_name(content) });
+			expect(!author.holds(drawer_tab::tour) && !author.holds(drawer_tab::comments) && !author.holds(drawer_tab::chats), "and no Tour tab");
+			// A tour's tab left in front once its writing is no longer
+			// offered has the code's context, which is Author's row too.
+			expect(decide_drawer_tabs({ .Mode = author_mode::author, .InFront = drawer_document::tour, .Tour = content }).holds(drawer_tab::tour) == (content == tour_drawer_content::chats),
+				   "Tour is in Author's drawer only as the tour's own tab's chats: " + std::string{ stable_name(content) });
+		}
+		for (const auto content : { tour_drawer_content::invitation, tour_drawer_content::follower }) {
+			expect(decide_drawer_tabs({ .Mode = author_mode::review, .InFront = drawer_document::file, .Tour = content }).holds(drawer_tab::tour),
+				   "Review keeps its Tour tab, for the reader who follows and the author who reads theirs: " + std::string{ stable_name(content) });
+		}
 		for (const auto mode : { author_mode::overview, author_mode::discuss }) {
 			expect(tabs_of(decide_drawer_tabs({ .Mode = mode, .InFront = drawer_document::report, .Tour = tour_drawer_content::follower })) == (list{ drawer_tab::comments, drawer_tab::tour, drawer_tab::agent }),
 				   std::string{ stable_name(mode) } + " keeps the tray's own tabs behind its page, whatever tab is active");
@@ -117,6 +133,7 @@ namespace {
 		expect(drawer_tab_in_front(review, drawer_tab::agent) == drawer_tab::agent, "and the code's tab is the one chosen again when the file is back");
 		expect(drawer_tab_in_front(noTour, drawer_tab::tour) == drawer_tab::comments, "a tab the code no longer has gives way to the first");
 		expect(drawer_tab_in_front(author, drawer_tab::comments) == drawer_tab::workflow && drawer_tab_in_front(author, drawer_tab::agent) == drawer_tab::agent, "Author opens on Workflow and keeps a tab it has");
+		expect(drawer_tab_in_front(author, drawer_tab::tour) == drawer_tab::workflow, "[[BPR-2653]] a Tour tab remembered from Review gives way to Workflow in Author, which has none");
 	}
 
 	/// A tab asked for that the context does not hold is the code's: nothing
@@ -140,6 +157,16 @@ namespace {
 			}
 		}
 		expect(route_drawer_tab(report, drawer_tab::tour, drawer_tab_ask::gesture) == (drawer_tab_route{ .Remember = true, .LeaveDocument = true }), "following a tour from beside a report goes to the code");
+		// [[BPR-2653]]. Author's row has no Tour tab: asked for beside the
+		// code there, it is remembered for Review and nothing turns. Its own
+		// tabs turn as ever, and so does Comments, shown behind the row.
+		const auto author = decide_drawer_tabs({ .Mode = author_mode::author, .InFront = drawer_document::file, .Tour = tour_drawer_content::follower });
+		for (const auto ask : { drawer_tab_ask::turn, drawer_tab_ask::gesture }) {
+			expect(route_drawer_tab(author, drawer_tab::tour, ask) == drawer_tab_route{ .Remember = true }, "Tour asked for in Author is remembered and not turned to");
+			for (const auto tab : { drawer_tab::workflow, drawer_tab::agent, drawer_tab::comments }) {
+				expect(route_drawer_tab(author, tab, ask) == (drawer_tab_route{ .Turn = true, .Remember = true }), "Author's drawer turns to every other tab asked for beside the code");
+			}
+		}
 		expect(route_drawer_tab(tour, drawer_tab::chats, drawer_tab_ask::turn) == drawer_tab_route{ .Remember = true }, "a report's chats are not the tour's drawer's");
 	}
 

@@ -86,6 +86,23 @@ Author share, and nothing took it out when the mode changed.
 - Docs: RFC-BPR-0133 owner correction, the product contract, the workbench
   specification, the BPR-2639 verdict table.
 
+## Owner verdict
+
+Attended session `29993bc4f280f1f875d47937854b3b35`, 2026-12-16. The owner
+accepted all seven of its candidates.
+
+| Candidate | Outcome | The owner |
+|---|---|---|
+| `tour-tab-author-only` | Accepted, with a note; the note is [[BPR-2652]] | "Yes, but discuss (cmd+3) doesn't work at all." |
+
+The look under "Left for the owner" below is taken. The note is not about
+the tour's tab: Discuss's key is [[BPR-2652]]. After the session the owner
+asked for Author's Tour and Feedback drawer tabs to go ("I'm not sure that
+the tour drawer tab or feedback drawer tab justify their existence anymore.
+Both could just be opened from a button in workflow I think."; "in author
+that is, in review tour tab is still fine."): [[BPR-2653]]. The tour's
+document tab this card made Author's alone is unchanged by it.
+
 ## Left for the owner
 
 A look at the change on a frozen tests-on build with a pull request that

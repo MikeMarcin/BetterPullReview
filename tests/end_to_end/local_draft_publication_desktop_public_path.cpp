@@ -290,7 +290,7 @@ try {
 	say();
 	expect(area->headline()->text() == QStringLiteral("Not on GitHub") && area->row_text("branch") == QStringLiteral("Push feature/cancel: Not on GitHub yet")
 			   && area->row_text("create") == QStringLiteral("Create the draft pull request: After the push")
-			   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the Tour tab"),
+			   && area->row_text("publish-tour") == QStringLiteral("Publish the tour: After the pull request, from the tour's tab"),
 		   "AC01: the steps in order, the branch not on GitHub: " + area->text().toStdString());
 	expect(shows("localDraftWorkflowPush") != nullptr && shows("localDraftPublicationCreate") == nullptr && shows("localDraftWorkflowShowPush") == nullptr && shows("localDraftPublicationCheck") == nullptr,
 		   "AC01: Push is the one button, and Create Draft PR is not offered");

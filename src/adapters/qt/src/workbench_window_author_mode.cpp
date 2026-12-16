@@ -13,6 +13,7 @@
 
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/author_tab.hpp"
+#include "bpr/core/feedback_workflow.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
@@ -523,11 +524,14 @@ namespace bpr::qt {
 		tabs->setObjectName(QStringLiteral("workbenchAuthorTabs"));
 		tabs->setAccessibleName(QStringLiteral("Author drawer"));
 		configure_drawer_tabs(*tabs);
+		// [[BPR-2653]]. Workflow and Agent. The owner, 2026-12-16, of the Tour
+		// and Feedback tabs this row had: "I'm not sure that the tour drawer
+		// tab or feedback drawer tab justify their existence anymore. Both
+		// could just be opened from a button in workflow I think." Workflow's
+		// Review tour and Feedback rows open them.
 		tabs->addTab(tr("Workflow"));
-		tabs->addTab(tr("Tour"));
 		tabs->addTab(drawer_icon(drawer_glyph::agent, palette()), tr("Agent"));
-		tabs->setTabToolTip(author_workflow_tab, tr("Your checklist before the handoff: the workflow's steps and getting the pull request onto GitHub."));
-		tabs->setTabToolTip(author_tour_tab, tr("Your tour, stop by stop. Nothing in it is published until you publish it."));
+		tabs->setTabToolTip(author_workflow_tab, tr("Your checklist before the handoff: the workflow's steps, your tour, the pull request's feedback and getting it all onto GitHub."));
 		tabs->setTabToolTip(author_agent_tab, tr("Agent conversations. Nothing here is published."));
 		AuthorTabs = tabs;
 		headerRow->addWidget(tabs, 0, Qt::AlignBottom | Qt::AlignLeft);
@@ -616,6 +620,8 @@ namespace bpr::qt {
 		apply_worktree_row_dispatch();
 		// RFC-BPR-0133. The Review tour row: the tour's tab.
 		LocalDraft->workflow()->set_tour_dispatch([this] { open_tour_tab(core::tour_entry_point::workflow_row); });
+		// [[BPR-2653]]. The Feedback row: Feedback's report.
+		LocalDraft->workflow()->set_feedback_dispatch([this] { open_feedback_report(); });
 		LocalDraft->HandedOff = [this](const core::author_handoff aHandoff) {
 			if (aHandoff == core::author_handoff::ready_for_review && DraftStateDispatch && DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review }) {
 				DraftStateDispatch(core::draft_state_change::ready_for_review);
@@ -662,28 +668,23 @@ namespace bpr::qt {
 			if (CommentsTools != nullptr) {
 				CommentsTools->hide();
 			}
-		} else if (aIndex == author_feedback_tab && AuthorFeedbackSummary != nullptr) {
-			// RFC-BPR-0122. Feedback, Author's own page as Workflow is.
-			TrayPages->setCurrentWidget(AuthorFeedbackSummary);
-			if (CommentsTools != nullptr) {
-				CommentsTools->hide();
-			}
 		} else {
-			const auto tray = aIndex == author_tour_tab ? tray_tour_tab : tray_findings_tab;
-			if (TrayTabs->currentIndex() != tray) {
-				TrayTabs->setCurrentIndex(tray);
+			// [[BPR-2653]]. The row's only other tab: the tray's Agent page.
+			if (TrayTabs->currentIndex() != tray_findings_tab) {
+				TrayTabs->setCurrentIndex(tray_findings_tab);
 			}
-			TrayPages->setCurrentIndex(tray);
+			TrayPages->setCurrentIndex(tray_findings_tab);
 		}
 		AuthorApplying = false;
 	}
 
 	void workbench_window::show_tour_drawer_tab()
 	{
-		// The drawer's Tour tab, in whichever header the drawer wears. It is
-		// a person's gesture (a chat's toggle, Start tour, a stop gone to):
-		// beside a report, which has no Tour tab, a file's tab comes in front
-		// with the tour to follow ([[BPR-2458]]).
+		// The drawer's Tour tab. It is a person's gesture (a chat's toggle,
+		// Start tour, a stop gone to): beside a report, which has no Tour tab,
+		// a file's tab comes in front with the tour to follow ([[BPR-2458]]).
+		// [[BPR-2653]]. Author's own row has none: the core remembers the tab
+		// for Review and nothing turns (`follow_tour` goes there first).
 		request_drawer_tab(core::drawer_tab::tour, core::drawer_tab_ask::gesture);
 	}
 
@@ -842,6 +843,10 @@ namespace bpr::qt {
 			presented.Tour      = core::decide_tour_workflow_row(tour.Loading ? nullptr : tour.Draft.get(), shownCase);
 			presented.Checklist = core::with_tour_row(std::move(presented.Checklist), presented.Tour);
 		}
+		// [[BPR-2653]]. The Feedback row, at the head of what is on GitHub:
+		// what Author's Feedback tab said, and the one way to the report.
+		presented.Feedback  = feedback_row_view();
+		presented.Checklist = core::with_feedback_row(std::move(presented.Checklist), presented.Feedback.Row);
 		switch (presented.Handoff) {
 		case core::author_handoff::ready_for_review:
 			presented.HandoffEnabled = DraftStateOffer == std::optional{ core::draft_state_change::ready_for_review };
@@ -854,7 +859,7 @@ namespace bpr::qt {
 			break;
 		}
 		if (presented.Case == LocalDraft->author_mode().Case && presented.Handoff == LocalDraft->author_mode().Handoff && presented.HandoffEnabled == LocalDraft->author_mode().HandoffEnabled
-			&& presented.Checklist == LocalDraft->author_mode().Checklist && presented.Tour == LocalDraft->author_mode().Tour) {
+			&& presented.Checklist == LocalDraft->author_mode().Checklist && presented.Tour == LocalDraft->author_mode().Tour && presented.Feedback == LocalDraft->author_mode().Feedback) {
 			return;
 		}
 		LocalDraft->present_author_mode(presented);
@@ -947,8 +952,7 @@ namespace bpr::qt {
 		apply_drawer_tabs();
 		if (authoring && DrawerTabs.Context == core::drawer_context::code) {
 			show_author_tab(AuthorTabs->currentIndex());
-		} else if (TrayPages != nullptr && TrayTabs != nullptr
-				   && (TrayPages->currentWidget() == AuthorWorkflowHolder || (AuthorFeedbackSummary != nullptr && TrayPages->currentWidget() == AuthorFeedbackSummary))) {
+		} else if (TrayPages != nullptr && TrayTabs != nullptr && TrayPages->currentWidget() == AuthorWorkflowHolder) {
 			present_tray_tab(TrayTabs->currentIndex());
 		}
 		present_author_description_offer();

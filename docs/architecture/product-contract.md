@@ -513,7 +513,7 @@ at Home:
 - **The tour.** The pull request's own tour when one is kept here: not
   published (its stops), or published with changes since (each change). With
   none, the draft's own tour, which waits to be carried onto the pull
-  request and published from its Tour tab.
+  request and published from the tour's tab.
 - **The description.** The draft's description when it differs from the body
   BetterPullReview published when it created the pull request, or, for a pull
   request it did not create, whenever the draft has one.
@@ -553,15 +553,39 @@ Feedback is a **report in a document tab** ([[BPR-2634]]; the owner,
 I have to scroll forever to get to the bottom, I think it needs to move to a
 document tab report style"). The tab is named **Feedback on #N**, stands
 where the comparison stands, keeps the reading width of the agent's review
-report and follows Text zoom. A window has one. Author's **Feedback** tab in
-the drawer, shown only for a draft associated with a pull request, is a
-summary: the stage, the counts, how the branch stands and **Open Feedback
-Report**. Beside the report the drawer holds the report's **Chats**. Showing
+report and follows Text zoom. A window has one. It opens from the
+**Feedback** row of Author's Workflow (below), shown only for a draft
+associated with a pull request, with **Open Feedback Report**. Beside the
+report the drawer holds the report's **Chats**. Showing
 code from the report (a cited line, Show lines, a file) opens the file's own
 tab in front of the report's, in Author, and the report's tab stays in the
 strip ([[BPR-2643]]; the owner, 2026-12-15, rejecting a report that closed
 for its code: "It should not close the report it should stay open in
 author.").
+
+Author's drawer beside the code is **Workflow** and **Agent**
+([[BPR-2653]]; the owner, 2026-12-16: "I'm not sure that the tour drawer tab
+or feedback drawer tab justify their existence anymore. Both could just be
+opened from a button in workflow I think.", and "in author that is, in
+review tour tab is still fine."). It has no Tour tab and no Feedback tab.
+Two rows of the Workflow checklist open the two documents and say where
+each stands:
+
+- **Review tour**, under Prepare: "Not started", "Draft, 2 stops, 1 to
+  accept" or "Published", with **Prepare tour** or **Open tour**, which
+  opens the tour's tab.
+- **Feedback**, at the head of On GitHub, for a draft associated with a pull
+  request: the stage and what is left ("The feedback, 4 to answer", "The
+  proposal, 4 to answer, 3 undecided", "Changes and replies, 4 to answer,
+  all decided", "Published"), the read's counts in its tooltip, and **Open
+  Feedback Report**. While the branch must be recovered before feedback can
+  be answered, the row is marked stopped and says how the branch stands and
+  what to do under it.
+
+Each document's own chats are in the drawer beside it, as before: **Chats**
+beside the Feedback report, **Tour** beside the tour's tab. Review keeps
+Comments, Tour and Agent, and a tour is followed there: Start tour, a
+tour's link or Open in tour asked for in Author puts the window in Review.
 
 A local draft's file is a **document tab** ([[BPR-2642]]; the owner,
 2026-12-15: "If I click open first file it goes to review tab, not author,

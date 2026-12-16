@@ -140,6 +140,19 @@ as built); its lifetime is a later card's.
   specification's keys, `src/adapters/qt/AGENTS.md` and the verdicts on the
   [[BPR-2639]] card.
 
+## Owner verdict
+
+Attended session `29993bc4f280f1f875d47937854b3b35`, 2026-12-16. The owner
+accepted all seven of its candidates.
+
+| Candidate | Outcome | The owner |
+|---|---|---|
+| `report-beside-code` | Accepted | No note passed on. |
+| `report-find` | Accepted | No note passed on. |
+| `next-undecided` | Accepted | No note passed on. |
+
+The look under "Left for the owner" below is taken.
+
 ## Left for the owner
 
 A re-look, on a frozen tests-on build with the Fixture agent, at a pull
