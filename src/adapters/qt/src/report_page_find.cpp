@@ -2,6 +2,7 @@
 
 #include "bpr/core/feedback_report.hpp"
 #include "bpr/qt/source_find_bar.hpp"
+#include "markdown_document.hpp"
 
 #include <QAbstractButton>
 #include <QBoxLayout>
@@ -13,7 +14,6 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTextCursor>
-#include <QTextDocument>
 #include <QTextEdit>
 
 #include <algorithm>
@@ -92,7 +92,9 @@ namespace bpr::qt {
 				if (!rich) {
 					return label->text();
 				}
-				auto document = QTextDocument{ };
+				// The label's words may be an agent's or GitHub's: read them
+				// over the document that loads no resource they name.
+				auto document = detail::markdown_document{ };
 				document.setHtml(label->text());
 				return document.toPlainText();
 			}

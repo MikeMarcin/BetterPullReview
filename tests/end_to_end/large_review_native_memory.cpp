@@ -54,8 +54,11 @@
 
 	#include <algorithm>
 	#include <atomic>
+	#include <condition_variable>
 	#include <csignal>
 	#include <cstdlib>
+	#include <mutex>
+	#include <stop_token>
 	#include <string>
 	#include <thread>
 #endif
@@ -163,6 +166,30 @@ namespace bpr::e2e::large_review {
 #endif
 	}
 
+#if defined(__APPLE__) || defined(__linux__)
+	namespace {
+		/// [[BPR-NNNN]]. Spaces a sampling thread's samples one period
+		/// apart. The wait ends on the thread's stop request, so a stopping
+		/// sampler leaves at once; the period only spaces samples and never
+		/// stands in for a condition a course waits on.
+		class sample_pace final
+		{
+		public:
+			/// \brief Waits one period; false once a stop is requested.
+			[[nodiscard]] auto next(const std::stop_token& aStop, const std::chrono::microseconds aPeriod) -> bool
+			{
+				auto lock = std::unique_lock{ Mutex };
+				static_cast<void>(Wake.wait_for(lock, aStop, aPeriod, [] { return false; }));
+				return !aStop.stop_requested();
+			}
+
+		private:
+			std::mutex                  Mutex;
+			std::condition_variable_any Wake;
+		};
+	} // namespace
+#endif
+
 #if defined(__APPLE__)
 	namespace {
 		/// proc_pid_rusage reports its times in Mach absolute-time units.
@@ -230,8 +257,7 @@ namespace bpr::e2e::large_review {
 			void sample(thread_act_t aThread, std::stop_token aStop)
 			{
 				auto previous = read_thread_state(aThread);
-				while (!aStop.stop_requested() && previous) {
-					std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+				while (previous && Pace.next(aStop, std::chrono::milliseconds{ 1 })) {
 					const auto current = read_thread_state(aThread);
 					if (!current) {
 						return;
@@ -247,6 +273,7 @@ namespace bpr::e2e::large_review {
 
 			pthread_t                  Identity{ };
 			std::atomic<std::uint64_t> Wait{ 0U };
+			sample_pace                Pace;
 			std::jthread               Worker;
 		};
 
@@ -422,6 +449,7 @@ namespace bpr::e2e::large_review {
 			/// The handler's own: the beat and blocked time of its last record.
 			std::int64_t RecordedBeatNs = 0, RecordedBlockedNs = 0;
 			pthread_t    Observed{ };
+			sample_pace  Pace;
 			std::jthread Watcher;
 		};
 
@@ -460,8 +488,7 @@ namespace bpr::e2e::large_review {
 
 		void watch_stalls(stall_trace& aTracer, const std::stop_token& aStop)
 		{
-			while (!aStop.stop_requested()) {
-				std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+			while (aTracer.Pace.next(aStop, std::chrono::milliseconds{ 1 })) {
 				if (!aTracer.Armed.load(std::memory_order_acquire) || aTracer.Suspended.load(std::memory_order_acquire)
 					|| aTracer.Pending.load(std::memory_order_acquire) || aTracer.Published.load(std::memory_order_acquire) >= stall_trace::MaximumSamples) {
 					continue;
@@ -594,9 +621,14 @@ namespace bpr::e2e::large_review {
 		}
 		// Taken on the observed thread, so no handler runs between the
 		// watcher's last signal being delivered and the slots being read.
+		// A signal the watcher already sent reaches this thread on its next
+		// return from the kernel, so each yield lets the handler run; the
+		// 50 ms bound only covers a signal that never arrives, and reading
+		// the trace runs no event loop, so this is no course's state wait.
 		tracer.Armed.store(false, std::memory_order_release);
-		for (auto waited = 0; tracer.Pending.load(std::memory_order_acquire) && waited < 50; ++waited) {
-			std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+		const auto given_up_at = steady_ns() + std::int64_t{ 50'000'000 };
+		while (tracer.Pending.load(std::memory_order_acquire) && steady_ns() < given_up_at) {
+			std::this_thread::yield();
 		}
 		const auto published = tracer.Published.load(std::memory_order_acquire);
 		samples.reserve(published);

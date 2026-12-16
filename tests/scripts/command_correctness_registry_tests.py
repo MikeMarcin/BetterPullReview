@@ -79,7 +79,7 @@ class RegistryTests(unittest.TestCase):
         for name, called in re.findall(r'runCase\("([^\"]+)", &([A-Za-z0-9_]+)\)', main):
             self.assertEqual(name, called, "an inventory label must name the function actually called")
         self.assertEqual(actual, data["selector_cases"])
-        self.assertEqual(len(actual["<default>"]), 138)
+        self.assertEqual(len(actual["<default>"]), 139)
         root, _, _ = self.current_workbench_fixture()
         for platform, count in (("Windows", 54), ("Darwin", 53), ("Linux", 53)):
             self.assertEqual(len(inventory.expected_rows(platform, root)), count)
