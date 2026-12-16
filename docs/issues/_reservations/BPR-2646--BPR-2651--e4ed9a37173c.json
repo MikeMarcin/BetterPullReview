@@ -1,0 +1,15 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2646",
+    "BPR-2647",
+    "BPR-2648",
+    "BPR-2649",
+    "BPR-2650",
+    "BPR-2651"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Ubuntu 168 release-stage failures",
+  "created": "2026-12-16T07:26:09.073009+00:00",
+  "base": "de762c80335227d4df98d9c22983b0f2c9d968bf"
+}
