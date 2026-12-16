@@ -42,8 +42,10 @@ run on the draft's `feedback` conversation, the same quoted data and the
 same proposals. Its answer replaces the proposals of the items it asked
 about and no others, where Evaluate feedback and Iterate… replace the whole
 evaluation. Ask for all passes over an item with a disposition or a current
-suggestion; Ask again for all does not. Details and the report they are
-shown in are in
+suggestion; Ask again for all does not. The owner rejected that look the
+same day ([[BPR-2639]]): the item's ask is a glyph beside its disposition,
+Ask for all is **Address all**, and Ask again for all is removed. Details
+and the report they are shown in are in
 [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-feedback-is-a-report-in-a-document-tab-2026-12-15).
 
 ## Problem and grounded current behavior

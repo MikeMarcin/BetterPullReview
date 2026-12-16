@@ -25,6 +25,9 @@ already does: **Ask for a suggestion** on one item and **Ask for all**
 beside the counts, each a read-only evaluation of the items it names whose
 answer joins the proposal instead of replacing it; and **Chat** on an item,
 the review report's item chat. Iterate… still revises the whole proposal.
+([[BPR-2639]], the owner's rejection of that look: the item's ask is a glyph
+beside its disposition, Ask for all is **Address all**, and the report's tab
+is Author's alone.)
 The full correction is in
 [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-feedback-is-a-report-in-a-document-tab-2026-12-15).
 

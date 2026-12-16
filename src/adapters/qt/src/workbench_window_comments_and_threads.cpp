@@ -1751,6 +1751,9 @@ namespace bpr::qt {
 		TabsProjection = aProjection;
 		update_go_to_line_action();
 		present_document_tabs();
+		// [[BPR-2639]]. A report's tab the host opened after the window left
+		// Author does not stay in the strip.
+		settle_feedback_report_tab();
 		// A draft gone to from a report waits for its file's tab, and so
 		// does a Local comment.
 		resume_pending_comment_pick();
@@ -2026,7 +2029,9 @@ namespace bpr::qt {
 		// [[BPR-2634]]. Feedback's report is a report's tab whose page is
 		// Feedback's own: it stands where an agent's report would, and the
 		// drawer, the zoom and the review bar treat it as they treat one.
-		const auto feedback = core::is_feedback_report(key) && AuthorFeedbackPage != nullptr && feedback_tab_offered();
+		// [[BPR-2639]]. And it is Author's: in any other mode its page does
+		// not stand, whatever tab the strip still holds.
+		const auto feedback = AuthorFeedbackPage != nullptr && core::feedback_report_stands(feedback_report_in_author(), feedback_tab_offered(), core::is_feedback_report(key));
 		const auto found    = Reports.find(key);
 		const auto report   = !feedback && !key.empty() && found != Reports.end();
 		const auto shown    = report || feedback;

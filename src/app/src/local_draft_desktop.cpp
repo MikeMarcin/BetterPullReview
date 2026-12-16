@@ -1030,8 +1030,7 @@ namespace bpr::app {
 					.Data            = std::move(aBrief.Data),
 					.Evaluation      = std::move(aBrief.Asked),
 					.EvaluationWords = std::move(aBrief.Words),
-					.Suggestion      = aPlan.Scope,
-					.SuggestionAgain = aPlan.Again });
+					.Suggestion      = aPlan.Scope });
 	}
 
 	void local_draft_desktop::fix_feedback(core::feedback_fix_brief aBrief)
