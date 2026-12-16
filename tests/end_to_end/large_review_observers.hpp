@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <mutex>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -101,6 +102,45 @@ namespace bpr::e2e::large_review {
 	/// True where scheduler waits are measured.
 	[[nodiscard]] auto native_schedule_wait_measured() -> bool;
 	[[nodiscard]] auto native_schedule_method() -> const char*;
+
+	/// \brief Where the observed thread was while it kept its event loop
+	/// waiting ([[BPR-2651]]).
+	/// \details Off unless a course starts it. A watcher thread reads the
+	/// observed thread's last beat each millisecond; while that is older than
+	/// the threshold it signals the thread (SIGPROF) each millisecond, and the
+	/// handler records the thread's call stack at the first signal of the
+	/// turn and then each time the thread has spent another half millisecond
+	/// off its processor. So the stacks follow what the thread waits for (a
+	/// lock, a sleep, a file, or the scheduler on a loaded machine), not what
+	/// it computes. At most 32 stacks of 48 frames are kept per take, so a
+	/// long stall costs a bounded amount. The signal ends an interruptible
+	/// sleep of the observed thread early, so a traced run is a diagnosis,
+	/// never a timing result. macOS and Linux only; Windows has no method
+	/// here.
+	struct native_stall_sample
+	{
+		/// Since the turn's last beat: wall time and the thread's own
+		/// processor time.
+		double StalledMs = 0, ThreadCpuMs = 0;
+		/// Innermost first: the module, its symbol where the image keeps one,
+		/// and the offset `atos` or `addr2line` resolves.
+		std::vector<std::string> Frames;
+	};
+	/// Starts tracing the calling thread; false where unsupported, already
+	/// started or refused. The threshold is clamped to 1..1000 ms.
+	[[nodiscard]] auto native_stall_trace_start(std::chrono::milliseconds aThreshold) -> bool;
+	/// The observed thread took an event: arms the trace and restarts the
+	/// stall's clock.
+	void native_stall_trace_beat() noexcept;
+	/// Around work of the course's own on the observed thread (a capture):
+	/// nothing is sampled inside it, and its time leaves the stall's clock.
+	void native_stall_trace_suspend() noexcept;
+	void native_stall_trace_resume() noexcept;
+	/// Disarms the trace and returns the stacks recorded since the last take.
+	[[nodiscard]] auto native_stall_trace_take() -> std::vector<native_stall_sample>;
+	/// [[BPR-2651]]. The calling thread's stack here, in the same form; empty
+	/// on Windows. Not for a signal handler.
+	[[nodiscard]] auto native_stack_here() -> std::vector<std::string>;
 
 	struct live_heap_observation
 	{

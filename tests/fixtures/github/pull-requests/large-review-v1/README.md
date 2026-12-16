@@ -275,3 +275,39 @@ still reads at least 100 ms, and 40 ms of work kept waiting reads under it.
 The replay contract's run budget is processor time (`RLIMIT_CPU`, the 30 s the
 row held as wall time; 60 s on Linux); its CTest timeout is a backstop for a
 hang that uses none.
+
+## The course's own captures — BPR-2651
+
+Owner decision, 2026-12-16 ("Fix plus measurement"): a capture the course
+makes of its own settled window counts in the completion time of the phase it
+settles and in no input gap.
+
+`window.grab()` draws every widget of the window synchronously, about 45 to
+50 ms of GUI-thread work on the Linux release station. It is the course's
+instrument: no reviewer's input waits behind it, and the product's own
+painting is delivered by the event loop either way. Counted as an input gap
+it sat beside the product's last turn of the phase, and
+`unavailable_file_selection` read 88 to 103 ms of a 100 ms target on Linux
+with a product turn of about 47 ms.
+
+Every capture inside a measured phase goes through `course_capture`, which
+`measure_wait` runs once after readiness ([BPR-2526](../../../../../docs/issues/60-done/BPR-2526-windows-release-large-review-timing-misses.md))
+and inside the phase. The rule, for each phase:
+
+- `ElapsedMs`, `ThreadElapsedMs` and `WallElapsedMs` include the capture. A
+  capture that grows slow still fails the phase's completion budget, and a
+  phase held to one input (`ThreadElapsedMs`) still pays for it.
+- `MaxPulseIntervalMs`, `FinalIntervalMs`, `P95PulseIntervalMs` and the wall
+  and per-gap figures leave it out: its wall time, GUI-thread processor time
+  and wait are cut from the gap it falls in before that gap is attributed.
+  The parts of the gap either side of the capture stay one gap.
+- `Captures`, `CaptureMs` and `WallCaptureMs` report it, and the phase's
+  stderr line prints `captures=` and `capture_ms=`.
+
+Only the capture leaves. A product turn sharing the gap counts in full, so a
+turn that is itself slow still misses the target.
+`application_large_review_timing_control` proves each side with 150 ms
+captures: one at the settled state and one between two pulses read under
+100 ms as gaps and at least 140 ms as completion, and one beside a 120 ms
+GUI stall still reads a gap of at least 100 ms. No limit moved and
+`PlatformKnownInputMisses` stays empty on every platform.
