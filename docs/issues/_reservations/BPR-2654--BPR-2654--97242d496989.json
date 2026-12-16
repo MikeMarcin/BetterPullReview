@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2654"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Review tour cold import course fails at reopened tour's source and receipt observation",
+  "created": "2026-12-16T17:42:01.052473+00:00",
+  "base": "51a855ed3601787e37f38386f44ef89f6cb300a0"
+}
