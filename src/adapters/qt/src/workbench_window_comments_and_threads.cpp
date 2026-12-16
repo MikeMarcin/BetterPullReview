@@ -1480,11 +1480,17 @@ namespace bpr::qt {
 		close_review_composition(false);
 		close_review_sheet();
 		choose_home(false);
-		// Whatever brings the tab in front puts the window in Author; the
-		// author who then chooses Review keeps the tab and its chats.
+		// Whatever brings the tab in front puts the window in Author.
+		// [[BPR-2644]]: and the tab is Author's alone; choosing Review,
+		// Discuss or Overview takes it out of the strip until Author again.
 		if (entry.EnterAuthor && Modality != nullptr && Modality->current() != review_modality::author) {
 			choose_modality(review_modality::author);
 		}
+		// Opened by the author: nothing kept from an earlier leave is owed.
+		TourTabKeeping.Kept = false;
+		TourTabKeeping.KeptFor.clear();
+		TourTabKeeping.KeptBehind = false;
+		TourTabKeeping.KeptPlace.reset();
 		if (entry.OpenTab && DocumentTabDispatch) {
 			DocumentTabDispatch(core::open_tour_tab_intent{ });
 		}
@@ -1704,9 +1710,9 @@ namespace bpr::qt {
 		auto* const pill  = static_cast<drawer_count_pill*>(TrayTourCount);
 		pill->set_colours(std::pair{ agent_accent(palette()), palette().color(QPalette::Active, QPalette::Window) });
 		pill->set_count(parts);
-		if (auto* const shown = parts != 0U ? TrayTourCount : nullptr; TrayTabs->tabButton(tray_tour_tab, QTabBar::RightSide) != shown) {
+		if (auto* const shown = parts != 0U ? pill : nullptr; TrayTabs->tabButton(tray_tour_tab, QTabBar::RightSide) != shown) {
 			TrayTabs->setTabButton(tray_tour_tab, QTabBar::RightSide, shown);
-			TrayTourCount->setVisible(shown != nullptr);
+			pill->setVisible(shown != nullptr);
 		}
 		TrayTabs->setAccessibleTabName(tray_tour_tab, parts == 0U ? tr("Tour") : parts == 1U ? tr("Tour, one part has a chat")
 																							 : tr("Tour, %1 parts have chats").arg(parts));
@@ -1755,6 +1761,8 @@ namespace bpr::qt {
 		// [[BPR-2639]]. A report's tab the host opened after the window left
 		// Author does not stay in the strip.
 		settle_feedback_report_tab();
+		// [[BPR-2644]]. And the tour's, which is Author's too.
+		settle_tour_tab();
 		// [[BPR-2642]]. A local draft's file tab the author closed leaves no
 		// file open; one published after the draft was left closes.
 		settle_local_file_tab();
@@ -2038,6 +2046,10 @@ namespace bpr::qt {
 				}
 			}
 		}
+		// [[BPR-2644]]. The tour's tab is Author's: in any other mode its
+		// document does not stand, whatever the strip holds until the host
+		// answers the close.
+		tour = core::author_tab_stands(current_modality() == review_modality::author && author_case().has_value(), tour_writing_offered(), tour);
 		// [[BPR-2634]]. Feedback's report is a report's tab whose page is
 		// Feedback's own: it stands where an agent's report would, and the
 		// drawer, the zoom and the review bar treat it as they treat one.

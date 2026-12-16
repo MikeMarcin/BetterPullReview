@@ -12,6 +12,7 @@
 /// (`bpr/core/author_mode.hpp`); this file presents them.
 
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/author_tab.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
@@ -418,13 +419,92 @@ namespace bpr::qt {
 		}
 		// A tour's tab left in the strip once its writing is no longer
 		// offered (the pull request closed) closes: the tour is followed.
-		if (!writing && TabsProjection && DocumentTabDispatch) {
-			const auto tour = std::ranges::find(TabsProjection->Tabs, true, &application::document_tab_entry::Tour);
-			if (tour != TabsProjection->Tabs.end()) {
-				DocumentTabDispatch(core::close_tab_intent{ .Tab = tour->Id });
+		settle_tour_tab();
+		refresh_overview_tour();
+	}
+
+	void workbench_window::settle_tour_tab()
+	{
+		// [[BPR-2644]]. The owner, 2026-12-16, rejecting the tour's tab on
+		// its second look: "The tour tab closes but tour tab stays open in
+		// review and discuss when it should be author only." It is Author's,
+		// as Feedback's report is ([[BPR-2639]]), by the same decision.
+		settle_author_tab(author_document::tour);
+	}
+
+	void workbench_window::settle_author_tab(const author_document aDocument)
+	{
+		const auto feedback = aDocument == author_document::feedback_report;
+		auto&      keeping  = feedback ? FeedbackReportKeeping : TourTabKeeping;
+		if (keeping.Settling) {
+			return;
+		}
+		const auto        is    = [feedback](const application::document_tab_entry& aTab) { return feedback ? core::is_feedback_report(aTab.Report) : aTab.Tour; };
+		const auto* const entry = [&]() -> const application::document_tab_entry* {
+			if (!TabsProjection) {
+				return nullptr;
+			}
+			const auto found = std::ranges::find_if(TabsProjection->Tabs, is);
+			return found == TabsProjection->Tabs.end() ? nullptr : &*found;
+		}();
+		const auto tab = entry != nullptr ? std::optional{ entry->Id } : std::nullopt;
+		// A close already sent stands until the host publishes it: the tab
+		// it names is as good as gone, and it is not asked for twice.
+		if (keeping.Closing && tab != keeping.Closing) {
+			keeping.Closing.reset();
+		}
+		const auto key  = author_key();
+		const auto open = tab.has_value() && tab != keeping.Closing;
+		// Kept for the pull request or draft the window showed when Author
+		// was left; another one owes nothing.
+		const auto kept = keeping.Kept && keeping.KeptFor == key;
+		// [[BPR-2643]]. A document can stand behind the code it cited; it is
+		// then left, and comes back, behind it. [[BPR-2644]]. And where it
+		// stood among the code's tabs.
+		const auto behind = open && !entry->Active;
+		auto       place  = std::optional<core::document_tab_place>{ };
+		if (open) {
+			auto strip = std::vector<core::document_tab_slot>{ };
+			strip.reserve(TabsProjection->Tabs.size());
+			for (const auto& each : TabsProjection->Tabs) {
+				strip.push_back({ .Id = each.Id, .Code = !each.Tour && each.Report.empty() });
+			}
+			place = core::document_tab_place_of(strip, *tab);
+		}
+		const auto decision = core::decide_author_tab({ .Author     = current_modality() == review_modality::author && author_case().has_value(),
+														.Offered    = feedback ? feedback_tab_offered() : tour_writing_offered(),
+														.Open       = open,
+														.Kept       = kept,
+														.Behind     = behind,
+														.KeptBehind = kept && keeping.KeptBehind,
+														.Place      = place,
+														.KeptPlace  = kept ? keeping.KeptPlace : std::nullopt });
+		keeping.Kept        = decision.Kept;
+		keeping.KeptFor     = decision.Kept ? key : QString{ };
+		keeping.KeptBehind  = decision.Kept && decision.Behind;
+		keeping.KeptPlace   = decision.Kept ? decision.Place : std::nullopt;
+		keeping.Settling    = true;
+		if (DocumentTabDispatch) {
+			switch (decision.Step) {
+			case core::author_tab_step::none: break;
+			case core::author_tab_step::close:
+				keeping.Closing = tab;
+				DocumentTabDispatch(core::close_tab_intent{ .Tab = *tab });
+				break;
+			case core::author_tab_step::open:
+				keeping.Closing.reset();
+				if (feedback) {
+					DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key }, .Front = !decision.Behind, .Place = decision.Place });
+				} else {
+					DocumentTabDispatch(core::open_tour_tab_intent{ .Front = !decision.Behind, .Place = decision.Place });
+				}
+				break;
 			}
 		}
-		refresh_overview_tour();
+		keeping.Settling = false;
+		// The page itself stands in Author alone, whatever the strip holds
+		// until the host answers.
+		apply_report_surface();
 	}
 
 	void workbench_window::build_author_slots()
@@ -875,6 +955,8 @@ namespace bpr::qt {
 		// [[BPR-2639]]. Feedback's report is Author's: its tab leaves the
 		// strip with the mode and is back with it.
 		settle_feedback_report_tab();
+		// [[BPR-2644]]. And so is the tour's.
+		settle_tour_tab();
 		present_author_feedback();
 		present_address_feedback_offer();
 		// Overview: a local draft has no Status tab until its pull request exists.

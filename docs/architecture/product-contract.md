@@ -585,9 +585,18 @@ from any mode enters Author. It closes three
 ways: the tab's own close control, **Close report** at the end of the
 report's title row, and **Close Tab** (Ctrl+W, Cmd+W on macOS). Every
 document tab, a file's, an agent report's, Feedback's and the tour's, has
-that close control drawn on it at rest, not only under the pointer. The
-tour's tab is the author's across Review and Author, as RFC-BPR-0133 decides;
-only Feedback's report leaves with the mode.
+that close control drawn on it at rest, not only under the pointer.
+
+The tour's tab belongs to **Author** too ([[BPR-2644]]; the owner, rejecting
+the tour's tab on 2026-12-16: "The tour tab closes but tour tab stays open in
+review and discuss when it should be author only.", which corrects
+RFC-BPR-0133's "the author who chooses Review with the tab in front keeps the
+tab and its chats"). It leaves and returns with the mode by the same rule as
+Feedback's report: back if it was open, in front or behind as it was left, at
+its place after the code tab it stood after; a tour's tab the author closed
+stays closed; opening the tour from any mode enters Author. A reader's
+following of a published tour is the drawer's Tour tab in Review and is
+unchanged.
 
 The report can be searched and walked ([[BPR-2643]]; the owner, 2026-12-15:
 "I wish cmd+f find worked on this page", and "I wish I could jump to next

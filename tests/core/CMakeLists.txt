@@ -2237,6 +2237,15 @@ bpr_enable_warnings(test_better_pull_review_feedback_report_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_report COMMAND test_better_pull_review_feedback_report_core_tests)
 set_tests_properties(core_feedback_report PROPERTIES PASS_REGULAR_EXPRESSION "feedback-report-tests:pass")
 
+# [[BPR-2644]]. An Author document's tab (the tour's, Feedback's report) is
+# Author's: it leaves and comes back with the mode, where it stood.
+bpr_add_executable(test_better_pull_review_author_tab_core_tests author_tab_tests.cpp)
+target_link_libraries(test_better_pull_review_author_tab_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_author_tab_core_tests)
+bpr_enable_warnings(test_better_pull_review_author_tab_core_tests)
+bpr_add_network_isolated_test(NAME core_author_tab COMMAND test_better_pull_review_author_tab_core_tests)
+set_tests_properties(core_author_tab PROPERTIES PASS_REGULAR_EXPRESSION "author-tab-tests:pass")
+
 # RFC-BPR-0123 ([[BPR-2109]]): Fix accepted items' brief, report, attribution and Check the fix.
 bpr_add_executable(test_better_pull_review_feedback_fix_core_tests feedback_fix_tests.cpp)
 target_link_libraries(test_better_pull_review_feedback_fix_core_tests PRIVATE BetterPullReview::Core)

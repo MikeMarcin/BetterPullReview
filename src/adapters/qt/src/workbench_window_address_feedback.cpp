@@ -935,9 +935,11 @@ namespace bpr::qt {
 			return;
 		}
 		// Opened by the author: nothing kept from an earlier leave is owed.
-		FeedbackReportKeptFor.clear();
-		FeedbackReportKeptBehind = false;
-		FeedbackReportClosing.reset();
+		FeedbackReportKeeping.Kept = false;
+		FeedbackReportKeeping.KeptFor.clear();
+		FeedbackReportKeeping.KeptBehind = false;
+		FeedbackReportKeeping.KeptPlace.reset();
+		FeedbackReportKeeping.Closing.reset();
 		DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key } });
 		apply_report_surface();
 	}
@@ -968,53 +970,10 @@ namespace bpr::qt {
 		// share, and nothing took it out of the strip when the mode changed.
 		// The core decides what the mode means for it; this performs that
 		// through the tab host, as every other tab gesture goes.
-		if (FeedbackReportSettling || AuthorFeedbackPage == nullptr) {
+		if (AuthorFeedbackPage == nullptr) {
 			return;
 		}
-		const auto tab = [this]() -> std::optional<core::document_tab_id> {
-			if (!TabsProjection) {
-				return std::nullopt;
-			}
-			const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return core::is_feedback_report(aTab.Report); });
-			return found == TabsProjection->Tabs.end() ? std::nullopt : std::optional{ found->Id };
-		}();
-		// A close already sent stands until the host publishes it: the tab
-		// it names is as good as gone, and it is not asked for twice.
-		if (FeedbackReportClosing && tab != FeedbackReportClosing) {
-			FeedbackReportClosing.reset();
-		}
-		const auto key  = author_key();
-		const auto open = tab.has_value() && tab != FeedbackReportClosing;
-		const auto kept = !key.isEmpty() && FeedbackReportKeptFor == key;
-		// [[BPR-2643]]. The report can stand behind the code it cited; it is
-		// then left, and comes back, behind it.
-		const auto behind        = open && std::ranges::none_of(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Active && core::is_feedback_report(aTab.Report); });
-		const auto decision      = core::decide_feedback_report_tab({ .Author     = feedback_report_in_author(),
-																	  .Offered    = feedback_tab_offered(),
-																	  .Open       = open,
-																	  .Kept       = kept,
-																	  .Behind     = behind,
-																	  .KeptBehind = kept && FeedbackReportKeptBehind });
-		FeedbackReportKeptFor    = decision.Kept ? key : QString{ };
-		FeedbackReportKeptBehind = decision.Kept && decision.Behind;
-		FeedbackReportSettling   = true;
-		if (DocumentTabDispatch) {
-			switch (decision.Step) {
-			case core::feedback_report_tab_step::none: break;
-			case core::feedback_report_tab_step::close:
-				FeedbackReportClosing = tab;
-				DocumentTabDispatch(core::close_tab_intent{ .Tab = *tab });
-				break;
-			case core::feedback_report_tab_step::open:
-				FeedbackReportClosing.reset();
-				DocumentTabDispatch(core::open_report_tab_intent{ .Report = std::string{ core::feedback_report_key }, .Front = !decision.Behind });
-				break;
-			}
-		}
-		FeedbackReportSettling = false;
-		// The page itself stands in Author alone, whatever the strip holds
-		// until the host answers.
-		apply_report_surface();
+		settle_author_tab(author_document::feedback_report);
 	}
 
 	void workbench_window::present_feedback_undecided()
