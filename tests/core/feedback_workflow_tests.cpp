@@ -164,8 +164,9 @@ namespace {
 		const auto list = core::select_feedback_items(read, kept.Feedback);
 
 		// AC02. An answer to Needs your answer, on that item only.
-		const auto answered = core::set_feedback_answer(kept, kept.Version, "thread:T2", "  Because the order matters.  ", 310);
-		expect(answered && answered->Evaluation->Answers == std::vector<core::feedback_item_answer>{ { .Item = "thread:T2", .Text = "Because the order matters." } } && answered->Version == kept.Version + 1U,
+		const auto                                    answered = core::set_feedback_answer(kept, kept.Version, "thread:T2", "  Because the order matters.  ", 310);
+		const std::vector<core::feedback_item_answer> trimmed{ { .Item = "thread:T2", .Text = "Because the order matters." } };
+		expect(answered && answered->Evaluation->Answers == trimmed && answered->Version == kept.Version + 1U,
 			   "an answer, trimmed");
 		expect(core::set_feedback_answer(kept, kept.Version, "thread:T1", "No.", 310).error() == core::draft_refusal::invalid, "an item not Needs your answer takes no answer");
 		expect(core::set_feedback_answer(kept, kept.Version + 1U, "thread:T2", "No.", 310).error() == core::draft_refusal::stale, "stale");
@@ -206,7 +207,9 @@ namespace {
 		const auto revised = core::record_feedback_evaluation(kept, kept.Version,
 															  core::feedback_evaluation{ .Candidate = 1U, .Agent = "fixture", .AgentName = "Fixture agent", .Asked = brief->Asked, .Proposals = said.Proposals, .At = 320 },
 															  321, brief->Words);
-		expect(revised && revised->Evaluation->Round == 2U && revised->Evaluation->Words == std::vector<std::string>{ "Answer the naming nit instead of renaming." }
+
+		const std::vector<std::string> words{ "Answer the naming nit instead of renaming." };
+		expect(revised && revised->Evaluation->Round == 2U && revised->Evaluation->Words == words
 				   && revised->Evaluation->Before == kept.Evaluation->Proposals && revised->Evaluation->Answers == kept.Evaluation->Answers,
 			   "round two: the earlier proposal, my words and answers kept");
 		expect(revised->Feedback == kept.Feedback, "AC03: no disposition changes, the hand-set one included");

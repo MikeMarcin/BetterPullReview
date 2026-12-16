@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2636"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Reseal the stale workbench case inventory source hash",
+  "created": "2026-12-16T00:24:09.201289+00:00",
+  "base": "728647e443a12cd21465ff3745df9df3176cd980"
+}
