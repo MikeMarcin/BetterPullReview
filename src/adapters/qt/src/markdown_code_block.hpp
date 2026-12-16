@@ -93,6 +93,9 @@ namespace bpr::qt::detail {
 		[[nodiscard]] auto copy_button() const noexcept -> QToolButton* { return Copy; }
 		/// \brief The header's height, which the code sits under.
 		[[nodiscard]] auto header_height() const -> int;
+		/// \brief The header's height at a width: one row, or two when a
+		/// Feature block's actions do not fit beside its glyph and Wrap.
+		[[nodiscard]] auto header_height_for(int aWidth) const -> int;
 
 	protected:
 		void paintEvent(QPaintEvent* aEvent) override;
@@ -105,6 +108,12 @@ namespace bpr::qt::detail {
 		void               refresh_wrap_names();
 		void               refresh_tool_surfaces();
 		[[nodiscard]] auto header_font() const -> QFont;
+		/// The header's first row: the glyph, the name, Wrap and Copy.
+		[[nodiscard]] auto header_row_height() const -> int;
+		/// The actions' width side by side, their gaps counted.
+		[[nodiscard]] auto actions_width() const -> int;
+		/// Whether the actions take a row of their own at `aWidth`.
+		[[nodiscard]] auto actions_below(int aWidth) const -> bool;
 		/// The numbers' column, nothing without a first line.
 		[[nodiscard]] auto gutter_width() const -> int;
 		/// \brief The box's ground and ink, and its header's ground: the code
