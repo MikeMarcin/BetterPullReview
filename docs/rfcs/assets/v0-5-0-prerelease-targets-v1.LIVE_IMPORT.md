@@ -25,8 +25,8 @@ still reads BPR-1989 until this lane integrates. RFC numbers have no counter:
 0098 to 0112 were free on every branch at import. The integrator renumbers on
 a collision.
 
-Closeout cards take the board's required name and title (`BPR-NNNN-close-rfc-NNNN`,
-"Verify and close RFC-BPR-NNNN"); the draft title is kept in card metadata as
+Closeout cards take the board's required name and title (`BPR-2657-close-rfc-NNNN`,
+"Verify and close RFC-BPR-2657"); the draft title is kept in card metadata as
 `draft_title`. Each closeout carries a pending checklist with every canonical
 criterion. RFC acceptance sections are renamed "Acceptance criteria" for the
 documentation gate; their text is unchanged. The absorbed RFCs' and cards'
