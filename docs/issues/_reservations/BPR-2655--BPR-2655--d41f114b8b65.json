@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2655"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "GCC 15 maybe-uninitialized in review mutation recovery storage test",
+  "created": "2026-12-16T19:01:21.508928+00:00",
+  "base": "7b22f763900b6eb045bd284e24629d0d6e7292f5"
+}

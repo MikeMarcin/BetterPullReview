@@ -1124,8 +1124,19 @@ namespace {
 		// The control: the same watcher does see a store's write.
 		{
 			const auto facts = adapters::sqlite::make_off_hunk_fact_store(config);
-			const auto key   = application::off_hunk_fact_key{ .Scope = { .Profile = 2U, .Host = "ghe.example.com", .Account = 21U, .RepositoryDatabaseId = 7U }, .Operation = core::off_hunk_fact_operation::single_comment, .ProfileRevision = 4U, .Product = core::github_server_product::github_enterprise_server, .ServerVersion = "3.20.8", .ApiVersion = 20221128U, .ClassifierRevision = 2U };
-			const auto fact  = application::off_hunk_fact{ .Observation = *core::learn_off_hunk_fact(core::off_hunk_answer::created, 1'000), .Repository = "octo-org/review-repository", .PullRequest = 125U, .Path = "src/review.cpp", .Line = 13U };
+			// Built field by field: GCC 15 at -O3 reads the designated aggregate's host string as maybe uninitialised in its destructor.
+			auto key                       = application::off_hunk_fact_key{ };
+			key.Scope.Profile              = 2U;
+			key.Scope.Host                 = "ghe.example.com";
+			key.Scope.Account              = 21U;
+			key.Scope.RepositoryDatabaseId = 7U;
+			key.Operation                  = core::off_hunk_fact_operation::single_comment;
+			key.ProfileRevision            = 4U;
+			key.Product                    = core::github_server_product::github_enterprise_server;
+			key.ServerVersion              = "3.20.8";
+			key.ApiVersion                 = 20221128U;
+			key.ClassifierRevision         = 2U;
+			const auto fact                = application::off_hunk_fact{ .Observation = *core::learn_off_hunk_fact(core::off_hunk_answer::created, 1'000), .Repository = "octo-org/review-repository", .PullRequest = 125U, .Path = "src/review.cpp", .Line = 13U };
 			expect(facts.has_value() && (*facts)->record(key, fact).has_value() && dataVersion() != established, "a recorded fact moves the journal's data version");
 		}
 		static_cast<void>(::sqlite3_close_v2(watcher));

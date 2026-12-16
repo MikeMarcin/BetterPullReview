@@ -4975,8 +4975,15 @@ function(bpr_verify_app_source_tree app_source_root)
     # Merge reseal at 3dfbed580: BPR-2651's window changes combined with
     # BPR-2642/2643's main.cpp Address feedback course lines on main; both
     # were reviewed in their own reseals above, and the merge adds nothing.
+    # [[BPR-2654]] reseal over 9a3d16435. window_tours.cpp's
+    # tour_tab_in_front asks core::author_tab_stands, as the window does,
+    # so a tour tab the strip still names while leaving Author is not in
+    # front: a stop's place pressed beside Review's follower is not held for
+    # a settling refresh and then dropped. Navigation decision only; no
+    # grant, provider, credential, transport, mutation or publication path
+    # changes.
     set(bpr_expected_production_app_manifest_digest
-        "5bea53850f3a8606786bdd1ad756610ee457dee69b855043f39f2dcc3874ebbd"
+        "ee8086903dfb6682db6803a92731b1b977f41e81effcca288bfeb03e9ab9a8c9"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
