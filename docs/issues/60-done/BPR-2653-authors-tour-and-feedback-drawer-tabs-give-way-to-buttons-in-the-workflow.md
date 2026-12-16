@@ -144,3 +144,17 @@ Not covered: `application_review_tour_cold_import_public_path` fails on
 main's sources as on this lane, at its reopened window's first stop, and
 was left as it is. `tests/workbench_case_inventory.json` names a source
 hash that was already stale on main; this card did not refresh it.
+
+## Owner verdict
+
+Attended session `c3f933817d9fd41bb81f6300ad291ebb`, 2026-12-16, on a frozen
+tests-on build of main `dfaa6ccbc`. The owner accepted all six of its
+candidates.
+
+| Candidate | Outcome | The owner |
+|---|---|---|
+| `author-drawer-two-tabs` | Accepted | No note. |
+| `workflow-review-tour-row` | Accepted | No note. |
+| `workflow-feedback-row` | Accepted | No note. |
+| `tour-follow-mode` | Accepted | No note. Only a stop's place staying in Author could be shown; the fixture had no published tour to follow. |
+| `review-drawer-tabs` | Accepted | No note. |

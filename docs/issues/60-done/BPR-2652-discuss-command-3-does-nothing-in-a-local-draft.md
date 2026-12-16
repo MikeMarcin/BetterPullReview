@@ -86,3 +86,13 @@ Discuss in a draft whose pull request window was never read (a linked draft
 resumed from Home without its pull request) stays disabled and says the
 conversation is not read; it is offered as soon as the window reads that
 pull request. A look on a frozen build is the owner's if wanted.
+
+## Owner verdict
+
+Attended session `c3f933817d9fd41bb81f6300ad291ebb`, 2026-12-16, on a frozen
+tests-on build of main `dfaa6ccbc`. The owner accepted all six of its
+candidates.
+
+| Candidate | Outcome | The owner |
+|---|---|---|
+| `discuss-from-every-mode` | Accepted | No note. |
