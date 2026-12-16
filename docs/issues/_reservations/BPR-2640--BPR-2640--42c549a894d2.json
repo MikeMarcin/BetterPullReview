@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2640"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "native hide drawers course reads a desktop it does not own",
+  "created": "2026-12-16T05:43:51.370117+00:00",
+  "base": "a80cdc15959f78ee7b3892b7935b9731d0d17152"
+}
