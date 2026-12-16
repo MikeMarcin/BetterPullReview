@@ -3347,6 +3347,9 @@ namespace bpr::qt {
 		/// \brief [[BPR-1295]]. Re-asserts the drawers the core decided and
 		/// sends the hide-and-show gesture.
 		void dispatch_drawers_toggle();
+		/// \brief [[BPR-2645]]. A local draft's drawers, and what Hide Drawers
+		/// hid of them, as a core state the core's own transition decides.
+		[[nodiscard]] auto local_drawers_state() const -> core::workbench_interaction_state;
 		/// \brief [[BPR-1295]]. The command's check, glyph, words and
 		/// enablement, from the core's projection.
 		void apply_drawers_toggle();
@@ -5135,7 +5138,11 @@ namespace bpr::qt {
 		core::workbench_drawer_delta  DrawerStates;
 		/// [[BPR-1295]]. What showing the drawers would open, as published.
 		core::workbench_drawer_restore_delta DrawerRestore;
-		core::workbench_line_numbers_delta   LineNumberState;
+		/// [[BPR-2645]]. A local draft's drawers are the window's own, so the
+		/// drawers Hide Drawers hid there are held here, as the core holds a
+		/// pull request's.
+		std::optional<core::workbench_drawer_delta> LocalHiddenDrawers;
+		core::workbench_line_numbers_delta          LineNumberState;
 		/// [[BPR-1130]]. The fold the core decided; folded until it says otherwise.
 		core::workbench_updates_line_delta                    UpdatesLineState;
 		core::workbench_one_pane_delta                        OnePaneState;

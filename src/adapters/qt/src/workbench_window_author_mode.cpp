@@ -578,7 +578,15 @@ namespace bpr::qt {
 	void workbench_window::enter_author_mode()
 	{
 		// The drawers Author needs: This update on the left, Workflow on the right.
-		if (Dispatch) {
+		// [[BPR-2645]]. A local draft's drawers are the window's own: the core
+		// does not see them, and a core left in a pull request's Overview
+		// would refuse to open them.
+		if (LocalDraftShown) {
+			DrawerStates.Files         = core::workbench_drawer_state::expanded;
+			DrawerStates.Conversations = core::workbench_drawer_state::expanded;
+			LocalHiddenDrawers.reset();
+			apply_drawer_layout();
+		} else if (Dispatch) {
 			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::files, .State = core::workbench_drawer_state::expanded });
 			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
 		}
