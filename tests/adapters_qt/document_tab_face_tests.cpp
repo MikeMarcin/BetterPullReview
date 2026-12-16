@@ -23,6 +23,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFont>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPixmap>
@@ -121,6 +122,13 @@ namespace {
 		auto host = std::make_unique<QWidget>();
 		host->setAttribute(Qt::WA_DontShowOnScreen, true);
 		host->setAutoFillBackground(true);
+		// The words are read from their pixels. Antialiased, a thin stem in a
+		// small font never covers a whole pixel and its darkest pixel is part
+		// face: DejaVu Sans on Ubuntu read a Light tab's dark ink as a middle
+		// grey. Drawn without antialiasing, every pixel of a letter is its ink.
+		auto words = host->font();
+		words.setStyleStrategy(QFont::NoAntialias);
+		host->setFont(words);
 		auto* const column = new QVBoxLayout{ host.get() };
 		column->setContentsMargins(0, 0, 0, 0);
 		auto* const strip = new bpr::qt::document_tab_strip{ host.get() };
