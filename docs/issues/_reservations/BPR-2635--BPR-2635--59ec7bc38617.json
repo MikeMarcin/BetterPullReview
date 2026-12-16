@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2635"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "GCC 15 dangling-pointer break in feedback_workflow_tests",
+  "created": "2026-12-16T00:01:04.067477+00:00",
+  "base": "781b494f224e1096ec77626bec0bfc3a0137d867"
+}

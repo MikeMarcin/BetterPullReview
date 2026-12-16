@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2634"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Address feedback as a document-tab report with per-item agent suggestions and chat",
+  "created": "2026-12-15T23:35:17.606889+00:00",
+  "base": "30af7dbe51ba5d464d546b7f38a9765a6a567884"
+}
