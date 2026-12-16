@@ -1518,10 +1518,13 @@ namespace bpr::qt {
 		// tab stays in the strip. A local draft's file has no tab to come in
 		// front, so the tour's tab closes; its draft is saved as ever, and
 		// Edit tour or any other entry point opens it again.
-		if (!LocalDraftShown || !TourShown || !DocumentTabDispatch || !TabsProjection) {
+		// [[BPR-2634]]. Feedback's report is a local draft's document as the
+		// tour is: the file shown takes its place, and Open Feedback Report
+		// on Author's Feedback tab brings it back as it was.
+		if (!LocalDraftShown || (!TourShown && !FeedbackReportShown) || !DocumentTabDispatch || !TabsProjection) {
 			return;
 		}
-		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Tour; });
+		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Active && (aTab.Tour || core::is_feedback_report(aTab.Report)); });
 		if (found != TabsProjection->Tabs.end()) {
 			DocumentTabDispatch(core::close_tab_intent{ .Tab = found->Id });
 		}
@@ -1915,7 +1918,11 @@ namespace bpr::qt {
 					.Report        = !entry.Report.empty(),
 					.Tour          = entry.Tour,
 				});
-				if (!entry.Report.empty()) {
+				if (core::is_feedback_report(entry.Report)) {
+					// [[BPR-2634]]. "Feedback on #22": Feedback's own report.
+					tabs.back().Name = feedback_report_title();
+					tabs.back().Path = { };
+				} else if (!entry.Report.empty()) {
 					const auto found = Reports.find(entry.Report);
 					tabs.back().Name = found != Reports.end() && !found->second.Title.isEmpty() ? found->second.Title : tr("Report");
 					tabs.back().Path = { };
@@ -2016,12 +2023,17 @@ namespace bpr::qt {
 				}
 			}
 		}
-		const auto found = Reports.find(key);
-		const auto shown = !key.empty() && found != Reports.end();
+		// [[BPR-2634]]. Feedback's report is a report's tab whose page is
+		// Feedback's own: it stands where an agent's report would, and the
+		// drawer, the zoom and the review bar treat it as they treat one.
+		const auto feedback = core::is_feedback_report(key) && AuthorFeedbackPage != nullptr && feedback_tab_offered();
+		const auto found    = Reports.find(key);
+		const auto report   = !feedback && !key.empty() && found != Reports.end();
+		const auto shown    = report || feedback;
 		if (ReportView == nullptr || ComparisonSurface == nullptr) {
 			return;
 		}
-		if (shown) {
+		if (report) {
 			const auto& open = ReportView->document();
 			if (open.Turn != found->second.Turn || open.Title != found->second.Title || open.Markdown != found->second.Markdown) {
 				ReportView->present(found->second);
@@ -2030,9 +2042,9 @@ namespace bpr::qt {
 		// docs/design/report-card-v4: its card's row is selected while the
 		// report's tab is active.
 		if (AgentTab != nullptr) {
-			AgentTab->mark_open_report(shown ? std::optional{ found->second.Turn } : std::nullopt);
+			AgentTab->mark_open_report(report ? std::optional{ found->second.Turn } : std::nullopt);
 		}
-		if (shown == ReportShown && tour == TourShown) {
+		if (shown == ReportShown && tour == TourShown && feedback == FeedbackReportShown) {
 			return;
 		}
 		// RFC-BPR-0133. The tour's tab is a document as a report is: it
@@ -2041,8 +2053,16 @@ namespace bpr::qt {
 		const auto wasDocument = ReportShown || TourShown;
 		const auto document    = shown || tour;
 		ReportShown            = shown;
+		FeedbackReportShown    = feedback;
 		ComparisonSurface->setVisible(!document);
-		ReportView->setVisible(shown);
+		ReportView->setVisible(report);
+		if (AuthorFeedbackPage != nullptr) {
+			AuthorFeedbackPage->setVisible(feedback);
+		}
+		// The drawer's list says whose chats it holds.
+		if (ReportChats != nullptr) {
+			ReportChats->set_words(feedback ? report_chats_drawer::feedback_words() : report_chats_drawer::report_words());
+		}
 		apply_tour_surface(tour);
 		// [[BPR-2458]]. The drawer's tabs are the ones of the document now in
 		// front.
@@ -2221,7 +2241,17 @@ namespace bpr::qt {
 			note_item_chat_seen();
 		}
 		auto findings = std::vector<core::report_chat_finding>{ };
-		if (ReportShown && ReportView != nullptr && ReportChatKeys) {
+		if (FeedbackReportShown) {
+			// [[BPR-2634]]. Beside Feedback's report the drawer lists its
+			// items' chats, as it lists an agent's report's findings'.
+			if (FeedbackSource && FeedbackOurs) {
+				findings = core::feedback_chat_findings(*FeedbackSource, FeedbackShown);
+				for (auto& entry : findings) {
+					const auto seen = ItemChatsSeen.find(entry.Key);
+					entry.Seen      = seen == ItemChatsSeen.end() ? 0U : seen->second;
+				}
+			}
+		} else if (ReportShown && ReportView != nullptr && ReportChatKeys) {
 			for (const auto& finding : ReportView->findings()) {
 				const auto request = ReportView->finding_request(finding.Outline);
 				if (!request) {

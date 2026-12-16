@@ -1881,6 +1881,10 @@ namespace bpr::qt {
 		if (ReportView != nullptr) {
 			ReportView->set_reading_limit(limit(core::reading_surface::reports));
 		}
+		// [[BPR-2634]]. Feedback's report keeps the reports' measure.
+		if (AuthorFeedbackPage != nullptr) {
+			set_feedback_reading_limit(limit(core::reading_surface::reports));
+		}
 		if (ReadingAdvanced != nullptr) {
 			ReadingAdvanced->set_state(Behaviour.ReadingWidth, Behaviour.ReadingOverrides);
 		}

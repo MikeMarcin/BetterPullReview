@@ -12,6 +12,7 @@
 #include "bpr/application/workspace_source_port.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/local_tour_view.hpp"
 #include "bpr/qt/local_tour_publish_question.hpp"
@@ -441,6 +442,9 @@ namespace bpr::app {
 		void review_change();
 		// RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
 		void evaluate_feedback(core::feedback_evaluation_brief aBrief);
+		// [[BPR-2634]]. Ask for a suggestion, for one item or for all: the
+		// same read-only question, its answer joined to the evaluation.
+		void suggest_feedback(core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief);
 		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items as a change run, its
 		// report per item kept with the Changes session's turns; Check the fix.
 		void                                   fix_feedback(core::feedback_fix_brief aBrief);

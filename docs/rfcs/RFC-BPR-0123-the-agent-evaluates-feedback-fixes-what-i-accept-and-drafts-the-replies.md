@@ -30,6 +30,22 @@ the workflow's stage.
 The acceptance criteria below are unchanged: Implement is a press, and
 nothing is accepted without one.
 
+## Owner correction: a suggestion for one item, or one ask for all (2026-12-15)
+
+The owner: "I also feel like there needs to be a way to ask agent for a
+suggestion on each item if we should resolve it as fix, reply only, wont fix
+etc, and the option to chat about them like we can in the pr review report."
+And: "Should also be one ask for all". [[BPR-2634]] adds **Ask for a
+suggestion** on an item and **Ask for all** on the report. Each is Evaluate
+feedback below for the items it names: the same prompt, the same read-only
+run on the draft's `feedback` conversation, the same quoted data and the
+same proposals. Its answer replaces the proposals of the items it asked
+about and no others, where Evaluate feedback and Iterate… replace the whole
+evaluation. Ask for all passes over an item with a disposition or a current
+suggestion; Ask again for all does not. Details and the report they are
+shown in are in
+[RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-feedback-is-a-report-in-a-document-tab-2026-12-15).
+
 ## Problem and grounded current behavior
 
 What the owner asks an outside agent to do is three things in one breath:

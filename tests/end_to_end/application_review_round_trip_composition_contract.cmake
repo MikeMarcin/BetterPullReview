@@ -4955,8 +4955,16 @@ function(bpr_verify_app_source_tree app_source_root)
     # opened Author on Workflow without it, and presses Choose Existing...
     # itself. Only that attended stage changed: no grant, provider,
     # transport, mutation or publication path is added.
+    # [[BPR-2634]] reseal over 8dbf27ecd. local_draft_desktop.{hpp,cpp}
+    # gains suggest_feedback, which asks the draft's existing read-only
+    # evaluation question for the items a core plan names.
+    # window_follow_up.cpp opens the existing item chat on a feedback
+    # item's subject and hands the reply it drafts to the window, which
+    # keeps it with the pull request's unsent replies. main.cpp's tests-on
+    # Address feedback stage waits for the report's tab. No grant, provider,
+    # credential, transport, mutation or publication path is added.
     set(bpr_expected_production_app_manifest_digest
-        "2a6455c1e9b12c13c0f13b05c80a04f5d63d8371bfa9fc931dbcb81d71d44c92"
+        "2680d6269746378ad33e348f93f770da6de619dcae420584e377260917378684"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

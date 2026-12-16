@@ -13,6 +13,7 @@
 #include "bpr/application/review_brief.hpp"
 #include "bpr/application/skill_guidance.hpp"
 #include "bpr/core/agent_follow_up.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/qt/agent_report_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/ask_menu.hpp"
@@ -420,6 +421,17 @@ namespace bpr::app {
 				if (Closing || FollowUp == nullptr) {
 					return;
 				}
+				// [[BPR-2634]]. A feedback item's chat opens on the item as
+				// Feedback's report holds it now: a reviewer may have
+				// answered since the chat last showed.
+				if (core::feedback_chat_item(aKey)) {
+					if (auto subject = Window->feedback_chat_subject(aKey)) {
+						open_follow_up(std::move(*subject));
+					} else if (const auto* const held = FollowUp->held(aKey); held != nullptr) {
+						open_follow_up(held->Subject);
+					}
+					return;
+				}
 				if (const auto* const held = FollowUp->held(aKey); held != nullptr) {
 					// [[BPR-2465]]. The finding as the report holds it now:
 					// it may have been restored since the chat last showed.
@@ -435,6 +447,10 @@ namespace bpr::app {
 				}
 			});
 		}
+		// [[BPR-2634]]. Chat on an item of Feedback's report: the item's side
+		// chat, the same host and rounds as a report finding's, with the
+		// feedback item as its subject.
+		Window->set_feedback_chat_dispatch([this](core::follow_up_subject aSubject) { open_follow_up(std::move(aSubject)); });
 		// Update draft on a finding card whose changed draft was kept when a
 		// follow-up updated its suggested comment.
 		Window->agent_tab()->set_draft_update_dispatch([this](const std::uint64_t aSession, const std::size_t aOrdinal) {
@@ -458,6 +474,12 @@ namespace bpr::app {
 					FollowUp->close();
 				} },
 			.Reveal      = [this](const core::follow_up_subject& aSubject) {
+				// [[BPR-2634]]. A feedback item's lines are the candidate's,
+				// shown as its card's own place shows them.
+				if (!Closing && Window != nullptr && core::feedback_chat_item(aSubject.Key)) {
+					Window->reveal_feedback_chat(aSubject.Key);
+					return;
+				}
 				if (!Closing && Window != nullptr && !aSubject.Path.empty() && aSubject.First != 0U) {
 					static_cast<void>(Window->go_to_file_line(QString::fromStdString(aSubject.Path), aSubject.First, false, aSubject.Last));
 				} },
@@ -629,6 +651,10 @@ namespace bpr::app {
 		case core::follow_up_apply::edit_finding: return std::nullopt;
 		case core::follow_up_apply::update_draft:
 		case core::follow_up_apply::draft_reply:  {
+			// [[BPR-2634]]. A feedback item's reply waits unsent in Replies.
+			if (aApply == core::follow_up_apply::draft_reply && core::feedback_chat_item(aState.Subject.Key)) {
+				return Window->feedback_chat_reply_text(aState.Subject.Key);
+			}
 			const auto text = Window->conversation_panel()->cards()->field_text(aState.Subject.Key);
 			if (!text) {
 				return aApply == core::follow_up_apply::draft_reply ? std::optional{ std::string{ } } : std::nullopt;
@@ -723,6 +749,14 @@ namespace bpr::app {
 			}
 			return;
 		case core::follow_up_apply::draft_reply:
+			// [[BPR-2634]]. A feedback item's reply joins the pull request's
+			// unsent replies, where Draft replies puts the agent's.
+			if (core::feedback_chat_item(decided.Key)) {
+				Window->item_side_chat()->show_status(Window->draft_feedback_chat_reply(decided.Key, text)
+														  ? QStringLiteral("The reply waits unsent with this pull request's replies. Nothing is posted until you publish it.")
+														  : QStringLiteral("The reply could not be kept as a draft, so nothing was replaced."));
+				return;
+			}
 			Window->draft_thread_reply(decided.Key, text, [this, alive = std::weak_ptr<const int>{ WindowLifetime }](const bool aWritten) {
 				if (alive.expired() || Closing || Window == nullptr) {
 					return;

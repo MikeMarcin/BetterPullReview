@@ -45,6 +45,7 @@
 /// `<tag>-<theme>-<scale>-<state>-<width>.png` (`BPR_PINNED_CARD_RENDER_TAG`,
 /// else "card"), then checked.
 
+#include "../support/document_tab_stand_in.hpp"
 #include "../support/review_tour_fixture.hpp"
 
 #include "bpr/application/document_tabs_projection.hpp"
@@ -57,6 +58,7 @@
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/epoch_model.hpp"
+#include "bpr/core/feedback_report.hpp"
 #include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/review_preflight.hpp"
@@ -70,8 +72,11 @@
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
+#include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
+#include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
@@ -83,6 +88,7 @@
 #include "bpr/qt/review_submission_editor.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/side_chat_panel.hpp"
+#include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/tour_agent_panel.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
@@ -1292,8 +1298,16 @@ namespace {
 							expect(tabs->isTabVisible(3) && tabs->tabText(3) == QStringLiteral("Feedback"), "an associated draft has Feedback" + at);
 							tabs->setCurrentIndex(3);
 							settle();
-							expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && window.author_feedback_page()->isVisibleTo(drawer),
+							// [[BPR-2634]]. Author's Feedback tab is a summary: the
+							// branch's standing, the counts and Open Feedback Report.
+							// The items are a report in a document's tab.
+							auto* const summary  = window.author_feedback_summary();
+							auto* const standing = summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryHead"));
+							expect(window.feedback_head_shown().State == core::feedback_head_state::diverged && summary->isVisibleTo(drawer) && !window.author_feedback_page()->isVisible()
+									   && standing != nullptr && standing->isVisibleTo(drawer) && !standing->text().isEmpty(),
 								   "Feedback shows the diverged branch's recovery" + at);
+							expect(window.feedback_open_report_button()->isVisibleTo(drawer) && window.feedback_open_report_button()->width() >= window.feedback_open_report_button()->sizeHint().width(),
+								   "Open Feedback Report is whole" + at);
 							require_drawer(*drawer, "Author's Feedback with a recovery task" + at);
 							save(window, QStringLiteral("author-feedback-diverged-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 							// RFC-BPR-0122 ([[BPR-2106]]). Its items: a conversation
@@ -1321,8 +1335,30 @@ namespace {
 								const auto& shown = window.feedback_shown();
 								expect(shown.Items.size() == 4U && shown.Awaiting.size() == 1U && shown.Resolved == 1U && shown.Items[0].NewReply,
 									   "Feedback lists the items, one waiting on the reviewer, one resolved, a new reply marked" + at);
-								auto* const page  = window.author_feedback_page();
-								const auto  cards = page->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"));
+								expect(summary->findChild<QLabel*>(QStringLiteral("workbenchFeedbackSummaryCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
+									   "the summary counts the items" + at);
+								require_drawer(*drawer, "Author's Feedback summary with its counts" + at);
+								save(window, QStringLiteral("author-feedback-summary-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+								// [[BPR-2634]]. The report opens as a document's tab, where
+								// the comparison stood, and the drawer holds its chats.
+								tests::stand_in_for_document_tabs(window);
+								window.feedback_open_report_button()->click();
+								settle();
+								auto* const page = window.author_feedback_page();
+								{
+									const auto& strip  = window.document_tabs()->tabs();
+									const auto  active = std::ranges::find(strip, true, &qt::document_tab_presentation::Active);
+									expect(window.feedback_report_shown() && page->isVisibleTo(window.document_column()) && !window.comparison_surface()->isVisible(),
+										   "Feedback's report stands where the comparison stood" + at);
+									expect(active != strip.end() && active->Report && active->Name == QStringLiteral("Feedback on #4096"), "its tab is named for the pull request" + at);
+									expect(window.report_chats() != nullptr && window.report_chats()->isVisibleTo(drawer)
+											   && window.report_chats()->heading()->text() == QStringLiteral("Chats about this feedback") && !summary->isVisibleTo(drawer),
+										   "beside the report the drawer holds its chats" + at);
+									expect(qt::text_zoom_root_of(*page) == page, "the report is a reading surface: Text zoom scales it" + at);
+									const auto* const content = page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackContent"));
+									expect(content != nullptr && content->width() <= page->width() && content->width() > 0, "the items keep the report's measure inside the page" + at);
+								}
+								const auto cards = page->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"));
 								// [[BPR-2607]]. The disposition is a pill that opens its choices.
 								const auto choices = page->findChildren<QToolButton*>(QStringLiteral("workbenchFeedbackDisposition"));
 								expect(cards.size() == 4 && choices.size() == 4 && choices.back()->menu()->actions().size() == 3 && choices.front()->menu()->actions().size() == 5,
@@ -1335,8 +1371,8 @@ namespace {
 								const auto principles = qt::drawer_principles{ };
 								expect(page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackCounts"))->text() == QStringLiteral("4 to answer, 1 waiting on the reviewer, 1 resolved."),
 									   "the counts are one line" + at);
-								require_whole(*page, "Author's Feedback with its items" + at, &principles);
-								require_drawer(*drawer, "Author's Feedback with its items" + at);
+								require_whole(*page, "Feedback's report with its items" + at, &principles);
+								require_drawer(*drawer, "the chats beside Feedback's report" + at);
 								save(window, QStringLiteral("author-feedback-items-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 								// RFC-BPR-0123 ([[BPR-2108]]). Evaluated: a Fix with its plan,
 								// Needs your answer, Not from this change, one item not
@@ -1357,9 +1393,20 @@ namespace {
 									evaluated.Draft = withProposals;
 									// [[BPR-2607]]. Offered Evaluate feedback: each card has its
 									// Select box, and the long path the reason cites is a link.
-									auto offered             = qt::local_draft_dispatch{ };
-									offered.EvaluateFeedback = [](core::feedback_evaluation_brief) { };
+									// [[BPR-2634]]. And the asks: each a core plan with the
+									// brief for its items, handed to the dispatch.
+									struct asked_suggestion
+									{
+										core::feedback_suggestion_plan  Plan;
+										core::feedback_evaluation_brief Brief;
+									};
+									auto asks                  = std::vector<asked_suggestion>{ };
+									auto offered               = qt::local_draft_dispatch{ };
+									offered.FeedbackAgentReady = [] { return true; };
+									offered.EvaluateFeedback   = [](core::feedback_evaluation_brief) { };
+									offered.SuggestFeedback    = [&asks](core::feedback_suggestion_plan aPlan, core::feedback_evaluation_brief aBrief) { asks.push_back({ std::move(aPlan), std::move(aBrief) }); };
 									window.local_draft()->set_dispatch(std::move(offered));
+									evaluated.AgentAvailable = true;
 									window.present_local_draft(evaluated);
 									settle();
 									const auto faces = page->findChildren<QAbstractButton*>(QStringLiteral("workbenchFeedbackSelect"));
@@ -1372,11 +1419,130 @@ namespace {
 									expect(proposals.size() == 3 && page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackNotEvaluated")).size() == 1,
 										   "three proposals and one item not evaluated" + at);
 									expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackAccept")).size() == 2, "Accept on each proposed disposition, none on Needs your answer" + at);
-									expect(window.feedback_accept_all_button()->isVisibleTo(drawer) && window.feedback_accept_all_button()->text() == QStringLiteral("Accept all (2)"),
+									expect(window.feedback_accept_all_button()->isVisibleTo(page) && window.feedback_accept_all_button()->text() == QStringLiteral("Accept all (2)"),
 										   "Accept all counts the undecided items" + at);
-									require_whole(*page, "Author's Feedback with the agent's proposals" + at, &principles);
-									require_drawer(*drawer, "Author's Feedback with the agent's proposals" + at);
+									require_whole(*page, "Feedback's report with the agent's proposals" + at, &principles);
+									require_drawer(*drawer, "the chats beside Feedback's report with proposals" + at);
 									save(window, QStringLiteral("author-feedback-evaluated-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									// [[BPR-2634]]. Text zoom scales the report as it scales an
+									// agent's: larger type in the same measure, nothing cut.
+									{
+										const auto* const words  = page->findChild<QLabel*>(QStringLiteral("workbenchFeedbackProposalLead"));
+										const auto        before = words->fontInfo().pointSizeF();
+										const auto        column = page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackContent"))->width();
+										expect(qt::set_text_zoom(window, 150U), "the text zoom moves" + at);
+										settle();
+										expect(words->fontInfo().pointSizeF() > before * 1.3 && page->findChild<QWidget*>(QStringLiteral("workbenchFeedbackContent"))->width() == column,
+											   "the report's words grow with Text zoom and its measure stays" + at);
+										require_whole(*page, "Feedback's report at 150% text zoom" + at, &principles);
+										save(window, QStringLiteral("author-feedback-zoomed-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+										expect(qt::set_text_zoom(window, 100U), "the text zoom returns" + at);
+										settle();
+										expect(qFuzzyCompare(words->fontInfo().pointSizeF(), before), "the report's words return to their size" + at);
+									}
+									// [[BPR-2634]]. Ask for a suggestion on an item, Ask for
+									// all and Ask again for all dispatch the core's plan.
+									{
+										const auto askOf = [page](const QString& aItem) -> QPushButton* {
+											for (auto* const found : page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk"))) {
+												if (found->property("bprFeedbackItem").toString() == aItem) {
+													return found;
+												}
+											}
+											return nullptr;
+										};
+										auto* const askAll   = window.feedback_ask_all_button();
+										auto* const askAgain = window.feedback_ask_all_again_button();
+										auto* const review   = askOf(QStringLiteral("review:R1"));
+										auto* const first    = askOf(QStringLiteral("thread:T1"));
+										expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemAsk")).size() == 4 && review != nullptr && first != nullptr
+												   && review->isVisibleTo(page) && review->isEnabled() && qt::agent_run_control(*review) && first->text() == QStringLiteral("Ask again")
+												   && first->property("bprPhase").toString() == QStringLiteral("suggested") && review->property("bprPhase").toString() == QStringLiteral("not_suggested"),
+											   "every item offers its own ask, named for where the item stands" + at);
+										expect(askAll->isVisibleTo(page) && askAll->isEnabled() && askAll->text() == QStringLiteral("Ask for all (1)") && qt::agent_run_control(*askAll)
+												   && askAgain->isVisibleTo(page) && askAgain->text() == QStringLiteral("Ask again for all (4)"),
+											   "Ask for all counts the items with no decision and no suggestion; Ask again for all counts them all" + at);
+										first->click();
+										settle();
+										expect(asks.size() == 1U && asks.back().Plan.Scope == core::feedback_suggestion_scope::item && asks.back().Plan.Again
+												   && asks.back().Plan.Items == std::vector<std::string>{ "thread:T1" } && asks.back().Brief.Asked.size() == 1U
+												   && asks.back().Brief.Asked.front().Item == "thread:T1",
+											   "Ask again on an item dispatches a plan and a brief for that item alone" + at);
+										askAll->click();
+										settle();
+										expect(asks.size() == 2U && asks.back().Plan.Scope == core::feedback_suggestion_scope::all && !asks.back().Plan.Again
+												   && asks.back().Plan.Items == std::vector<std::string>{ "review:R1" } && asks.back().Plan.Skipped.size() == 3U && asks.back().Brief.Asked.size() == 1U,
+											   "Ask for all dispatches one plan that leaves out the items already suggested for" + at);
+										askAgain->click();
+										settle();
+										expect(asks.size() == 3U && asks.back().Plan.Scope == core::feedback_suggestion_scope::all && asks.back().Plan.Again && asks.back().Plan.Items.size() == 4U
+												   && asks.back().Plan.Skipped.empty() && asks.back().Brief.Asked.size() == 4U,
+											   "Ask again for all dispatches one plan for every item" + at);
+										// While a request is with the agent the page says so,
+										// on the items it covers and on the press that made it.
+										auto running       = evaluated;
+										running.Asking     = true;
+										running.Suggesting = core::feedback_suggestion_request{ .Id = 7U, .Scope = core::feedback_suggestion_scope::all, .Asked = { { .Item = "review:R1", .Seen = "R1" } } };
+										window.present_local_draft(running);
+										settle();
+										expect(askAll->text() == QStringLiteral("Asking about 1 item…") && !askAll->isEnabled() && askOf(QStringLiteral("review:R1"))->text() == QStringLiteral("Asking…")
+												   && !askOf(QStringLiteral("review:R1"))->isEnabled() && askOf(QStringLiteral("thread:T1"))->text() == QStringLiteral("Ask again"),
+											   "a request in force shows on Ask for all and on its item" + at);
+										askAll->click();
+										askOf(QStringLiteral("thread:T1"))->click();
+										settle();
+										expect(asks.size() == 3U, "nothing is asked while a request is in force" + at);
+										require_whole(*page, "Feedback's report while the agent is asked" + at, &principles);
+										save(window, QStringLiteral("author-feedback-asking-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+										window.present_local_draft(evaluated);
+										settle();
+										expect(askAll->text() == QStringLiteral("Ask for all (1)") && askAll->isEnabled(), "the request over, the asks are offered again" + at);
+									}
+									// [[BPR-2634]]. Chat on an item is the report's item chat:
+									// the item is its subject, it opens in the drawer beside the
+									// report, the drawer lists it, and a reply it drafts joins
+									// the pull request's unsent replies.
+									{
+										auto subjects = std::vector<core::follow_up_subject>{ };
+										auto replies  = std::vector<std::pair<std::string, std::string>>{ };
+										auto replaced = false;
+										window.set_feedback_chat_dispatch([&subjects](core::follow_up_subject aSubject) { subjects.push_back(std::move(aSubject)); });
+										window.set_feedback_reply_dispatch([&replies, &replaced](std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, std::function<void(std::optional<std::size_t>)> aDone) {
+											replaced = aReplace;
+											replies  = std::move(aReplies);
+											aDone(replies.size());
+										});
+										settle();
+										const auto chats = page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemChat"));
+										const auto chat  = std::ranges::find_if(chats, [](const QPushButton* aButton) { return aButton->property("bprFeedbackItem").toString() == QStringLiteral("thread:T1"); });
+										expect(chats.size() == 4 && chat != chats.end() && (*chat)->isVisibleTo(page) && (*chat)->text() == QStringLiteral("Chat"), "every item offers Chat" + at);
+										(*chat)->click();
+										settle();
+										const auto key = core::feedback_chat_key("thread:T1");
+										expect(subjects.size() == 1U && subjects.front().Key == key && subjects.front().Kind == core::follow_up_subject_kind::thread && subjects.front().Replies
+												   && subjects.front().Thread.size() == 3U && subjects.front().Path == path && core::valid(subjects.front())
+												   && window.feedback_chat_subject(key) == std::optional{ subjects.front() },
+											   "Chat hands the item to the item chat as its subject" + at);
+										window.present_item_chats({ core::item_chat_summary{ .Key = key, .Rounds = 1U, .Excerpt = "Is reading it after settle() enough?", .ExcerptAsked = true } });
+										settle();
+										expect(window.report_chats()->rows().size() == 1U && window.report_chats()->rows().front().Key == key, "the drawer lists the item's chat beside the report" + at);
+										expect(window.open_item_side_chat() && window.item_side_chat()->in_drawer(), "the item's chat opens in the drawer beside the report" + at);
+										settle();
+										require_whole(*page, "Feedback's report with Chat on its items" + at, &principles);
+										require_drawer(*drawer, "an item's chat beside Feedback's report" + at);
+										save(window, QStringLiteral("author-feedback-chat-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+										expect(window.feedback_chat_reply_text(key) == std::optional{ std::string{ } } && window.draft_feedback_chat_reply(key, QStringLiteral("After settle() it holds; fixed."))
+												   && replaced && replies == std::vector<std::pair<std::string, std::string>>{ { "T1", "After settle() it holds; fixed." } },
+											   "a reply the chat drafts joins the pull request's unsent replies" + at);
+										expect(!window.draft_feedback_chat_reply(core::feedback_chat_key("check:build (windows-latest)"), QStringLiteral("words")) && replies.size() == 1U,
+											   "a failed check takes no reply" + at);
+										window.item_side_chat()->set_column_open(false);
+										window.present_item_chats({ });
+										window.set_feedback_chat_dispatch({ });
+										window.set_feedback_reply_dispatch({ });
+										settle();
+										expect(page->findChildren<QPushButton*>(QStringLiteral("workbenchFeedbackItemChat")).isEmpty(), "with no chat composed, no item offers one" + at);
+									}
 									// [[BPR-2607]], RFC-BPR-0123 ([[BPR-2109]]). A fix the run
 									// reports for the item decided Fix: its report stands on
 									// the card, and the stage is Changes and replies before
@@ -1396,8 +1562,8 @@ namespace {
 									settle();
 									expect(window.feedback_stage_shown() == core::feedback_stage::changes_and_replies, "a fix reported moves Feedback to Changes and replies" + at);
 									expect(page->findChildren<QLabel*>(QStringLiteral("workbenchFeedbackFixReport")).size() == 1, "the fixed item says what the run reports" + at);
-									require_whole(*page, "Author's Feedback with a fix reported" + at, &principles);
-									require_drawer(*drawer, "Author's Feedback with a fix reported" + at);
+									require_whole(*page, "Feedback's report with a fix reported" + at, &principles);
+									require_drawer(*drawer, "the chats beside Feedback's report with a fix reported" + at);
 									save(window, QStringLiteral("author-feedback-fixed-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 									window.local_draft()->set_dispatch({ });
 								}
@@ -1408,6 +1574,11 @@ namespace {
 							window.present_local_changes(changes);
 							settle();
 							expect(!tabs->isTabVisible(3), "a draft not on GitHub has no Feedback" + at);
+							// [[BPR-2634]]. Nor a report: its tab closed with it.
+							expect(!window.feedback_report_shown() && !window.author_feedback_page()->isVisible() && window.comparison_surface()->isVisible()
+									   && window.document_tabs()->tabs().empty(),
+								   "a draft not on GitHub has no Feedback report" + at);
+							window.set_document_tab_dispatch({ });
 						}
 						// The local draft in Review: Comments (its notes), Tour and Agent.
 						window.choose_modality(qt::review_modality::review);
