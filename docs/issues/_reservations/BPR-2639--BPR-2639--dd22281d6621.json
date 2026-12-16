@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2639"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Feedback report: owner rejection of ask placement, naming and tab lifetime",
+  "created": "2026-12-16T05:06:57.487790+00:00",
+  "base": "2def3e914d6c857459a12af693133ef0201e206e"
+}
