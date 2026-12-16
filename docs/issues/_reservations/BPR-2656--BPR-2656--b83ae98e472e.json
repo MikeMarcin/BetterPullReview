@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2656"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Contract tests after BPR-2643, 2644 and 2651",
+  "created": "2026-12-16T20:54:20.298438+00:00",
+  "base": "662361f10781aaf4388c0d7f1692e8d309447bab"
+}

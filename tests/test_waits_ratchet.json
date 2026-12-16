@@ -143,9 +143,6 @@
   "tests/end_to_end/large_review_benchmark.cpp": {
    "fixed_sleep": 4
   },
-  "tests/end_to_end/large_review_native_memory.cpp": {
-   "fixed_sleep": 1
-  },
   "tests/end_to_end/large_review_observers.hpp": {
    "fixed_sleep": 1
   },

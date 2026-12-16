@@ -1,6 +1,6 @@
 {
   "schema": "bpr.workbench-cases.v1",
-  "source_sha256": "a68ea729bb371276af81e7e3f187190f3b6a73bb752157bdd85a5e05eef9dbd3",
+  "source_sha256": "e31e5c011da4e2db18d33839c95db87bc11b15c6830f430c92d06a2ccd9e410c",
   "baseline_source_sha256": "494549614119eb58a6236503e29b5a64b0e6649b4f1dfed6a7106d1a27510b91",
   "preconditions": "Each row retains its own QApplication lifetime, original case order, fresh widgets and its original scale. NDEBUG and MSVC iterator diagnostics are configuration preconditions, never interchangeable evidence. The default has no NDEBUG branch and no asserted latency budget; 100ms is exclusive --conversation-reveal only.",
   "selector_cases": {
@@ -78,7 +78,8 @@
       "render_review_bar_accept_sheet"
     ],
     "--tour-way-out": [
-      "test_the_tours_tab_has_a_visible_way_out"
+      "test_the_tours_tab_has_a_visible_way_out",
+      "test_the_tours_tab_is_authors"
     ],
     "--document-tabs": [
       "test_document_tabs_present_exact_views_and_translate_gestures"
@@ -322,7 +323,8 @@
       "test_threads_opens_a_thread_in_discuss",
       "test_a_large_file_leaves_the_widget_count_bounded",
       "test_the_duplicate_comment_and_add_stop_buttons_are_gone",
-      "test_the_tours_tab_has_a_visible_way_out"
+      "test_the_tours_tab_has_a_visible_way_out",
+      "test_the_tours_tab_is_authors"
     ]
   }
 }
