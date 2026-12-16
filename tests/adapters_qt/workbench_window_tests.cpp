@@ -2959,7 +2959,8 @@ namespace {
 			name{ "engine", QStringLiteral("Search results") },
 			name{ "engine-search-and-indexing-service-for-the-fold", QStringLiteral("Cancel searches promptly when the query changes") },
 		};
-		auto seen = std::array<bool, 4>{ };
+		auto seen           = std::array<bool, 4>{ };
+		auto glyphedAtFloor = 0;
 		for (const auto& [repository, title] : names) {
 			const auto           longTitle = title.size() > 20;
 			intent_log           log;
@@ -3065,7 +3066,17 @@ namespace {
 			// text's, the others' in the buttons' text.
 			window.resize(window.minimumWidth(), 820);
 			process_events();
-			expect(modality->face() == qt::fold_face::glyphs || modality->face() == qt::fold_face::open_named, "at the floor the switcher shows its glyphs");
+			// [[BPR-2512]]. The modes keep their names while the room holds the
+			// whole name: a short title beside the names fits the 900-pixel
+			// floor in Linux's DejaVu Sans, not in macOS's or Windows' fonts.
+			const auto glyphed = modality->face() == qt::fold_face::glyphs || modality->face() == qt::fold_face::open_named;
+			expect(glyphed || (modality->face() == qt::fold_face::names && window.identity_label()->text() == window.identity_label()->toolTip()),
+				   "at the floor the switcher shows its glyphs, or every name beside the whole name");
+			if (!glyphed) {
+				window.hide();
+				continue;
+			}
+			++glyphedAtFloor;
 			const auto inks = [modality](const qt::review_modality aWhich) {
 				auto* const button = modality->button(aWhich);
 				const auto  image  = button->icon().pixmap(QSize{ 16, 16 }, button->devicePixelRatioF(), QIcon::Normal, QIcon::On).toImage();
@@ -3095,6 +3106,7 @@ namespace {
 			window.hide();
 		}
 		expect(std::ranges::all_of(seen, [](const bool aSeen) { return aSeen; }), "the design's widths reach every face");
+		expect(glyphedAtFloor >= 2, "both long names show the glyphs at the floor, and their inks are read");
 	}
 
 	/// [[BPR-2512]]. A long title takes what the modes leave, not the modes'
@@ -3149,13 +3161,23 @@ namespace {
 				expect(window.identity_label()->fontMetrics().horizontalAdvance(shownTitle) >= 240, "the elided title keeps a readable share of the row");
 			}
 			// Too narrow for every name beside a readable title: the switcher
-			// folds, open mode named or glyphs, and the number stays.
+			// folds, open mode named or glyphs, and the number stays. At 1000
+			// that holds in the macOS and Windows fonts; in Linux's DejaVu Sans
+			// four names still leave the title its readable share there, and
+			// the rule keeps them. The floor is too narrow in every font.
+			const auto folded = [modality] { return modality->face() == qt::fold_face::open_named || modality->face() == qt::fold_face::glyphs; };
 			window.resize(1'000, 820);
 			process_events();
-			std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ":1000:" << static_cast<int>(modality->face()) << ':' << modality->width() << ':'
-					  << window.identity_label()->text().toStdString() << '\n';
-			expect(modality->face() == qt::fold_face::open_named || modality->face() == qt::fold_face::glyphs,
-				   "at 1000 a long title folds the switcher to the open mode's name or the glyphs");
+			{
+				const auto text = window.identity_label()->text();
+				std::cout << "LONG_TITLE_ROW:" << (author ? "five" : "four") << ":1000:" << static_cast<int>(modality->face()) << ':' << modality->width() << ':' << text.toStdString() << '\n';
+				const auto shownTitle = text.mid(text.indexOf(QStringLiteral("Cancel outstanding")));
+				expect(folded() || (text.contains(QStringLiteral("Cancel outstanding")) && window.identity_label()->fontMetrics().horizontalAdvance(shownTitle) >= 240),
+					   "at 1000 a long title folds the switcher to the open mode's name or the glyphs, unless the names leave it its readable share");
+			}
+			window.resize(window.minimumWidth(), 820);
+			process_events();
+			expect(folded(), "at the floor a long title folds the switcher to the open mode's name or the glyphs");
 			expect(window.identity_label()->text().contains(QStringLiteral("#214")), "the name keeps its number when the switcher folds");
 			window.hide();
 		}
