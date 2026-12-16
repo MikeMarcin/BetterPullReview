@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2638"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "GCC 15 dangling-pointer in feedback_report_tests request identity",
+  "created": "2026-12-16T03:19:06.361058+00:00",
+  "base": "6d28c3d1dd4d1b892053865ce9cbe7f455295cd1"
+}

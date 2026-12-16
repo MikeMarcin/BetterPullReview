@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -159,7 +160,9 @@ namespace {
 		const auto first = core::begin_feedback_suggestions(state, feedback_suggestion_scope::all, false, { { .Item = "thread:T2", .Seen = "c2" }, { .Item = "thread:T1", .Seen = "c1" }, { .Item = "thread:T2", .Seen = "c2" } });
 		expect(first && first->Id == 1U && first->Scope == feedback_suggestion_scope::all && first->Asked.size() == 2U && first->Asked.front().Item == "thread:T1", "a request: identity 1, its items once each in identity order");
 		expect(state.Pending == std::optional{ *first }, "it is the request in force");
-		expect(core::begin_feedback_suggestions(state, feedback_suggestion_scope::item, false, { { .Item = "thread:T1", .Seen = "c1" } }) == std::unexpected{ feedback_suggestion_refusal::busy } && state.Last == 1U,
+		auto       busyAsked = std::vector<core::feedback_asked_item>{ { .Item = "thread:T1", .Seen = "c1" } };
+		const auto busy      = core::begin_feedback_suggestions(state, feedback_suggestion_scope::item, false, std::move(busyAsked));
+		expect(busy == std::unexpected{ feedback_suggestion_refusal::busy } && state.Last == 1U,
 			   "one request at a time");
 		expect(core::end_feedback_suggestions(state, 7U) == std::unexpected{ feedback_suggestion_refusal::stale } && state.Pending.has_value(), "an answer for another request is stale and changes nothing");
 		expect(core::end_feedback_suggestions(state, 0U) == std::unexpected{ feedback_suggestion_refusal::stale }, "no identity is no request");
