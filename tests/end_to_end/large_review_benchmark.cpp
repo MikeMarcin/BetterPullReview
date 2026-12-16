@@ -4,6 +4,7 @@
 #include "large_review_observers.hpp"
 #include "private_data_root.hpp"
 
+#include "bpr/adapters/sqlite/testing.hpp"
 #include "bpr/application/epoch_runtime_ports.hpp"
 #include "bpr/application/release_diagnostic_snapshot.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -58,6 +59,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -73,6 +75,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -221,6 +224,11 @@ namespace bpr::e2e::large_review {
 		/// and outside every gap figure above, the wall ones included.
 		std::size_t Captures  = 0;
 		double      CaptureMs = 0, WallCaptureMs = 0;
+		/// [[BPR-2651]]. SQLite connections the GUI thread opened in the phase
+		/// and write transactions it committed (see gui_storage): each can
+		/// wait on a file open, a write lock or an fsync, which is time a
+		/// reviewer's input waits and no processor does.
+		std::size_t GuiStoreOpens = 0, GuiStoreWriteCommits = 0;
 	};
 	struct resource_sample
 	{
@@ -1018,6 +1026,61 @@ namespace bpr::e2e::large_review {
 		total.ThreadWaitNs += increase(from.ThreadWaitNs, to.ThreadWaitNs);
 	}
 
+	/// [[BPR-2651]]. Storage the GUI thread itself waited on. The first-tab
+	/// course's second head missed the input target on Linux and Windows with
+	/// the GUI thread blocked rather than computing: the turn that published
+	/// the pull request opened the review recovery journal and committed a
+	/// write to it. How long that blocks depends on the disk (an fsync is
+	/// nearly free on macOS), so the course counts the cause instead of timing
+	/// it: every SQLite connection the GUI thread opens and every write
+	/// transaction it commits, through the SQLite adapter's test-only
+	/// observer. Storage belongs to the host's effect lanes. A measured phase
+	/// with either count above zero fails the course on every platform,
+	/// however fast the disk under the run (measure_wait).
+	struct gui_storage
+	{
+		using activity = adapters::sqlite::detail::testing::connection_activity;
+
+		/// One use, with the GUI thread's stack when the stall trace is on.
+		struct use
+		{
+			activity                 Activity = activity::opened;
+			std::vector<std::string> Frames;
+		};
+		static constexpr std::size_t MaximumUses = 8U;
+
+		static inline std::atomic<std::uint64_t> Opens{ 0U };
+		static inline std::atomic<std::uint64_t> WriteCommits{ 0U };
+		static inline std::thread::id            GuiThread;
+		/// GUI thread only.
+		static inline std::vector<use> Uses;
+		static inline bool             Stacks = false;
+
+		static void observe(const activity aActivity) noexcept
+		{
+			if (std::this_thread::get_id() != GuiThread) {
+				return;
+			}
+			(aActivity == activity::opened ? Opens : WriteCommits).fetch_add(1U, std::memory_order_relaxed);
+			if (Stacks && Uses.size() < MaximumUses) {
+				try {
+					Uses.push_back({ .Activity = aActivity, .Frames = native_stack_here() });
+				} catch (...) {
+					// A stack that cannot be kept is only a lost stack.
+				}
+			}
+		}
+
+		/// \brief Starts counting, on the calling (GUI) thread, before the
+		/// application opens a store. `aStacks` keeps each use's stack.
+		static void arm(const bool aStacks)
+		{
+			GuiThread = std::this_thread::get_id();
+			Stacks    = aStacks;
+			adapters::sqlite::detail::testing::set_connection_activity_observer(&gui_storage::observe);
+		}
+	};
+
 	/// Uses a real event loop, with no polling sleep added to the measured gaps.
 	/// `aCapture` is the course's own capture of the settled window: it runs
 	/// once, through course_capture, after readiness and inside the phase.
@@ -1040,7 +1103,10 @@ namespace bpr::e2e::large_review {
 		// [[BPR-2651]]. A gap leaves out the course's own captures inside it.
 		const auto phaseCaptures = aReport.Extended.Captures;
 		auto       captures      = phaseCaptures;
-		const auto began         = completion_start{ };
+		const auto storeOpens    = gui_storage::Opens.load(std::memory_order_relaxed);
+		const auto storeCommits  = gui_storage::WriteCommits.load(std::memory_order_relaxed);
+		gui_storage::Uses.clear();
+		const auto began = completion_start{ };
 		QEventLoop loop;
 		QTimer     pulse, readiness;
 		pulse.setTimerType(Qt::PreciseTimer);
@@ -1137,6 +1203,8 @@ namespace bpr::e2e::large_review {
 		phase.WallCaptureMs          = milliseconds(captured.WallNs - phaseCaptures.WallNs);
 		phase.CaptureMs              = milliseconds(attributed_ns(captured.WallNs - phaseCaptures.WallNs, increase(phaseCaptures.ThreadWaitNs, captured.ThreadWaitNs),
 																  increase(phaseCaptures.ThreadCpuNs, captured.ThreadCpuNs)));
+		phase.GuiStoreOpens          = static_cast<std::size_t>(gui_storage::Opens.load(std::memory_order_relaxed) - storeOpens);
+		phase.GuiStoreWriteCommits   = static_cast<std::size_t>(gui_storage::WriteCommits.load(std::memory_order_relaxed) - storeCommits);
 		phase.Pulses                 = intervals.size();
 		if (!intervals.empty()) {
 			std::ranges::sort(intervals);
@@ -1150,11 +1218,28 @@ namespace bpr::e2e::large_review {
 		if (aReport.Phases.back().Captures != 0U) {
 			std::cerr << " captures=" << aReport.Phases.back().Captures << " capture_ms=" << aReport.Phases.back().CaptureMs;
 		}
+		if (aReport.Phases.back().GuiStoreOpens != 0U || aReport.Phases.back().GuiStoreWriteCommits != 0U) {
+			std::cerr << " gui_store_opens=" << aReport.Phases.back().GuiStoreOpens << " gui_store_write_commits=" << aReport.Phases.back().GuiStoreWriteCommits;
+		}
 		if (aReport.Phases.back().VisibleMs >= 0) {
 			std::cerr << " visible_ms=" << aReport.Phases.back().VisibleMs;
 		}
 		std::cerr << '\n'
 				  << std::flush;
+		// [[BPR-2651]]. No measured phase has the GUI thread open a store or
+		// commit a write: that is a wait on a file, a write lock or an fsync
+		// in front of the reviewer's input, and it is counted, not timed.
+		if (aReport.Phases.back().GuiStoreOpens != 0U || aReport.Phases.back().GuiStoreWriteCommits != 0U) {
+			for (const auto& use : gui_storage::Uses) {
+				std::cerr << "large-review gui-storage: phase=" << aName << " activity=" << (use.Activity == gui_storage::activity::opened ? "opened" : "write_commit") << '\n';
+				for (const auto& frame : use.Frames) {
+					std::cerr << "large-review gui-storage:   " << frame << '\n';
+				}
+			}
+			throw std::runtime_error{ fmt::format("the GUI thread used storage in the measured phase {}: {} SQLite connection(s) opened, {} write transaction(s) committed "
+												  "(BPR_LARGE_REVIEW_STALL_TRACE=15 prints where on macOS and Linux)",
+												  aName, aReport.Phases.back().GuiStoreOpens, aReport.Phases.back().GuiStoreWriteCommits) };
+		}
 		if (!ready) {
 			const auto evidence = access::evidence(aApplication);
 			const auto work     = access::diff_work_evidence(aApplication);
@@ -2748,6 +2833,9 @@ namespace bpr::e2e::large_review {
 			std::cerr << "LARGE_REVIEW_STALL_TRACE: threshold_ms=" << report.Extended.StallTraceThresholdMs
 					  << (report.Extended.StallTraceThresholdMs < 0 ? " (unavailable on this platform)" : " (diagnostic run: not a timing result)") << '\n';
 		}
+		// [[BPR-2651]]. Before the application opens a store. A traced run
+		// also keeps where the GUI thread used one.
+		gui_storage::arm(report.Extended.StallTraceThresholdMs > 0);
 		// [[BPR-1598]]. The scheduler's share of the whole course, for every
 		// report this course writes.
 		const auto courseBegan   = completion_start{ };

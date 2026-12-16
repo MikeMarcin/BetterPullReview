@@ -38,6 +38,7 @@
 #include "bpr/application/markdown_blob_snippet_host.hpp"
 #include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/off_hunk_fact_port.hpp"
+#include "bpr/application/off_hunk_server_fact_host.hpp"
 #include "bpr/application/overview_feedback.hpp"
 #include "bpr/application/private_review_application_host.hpp"
 #include "bpr/application/publication_lease.hpp"
@@ -1537,6 +1538,8 @@ namespace bpr::app {
 
 		void present_off_hunk_server_facts();
 
+		void present_off_hunk_server_facts(const application::off_hunk_server_fact_reading& aReading);
+
 		void present_accepted_outside_diff();
 
 		void retire_review_mutation_host(const core::conversation_mutation_retirement aConversation);
@@ -1934,9 +1937,9 @@ namespace bpr::app {
 		mutable bool                                             OffHunkFactsOpened = false;
 		/// [[BPR-1739]]. The same facts for the server cards, read across the
 		/// profile's repositories on a connection of their own; opened once a
-		/// journal exists under the data root.
-		std::unique_ptr<application::off_hunk_fact_port> ServerOffHunkFacts;
-		std::filesystem::path                            ServerOffHunkFactsRoot;
+		/// journal exists under the data root. [[BPR-2651]]. Opened and read
+		/// on the review mutation lane, never in the turn that asks.
+		std::unique_ptr<application::off_hunk_server_fact_host> ServerOffHunkFacts;
 		/// [[BPR-1735]]. The comments pending in the review on this head, as
 		/// last published to it, which the core holds back when it places one
 		/// outside GitHub's diff.

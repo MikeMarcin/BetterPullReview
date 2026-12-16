@@ -1176,6 +1176,16 @@ bpr_enable_hardening(test_review_publication_capability_cache)
 bpr_enable_warnings(test_review_publication_capability_cache)
 bpr_add_network_isolated_test(NAME application_review_publication_capability_cache COMMAND test_review_publication_capability_cache)
 
+# [[BPR-2651]]. The server cards' learned off-hunk facts are opened and read on
+# a storage lane and presented on the decision lane; the asking turn touches
+# no storage.
+bpr_add_executable(test_off_hunk_server_fact_host off_hunk_server_fact_host_tests.cpp)
+target_link_libraries(test_off_hunk_server_fact_host PRIVATE BetterPullReview::Application)
+bpr_enable_hardening(test_off_hunk_server_fact_host)
+bpr_enable_warnings(test_off_hunk_server_fact_host)
+bpr_add_network_isolated_test(NAME application_off_hunk_server_fact_host COMMAND test_off_hunk_server_fact_host)
+set_tests_properties(application_off_hunk_server_fact_host PROPERTIES PASS_REGULAR_EXPRESSION "off-hunk-server-fact-host-tests:pass")
+
 if(BPR_BUILD_AGENT_INTEGRATIONS) # [[BPR-1179]]
 # [[BPR-2281]]. Draft with agent's host.
 bpr_add_executable(test_description_draft_host description_draft_host_tests.cpp)

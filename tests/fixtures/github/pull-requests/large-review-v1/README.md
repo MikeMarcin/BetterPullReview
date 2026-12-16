@@ -311,3 +311,32 @@ captures: one at the settled state and one between two pulses read under
 100 ms as gaps and at least 140 ms as completion, and one beside a 120 ms
 GUI stall still reads a gap of at least 100 ms. No limit moved and
 `PlatformKnownInputMisses` stays empty on every platform.
+
+## Storage on the GUI thread — BPR-2651
+
+No measured phase of any course has the GUI thread open a SQLite connection
+or commit a write transaction. Either can wait on a file, on another
+connection's write lock or on an fsync, which is time a reviewer's input
+waits while the thread computes nothing; it belongs on the host's effect
+lanes. An fsync is nearly free on macOS and costs milliseconds to tens of
+milliseconds on Linux and Windows, so a wall-clock limit sees the defect on
+some disks only. The courses count the cause instead: the SQLite adapter's
+test-only connection observer (`set_connection_activity_observer`) reports
+every open and write commit on the thread that makes it, `measure_wait`
+keeps the GUI thread's as each phase's `GuiStoreOpens` and
+`GuiStoreWriteCommits`, and a phase with either above zero fails the course
+on every platform. The first-tab course's `first_tab_second_head` was the
+one phase that had any: the turn that published the pull request opened the
+review recovery journal for the server cards and committed a write to it,
+which is the 60 to 170 ms the GUI thread spent blocked there on Linux.
+
+`BPR_LARGE_REVIEW_STALL_TRACE=N` (macOS and Linux) is the diagnosis for a
+gap that is blocked rather than computed. A watcher signals the GUI thread
+while a measured turn is older than N ms and the course prints that
+thread's stack each time it has spent another half millisecond off its
+processor (`large-review stall:` lines, at most 32 stacks a phase), and the
+stack of every storage use the check above counts (`large-review
+gui-storage:` lines). It is off by default and a traced run is not a timing
+result: the signal ends an interruptible sleep early. Linux prints
+`module(+0xoffset)` for a symbol the image does not export; `addr2line -Cfe
+MODULE 0xOFFSET` names it. The environment reaches a course run under CTest.

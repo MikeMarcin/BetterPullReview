@@ -156,6 +156,7 @@ add_library(
         src/review_publication_capability_cache.cpp
         src/review_publication_recovery_contract.cpp
         src/off_hunk_fact.cpp
+        src/off_hunk_server_fact_host.cpp
         src/epoch_application_host.cpp
         src/epoch_host_blob_authority.cpp
         src/epoch_host_catalog_and_history.cpp
