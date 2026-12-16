@@ -557,8 +557,11 @@ report and follows Text zoom. A window has one. Author's **Feedback** tab in
 the drawer, shown only for a draft associated with a pull request, is a
 summary: the stage, the counts, how the branch stands and **Open Feedback
 Report**. Beside the report the drawer holds the report's **Chats**. Showing
-code closes the report's tab and Open Feedback Report brings it back as it
-was scrolled.
+code from the report (a cited line, Show lines, a file) opens the file's own
+tab in front of the report's, in Author, and the report's tab stays in the
+strip ([[BPR-2643]]; the owner, 2026-12-15, rejecting a report that closed
+for its code: "It should not close the report it should stay open in
+author.").
 
 A local draft's file is a **document tab** ([[BPR-2642]]; the owner,
 2026-12-15: "If I click open first file it goes to review tab, not author,
@@ -576,8 +579,8 @@ follow me out of author into discuss and review? I can't even figure out how
 to close it."). Leaving Author for Overview, Review or Discuss takes the tab
 out of the strip and the report off the page; returning to Author brings it
 back if it was open when Author was left, and a report the author closed
-stays closed. A report left for its code (a cited line, Show lines) is closed
-by that, as above, and is not brought back by the mode. Opening the report
+stays closed. A report that stood behind the code when Author was left comes
+back behind the code ([[BPR-2643]]). Opening the report
 from any mode enters Author. It closes three
 ways: the tab's own close control, **Close report** at the end of the
 report's title row, and **Close Tab** (Ctrl+W, Cmd+W on macOS). Every
@@ -585,6 +588,18 @@ document tab, a file's, an agent report's, Feedback's and the tour's, has
 that close control drawn on it at rest, not only under the pointer. The
 tour's tab is the author's across Review and Author, as RFC-BPR-0133 decides;
 only Feedback's report leaves with the mode.
+
+The report can be searched and walked ([[BPR-2643]]; the owner, 2026-12-15:
+"I wish cmd+f find worked on this page", and "I wish I could jump to next
+not decided. Right now it seems I have no way to even know that there is one
+that wants my answer still unless I'm looking at it."). **Find** (Cmd+F,
+Ctrl+F) finds the words on the report's page with the pane's Find bar: a
+count, the match in front marked and scrolled to, Next and Previous wrapping,
+Match Case and Whole Word. The counts' row says how many items have no
+disposition (**3 undecided**, or **All decided**), and **Next undecided**
+(Option-D, Alt+D) goes to the next of them in the report's order, with the
+keyboard on its disposition, beginning again at the top after the last. An
+agent's proposal does not decide an item; the author's disposition does.
 
 The report says how
 the worktree's branch stands to the pull request: **At the pull request's

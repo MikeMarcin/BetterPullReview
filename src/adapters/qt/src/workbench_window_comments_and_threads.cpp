@@ -29,6 +29,7 @@
 #include "bpr/qt/workbench_window.hpp"
 #include "conversation_glyphs.hpp"
 #include "drawer_tab_bar.hpp"
+#include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 
 #include <QAbstractButton>
@@ -1514,19 +1515,17 @@ namespace bpr::qt {
 
 	void workbench_window::close_local_tour_tab()
 	{
-		// A pull request's file comes in front as its own tab and the tour's
-		// tab stays in the strip. In a local draft the tour's tab closes for
-		// the draft's code (RFC-BPR-0133, as built); its draft is saved as
-		// ever, and Edit tour or any other entry point opens it again.
-		// [[BPR-2634]]. Feedback's report is a local draft's document as the
-		// tour is: the file shown takes its place, and Open Feedback Report
-		// on Author's Feedback tab brings it back as it was.
-		// [[BPR-2642]]. The draft's file now has a tab of its own, which
-		// comes in front where the closed document stood.
-		if (!LocalDraftShown || (!TourShown && !FeedbackReportShown) || !DocumentTabDispatch || !TabsProjection) {
+		// RFC-BPR-0133, as built: in a local draft the tour's tab closes for
+		// the draft's code and the drawer follows the tour beside it; its
+		// draft is saved as ever, and Edit tour or any other entry point
+		// opens it again.
+		// [[BPR-2643]]. Feedback's report no longer closes this way: the
+		// draft's file has a tab of its own ([[BPR-2642]]) and the report
+		// stays beside it.
+		if (!LocalDraftShown || !TourShown || !DocumentTabDispatch || !TabsProjection) {
 			return;
 		}
-		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Active && (aTab.Tour || core::is_feedback_report(aTab.Report)); });
+		const auto found = std::ranges::find_if(TabsProjection->Tabs, [](const application::document_tab_entry& aTab) { return aTab.Active && aTab.Tour; });
 		if (found != TabsProjection->Tabs.end()) {
 			DocumentTabDispatch(core::close_tab_intent{ .Tab = found->Id });
 		}
@@ -2086,6 +2085,13 @@ namespace bpr::qt {
 		if (AuthorFeedbackPage != nullptr) {
 			AuthorFeedbackPage->setVisible(feedback);
 		}
+		// [[BPR-2643]]. The page's Find closes with the page, and Find's
+		// actions and Next undecided's key follow the page in front.
+		if (FeedbackFind != nullptr && !feedback) {
+			FeedbackFind->close(false);
+		}
+		present_feedback_undecided();
+		update_source_find_actions();
 		// The drawer's list says whose chats it holds.
 		if (ReportChats != nullptr) {
 			ReportChats->set_words(feedback ? report_chats_drawer::feedback_words() : report_chats_drawer::report_words());

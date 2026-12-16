@@ -805,21 +805,28 @@ namespace bpr::qt {
 				return local_draft_lines{ .Path = LocalShown->Path, .First = std::min(*first, *last), .Last = std::max(*first, *last) };
 			},
 			[this](const std::string& aPath, const std::uint32_t aFirst, const std::uint32_t aLast) {
-				// [[BPR-2639]]. Lines asked for from Feedback's report take
-				// its place ([[BPR-2634]]): the report is left for its code,
-				// not for a mode, so returning to Author does not bring it
-				// back. Open Feedback Report does.
-				const auto fromReport = FeedbackReportShown;
-				if (current_modality() != review_modality::review) {
-					choose_modality(review_modality::review);
+				// [[BPR-2643]]. The owner, rejecting the report closing for
+				// its code: "Not sure why it doesn't keep my in author to
+				// click on a code link", and "It should not close the report
+				// it should stay open in author." The lines open in the
+				// file's own tab ([[BPR-2642]]) beside the report, in the
+				// mode the core names: Author stays Author.
+				const auto mode = local_code_modality();
+				if (current_modality() != mode) {
+					choose_modality(mode);
 				}
 				// RFC-BPR-0133. A stop's place shows its lines in place of
 				// the tour's tab; the drawer then follows the tour.
 				close_local_tour_tab();
-				if (fromReport) {
-					FeedbackReportKeptFor.clear();
+				// The lines are the candidate's: Files' comparison, not This
+				// update's, and the comparison, not the Edit view.
+				if (FileSearchTabs != nullptr && FileSearchTabs->currentIndex() == local_changes_tab()) {
+					FileSearchTabs->setCurrentIndex(0);
 				}
-				// [[BPR-2642]]. The lines' file has its tab, in front.
+				if (aFirst != 0U && ReviewViewPicker != nullptr && ReviewViewPicker->view() == review_view::edit) {
+					ReviewViewPicker->set_view(OnePaneState.State == core::workbench_one_pane::enabled ? review_view::one_pane : review_view::two_panes);
+					apply_local_draft_surface();
+				}
 				show_local_code(aPath);
 				if (aFirst == 0U) {
 					return;

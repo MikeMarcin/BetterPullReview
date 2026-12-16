@@ -1,3 +1,4 @@
+#include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/overview_tour.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -20,6 +21,7 @@
 #include "conversation_glyphs.hpp"
 #include "github_presentation_text.hpp"
 #include "insights_menu_mac.hpp"
+#include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 
 #include <QAbstractListModel>
@@ -1576,6 +1578,16 @@ namespace bpr::qt {
 			connect(action, &QAction::triggered, this, [this, index] {
 				update_source_find_actions();
 				if (!SourceFindActions[index]->isEnabled()) {
+					return;
+				}
+				// [[BPR-2643]]. Feedback's report in front: its page's Find.
+				if (find_key_owner() == core::find_key_owner::report) {
+					if (index == 0U) {
+						FeedbackFind->open();
+					} else {
+						FeedbackFind->step(index == 1U);
+					}
+					update_source_find_actions();
 					return;
 				}
 				if (index == 0U) {

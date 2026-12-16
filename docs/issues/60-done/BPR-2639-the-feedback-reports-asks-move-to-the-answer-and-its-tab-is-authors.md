@@ -135,6 +135,21 @@ Two causes were found for the second paragraph.
 - Docs: RFC-BPR-0122 (the correction), RFC-BPR-0123, RFC-BPR-0145, the
   product contract, and the verdict on the BPR-2634 card.
 
+## Owner verdict
+
+Second look, 2026-12-15: attended session
+`9f8c59baa19939056007b3a5d8230194`, a pull request opened as a local draft
+with a worktree.
+
+| Candidate | Outcome | The owner |
+|---|---|---|
+| `tour-tab-close` | Note; the change is [[BPR-2642]] | "There's something weird in author. If I click open first file it goes to review tab, not author, and then I have a file open without a document tab. Seems totally busted. I also seemingly don't have files or search in author anymore. Actually open first file doesnt have a tab even when clicked from review." |
+| `code-closes-report` | Rejected; the change is [[BPR-2643]] | "Not sure why it doesn't keep my in author to click on a code link. At the very least if it moves me to review it should still keep feedback open as a tab in author. I wish cmd+f find worked on this page." |
+| `return-after-code` | Rejected; the change is [[BPR-2643]] | "It should not close the report it should stay open in author." |
+| `address-all-first-stage` | Answered **Always show**: Address all stays at the first stage, as built | "I wish I could jump to next not decided. Right now it seems I have no way to even know that there is one that wants my answer still unless I'm looking at it." ([[BPR-2643]]) |
+
+The first open design question below is answered by `address-all-first-stage`.
+
 ## Left for the owner
 
 A second look, on a frozen tests-on build with the Fixture agent, at: the

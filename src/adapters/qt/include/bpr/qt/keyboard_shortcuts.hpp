@@ -54,6 +54,9 @@ namespace bpr::qt {
 		/// Comments, then in the next file.
 		previous_comment,
 		next_comment,
+		/// [[BPR-2643]]. Feedback's report: the next item with no
+		/// disposition, beginning again at the top past the last.
+		feedback_next_undecided,
 		home,
 		next_tab,
 		previous_tab,

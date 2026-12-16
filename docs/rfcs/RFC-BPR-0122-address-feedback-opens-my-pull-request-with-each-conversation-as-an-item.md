@@ -89,6 +89,7 @@ shown, and adds two things to each item.
   chats, as it does beside the agent's review report. A local draft has no
   file tabs, so showing code (Show lines, a cited line, a file) closes the
   report's tab; Open Feedback Report brings it back where it was scrolled.
+  (No longer: code opens beside the report. The third correction below.)
 - **Ask for a suggestion**, on each item, asks the chosen agent about that
   item alone: the evaluation question of RFC-BPR-0123, read-only, with the
   same verdicts (Fix, Reply only, Won't change, Already addressed, Not from
@@ -174,6 +175,7 @@ it may do and how its answer joins the evaluation are unchanged.
   report's page is shown only in Author. Showing code from the report (a
   cited line, Show lines) still closes its tab as the correction above says,
   and that close is the author's: the mode does not bring the report back.
+  (No longer: the correction below.)
 - **It can be closed.** The strip had left a tab's close control to the
   platform style, which on macOS draws it only while the pointer is over the
   tab. Every document tab (a file's, an agent report's, Feedback's, the
@@ -183,6 +185,60 @@ it may do and how its answer joins the evaluation are unchanged.
 
 The other four questions of that look (the report tab, one item's ask, the
 item chat and code closing the report) came back unanswered and stay open.
+
+## Owner correction: the report stays open beside its code, and gains Find and Next undecided (2026-12-15)
+
+The owner's second look (attended session
+`9f8c59baa19939056007b3a5d8230194`, a pull request opened as a local draft
+with a worktree) rejected two candidates and added a wish to a third.
+
+- `code-closes-report`, rejected: "Not sure why it doesn't keep my in author
+  to click on a code link. At the very least if it moves me to review it
+  should still keep feedback open as a tab in author. I wish cmd+f find
+  worked on this page."
+- `return-after-code`, rejected: "It should not close the report it should
+  stay open in author."
+- `address-all-first-stage`, answered **Always show**: Address all stays in
+  the head at the first stage too, as built. Nothing changes. The owner's
+  note: "I wish I could jump to next not decided. Right now it seems I have
+  no way to even know that there is one that wants my answer still unless
+  I'm looking at it."
+
+[[BPR-2643]] replaces the last sentence of **The report** in the first
+correction above ("A local draft has no file tabs, so showing code … closes
+the report's tab") and the last sentence of **The report's tab is Author's**
+in the second ("Showing code from the report … still closes its tab").
+
+- **Code opens beside the report.** A local draft's file is a document tab
+  ([[BPR-2642]]). A cited line, Show lines or a file chosen while the report
+  is in front opens that file's tab in front of the report's, in Author; the
+  report's tab stays in the strip and the mode does not change. The report
+  is never closed for its code, and the core state that kept a report
+  closed after it was left for code is removed.
+- **Leaving Author keeps where the report stood.** The report's tab still
+  leaves the strip with Author and comes back with it
+  (`decide_feedback_report_tab`). A report that stood behind the code when
+  Author was left comes back behind the code; one that was in front comes
+  back in front.
+- **Find works on the page.** View > Find (Cmd+F, Ctrl+F) opens the pane's
+  Find bar over the report: it finds the words the page shows (the head, the
+  items, the proposals, the replies, the buttons), in reading order, counts
+  them, marks and scrolls to the one in front, and steps with Find Next and
+  Find Previous, wrapping. Match Case and Whole Word apply; there is no
+  regular expression and no selection scope. Escape or its Close closes it.
+  No other report page had a Find; the bar is `source_find_bar` in a page
+  scope and the search is `report_page_find`, which any report page can use.
+  The core decides who owns the key (`decide_find_key`) and the step and its
+  wrap (`step_report_find`).
+- **What is left to decide is counted, and reachable.** The counts' row
+  says how many items have no disposition (**3 undecided**), and **All
+  decided** when none is left. **Next undecided**, beside it, and Option-D
+  (Alt+D) scroll to the next such item in the report's order and put the
+  keyboard on its disposition, beginning again at the top after the last.
+  An item is undecided until the author chooses a disposition; an agent's
+  proposal is not a decision. The core decides the items, the next one and
+  the words (`undecided_feedback_items`, `next_undecided_feedback_item`,
+  `undecided_feedback_words`).
 
 ## Problem and grounded current behavior
 

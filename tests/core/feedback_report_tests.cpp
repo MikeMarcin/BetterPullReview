@@ -139,6 +139,84 @@ namespace {
 		expect(core::stable_name(step::none) == "none" && core::stable_name(step::close) == "close" && core::stable_name(step::open) == "open", "names");
 	}
 
+	/// [[BPR-2643]]. The owner: "It should not close the report it should
+	/// stay open in author." A report left behind the code comes back behind
+	/// it; one left in front comes back in front.
+	void test_report_tab_returns_where_it_stood()
+	{
+		using core::feedback_report_tab_decision;
+		using step = core::feedback_report_tab_step;
+		// In Author, behind the code: it is the author's own, and stays.
+		expect(core::decide_feedback_report_tab({ .Author = true, .Offered = true, .Open = true, .Behind = true }) == feedback_report_tab_decision{ }, "in Author a report behind the code stays in the strip");
+		// Leaving with it behind the code keeps that.
+		const auto left = core::decide_feedback_report_tab({ .Author = false, .Offered = true, .Open = true, .Behind = true });
+		expect(left == feedback_report_tab_decision{ .Step = step::close, .Kept = true, .Behind = true }, "leaving Author with the report behind the code keeps where it stood");
+		const auto away = core::decide_feedback_report_tab({ .Author = false, .Offered = true, .Open = false, .Kept = left.Kept, .KeptBehind = left.Behind });
+		expect(away == feedback_report_tab_decision{ .Step = step::none, .Kept = true, .Behind = true }, "and it stays kept outside Author");
+		const auto back = core::decide_feedback_report_tab({ .Author = true, .Offered = true, .Open = false, .Kept = away.Kept, .KeptBehind = away.Behind });
+		expect(back == feedback_report_tab_decision{ .Step = step::open, .Kept = false, .Behind = true }, "returning opens it behind the tab in front");
+		// Left in front: back in front, as before.
+		const auto front = core::decide_feedback_report_tab({ .Author = false, .Offered = true, .Open = true });
+		expect(front == feedback_report_tab_decision{ .Step = step::close, .Kept = true, .Behind = false }
+				   && core::decide_feedback_report_tab({ .Author = true, .Offered = true, .Open = false, .Kept = true, .KeptBehind = false }) == feedback_report_tab_decision{ .Step = step::open },
+			   "a report left in front comes back in front");
+		// Nothing kept: where it stood means nothing.
+		expect(core::decide_feedback_report_tab({ .Author = false, .Offered = true, .Open = false, .Kept = false, .KeptBehind = true }) == feedback_report_tab_decision{ }
+				   && core::decide_feedback_report_tab({ .Author = true, .Offered = false, .Open = true, .Kept = true, .Behind = true, .KeptBehind = true }) == feedback_report_tab_decision{ .Step = step::close },
+			   "with nothing kept, or no draft on GitHub, nothing stands behind anything");
+	}
+
+	/// [[BPR-2643]]. The owner: "I wish I could jump to next not decided.
+	/// Right now it seems I have no way to even know that there is one that
+	/// wants my answer still unless I'm looking at it."
+	void test_undecided()
+	{
+		using core::feedback_undecided_step;
+		const auto read = source();
+		auto       made = draft();
+		auto       list = core::select_feedback_items(read, made.Feedback);
+		expect(list.Items.size() == 4U, "four items");
+		const auto ids = std::vector<std::string>{ list.Items[0].Id, list.Items[1].Id, list.Items[2].Id, list.Items[3].Id };
+		expect(core::undecided_feedback_items(list) == ids && core::undecided_feedback_words(list) == "4 undecided", "with no disposition every item is undecided, in the report's order");
+		expect(core::next_undecided_feedback_item(list, "") == feedback_undecided_step{ .Item = ids[0] }, "from the top: the first");
+		expect(core::next_undecided_feedback_item(list, ids[0]) == feedback_undecided_step{ .Item = ids[1] }, "after the first: the second");
+		expect(core::next_undecided_feedback_item(list, ids[3]) == feedback_undecided_step{ .Item = ids[0], .Wrapped = true }, "after the last: the first again, wrapped");
+		expect(core::next_undecided_feedback_item(list, "thread:gone") == feedback_undecided_step{ .Item = ids[0] }, "after an item no longer listed: the top");
+		// Decide the second and the fourth.
+		list.Items[1].Disposition = core::feedback_disposition::fix;
+		list.Items[3].Disposition = core::feedback_disposition::wont_change;
+		expect(core::undecided_feedback_items(list) == std::vector<std::string>{ ids[0], ids[2] } && core::undecided_feedback_words(list) == "2 undecided", "a disposition decides an item");
+		expect(core::next_undecided_feedback_item(list, ids[0]) == feedback_undecided_step{ .Item = ids[2] }, "decided items are passed over");
+		expect(core::next_undecided_feedback_item(list, ids[1]) == feedback_undecided_step{ .Item = ids[2] }, "from a decided item: the next undecided after it");
+		expect(core::next_undecided_feedback_item(list, ids[2]) == feedback_undecided_step{ .Item = ids[0], .Wrapped = true }, "past the last undecided it wraps to the first");
+		// One left: it is its own next.
+		list.Items[0].Disposition = core::feedback_disposition::reply_only;
+		expect(core::undecided_feedback_words(list) == "1 undecided" && core::next_undecided_feedback_item(list, ids[2]) == feedback_undecided_step{ .Item = ids[2], .Wrapped = true },
+			   "the one undecided item is its own next");
+		// None left.
+		list.Items[2].Disposition = core::feedback_disposition::fix;
+		expect(core::undecided_feedback_items(list).empty() && core::undecided_feedback_words(list) == "All decided" && core::next_undecided_feedback_item(list, ids[2]) == feedback_undecided_step{ }
+				   && core::next_undecided_feedback_item(list, "") == feedback_undecided_step{ },
+			   "with every item decided there is no next, and the head says so");
+		expect(core::undecided_feedback_words(core::feedback_list{ }).empty() && core::next_undecided_feedback_item(core::feedback_list{ }, "") == feedback_undecided_step{ },
+			   "a report with no items says nothing of them");
+		expect(core::next_undecided_words == "Next undecided", "the control's name");
+	}
+
+	/// [[BPR-2643]]. Find's step among the page's matches wraps at both ends.
+	void test_find_steps()
+	{
+		using core::report_find_step;
+		expect(core::step_report_find(0U, std::nullopt, true) == report_find_step{ } && core::step_report_find(0U, 3U, false) == report_find_step{ }, "no matches: no step");
+		expect(core::step_report_find(3U, std::nullopt, true) == report_find_step{ .At = 0U } && core::step_report_find(3U, std::nullopt, false) == report_find_step{ .At = 2U },
+			   "with none in front, forward is the first and back the last");
+		expect(core::step_report_find(3U, 0U, true) == report_find_step{ .At = 1U } && core::step_report_find(3U, 1U, false) == report_find_step{ .At = 0U }, "a step is the neighbour");
+		expect(core::step_report_find(3U, 2U, true) == report_find_step{ .At = 0U, .Wrapped = true } && core::step_report_find(3U, 0U, false) == report_find_step{ .At = 2U, .Wrapped = true },
+			   "past either end it wraps and says so");
+		expect(core::step_report_find(1U, 0U, true) == report_find_step{ .At = 0U, .Wrapped = true }, "the one match is its own next");
+		expect(core::step_report_find(2U, 7U, true) == report_find_step{ .At = 0U }, "a match no longer there starts again");
+	}
+
 	void test_plans()
 	{
 		const auto read  = source();
@@ -345,6 +423,9 @@ int main()
 {
 	test_report_tab();
 	test_report_tab_is_authors();
+	test_report_tab_returns_where_it_stood();
+	test_undecided();
+	test_find_steps();
 	test_plans();
 	test_request_identity();
 	test_merge();
