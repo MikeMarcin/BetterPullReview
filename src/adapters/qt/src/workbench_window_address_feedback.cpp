@@ -2341,10 +2341,9 @@ namespace bpr::qt {
 															  : std::string{ "The agent" });
 				// A report is past, with nothing to accept: beside a rule, no box.
 				auto* const report = new feedback_parts::note{ feedback_parts::note_look::taken, card };
-				auto*       told   = lines;
+				auto* const told   = new QVBoxLayout{ report };
 				{
 					report->setObjectName(QStringLiteral("workbenchFeedbackFix"));
-					told = new QVBoxLayout{ report };
 					told->setContentsMargins(0, 0, 0, 0);
 					told->setSpacing(3);
 					auto words = QString{ };
