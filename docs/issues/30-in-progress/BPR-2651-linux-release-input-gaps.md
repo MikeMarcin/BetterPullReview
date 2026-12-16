@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2651"
 title: "Linux Release misses the 100 ms input target in first_tab_second_head and unavailable_file_selection on a quiet machine"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 priority: "P1"
