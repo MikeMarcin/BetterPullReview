@@ -123,6 +123,33 @@ int main(int argc, char** argv)
 		note("no key window in a session that refused activation; Command-B resolves against the main menu");
 		return native::send_command_key('b');
 	};
+	// The Mac is shared, and the course's window takes the keyboard on a live
+	// desktop. Another process's window can take it back between the key and
+	// the reading (Qt then clears the focus widget with the window's
+	// activation), and a person typing elsewhere can type into the note while
+	// the course's window has it: qualification build 168 read text it never
+	// sent. Neither is the key's doing, so an attempt during which the
+	// window's activation moved proves nothing about the note's keyboard or
+	// text; the note is reset, the window activated again and the key sent
+	// again, a bounded number of times. That the key hid no drawer is checked
+	// on every attempt.
+	auto activationMoves = 0;
+	QObject::connect(&application, &QGuiApplication::focusWindowChanged, &application, [&activationMoves] { ++activationMoves; });
+	const auto active     = [&window] { return QGuiApplication::focusWindow() == window.windowHandle(); };
+	const auto reactivate = [&] {
+		window.raise();
+		window.activateWindow();
+		if (!wait_quietly(active, 5000) && activationRefused) {
+			QWindowSystemInterface::handleFocusWindowChanged(window.windowHandle(), Qt::ActiveWindowFocusReason);
+			QApplication::processEvents();
+		}
+		return active();
+	};
+	const auto lostKeyboard = [] {
+		note("the window's activation moved during the key (frontmost: " + native::frontmost_application_name()
+			 + "); the window is activated again and the key sent again");
+	};
+	constexpr auto attempts = 5;
 
 	const auto file  = core::file_identity_of("src/file.cpp");
 	state.Navigation = core::workbench_navigation_cursor{ .File = file, .Ordinal = 1U, .ActionableCount = 1U };
@@ -155,31 +182,58 @@ int main(int argc, char** argv)
 	body->setObjectName(QStringLiteral("testDrawerTextField"));
 	body->setGeometry(4, 4, 200, 80);
 	body->show();
-	body->setFocus(Qt::OtherFocusReason);
-	body->setPlainText(QStringLiteral("half a sentence"));
-	expect(wait_quietly([body] { return QApplication::focusWidget() == body; }, 2000) && !body->isReadOnly(),
-		   "an editable note has the keyboard");
-	expect(!native::main_menu_item_is_enabled("View", "Hide Drawers"),
-		   "while the note has the keyboard AppKit's item is disabled, so its key equivalent cannot fire");
-	expect(sendCommandB(), "Command-B is sent through AppKit");
-	settle(400);
-	note("note focused: toggles=" + std::to_string(toggles) + " open=" + std::to_string(open() ? 1 : 0));
-	expect(toggles == 0 && open() && body->hasFocus() && body->toPlainText() == QStringLiteral("half a sentence"),
-		   "with a note focused, Command-B on the native menu bar hides nothing and types nothing");
+	const auto sentence = QStringLiteral("half a sentence");
+	for (auto attempt = 1;; ++attempt) {
+		expect(active() || reactivate(), "the window is the focus window again");
+		body->setPlainText(sentence);
+		body->setFocus(Qt::OtherFocusReason);
+		expect(wait_quietly([body] { return QApplication::focusWidget() == body; }, 2000) && !body->isReadOnly(),
+			   "an editable note has the keyboard");
+		expect(!native::main_menu_item_is_enabled("View", "Hide Drawers"),
+			   "while the note has the keyboard AppKit's item is disabled, so its key equivalent cannot fire");
+		activationMoves = 0;
+		const auto sent = sendCommandB();
+		expect(sent || !active(), "Command-B is sent through AppKit");
+		if (sent) {
+			settle(400);
+		}
+		note("note focused: toggles=" + std::to_string(toggles) + " open=" + std::to_string(open() ? 1 : 0)
+			 + " activation moves=" + std::to_string(activationMoves) + " note has focus=" + std::to_string(body->hasFocus() ? 1 : 0));
+		expect(toggles == 0 && open(), "with a note focused, Command-B on the native menu bar hides nothing");
+		if (sent && activationMoves == 0 && active()) {
+			expect(body->hasFocus() && body->toPlainText() == sentence,
+				   "with a note focused, Command-B on the native menu bar types nothing and the note keeps the keyboard");
+			break;
+		}
+		expect(attempt < attempts, "the window kept the keyboard through one Command-B");
+		lostKeyboard();
+	}
 
 	// The same key from a list goes to the command, by AppKit's menu or Qt's
 	// shortcut, whichever takes it first.
 	body->hide();
 	window.tray_tabs()->setCurrentIndex(0);
-	window.files_tree()->setFocus(Qt::OtherFocusReason);
-	expect(wait_quietly([&window] { return QApplication::focusWidget() == window.files_tree(); }, 2000),
-		   "the files list has the keyboard");
-	expect(sendCommandB(), "Command-B is sent through AppKit again");
-	expect(wait_quietly([&] { return toggles == 1 && !open(); }, 2000),
-		   "with the files list focused, Command-B hides the drawers");
+	// A toggle is counted once it is dispatched, so a key lost with the
+	// keyboard leaves the count where it was and is sent again.
+	const auto fromList = [&](const int aToggles, const bool aOpen, const char* const aSent, const char* const aMessage) {
+		for (auto attempt = 1;; ++attempt) {
+			expect(active() || reactivate(), "the window is the focus window again");
+			window.files_tree()->setFocus(Qt::OtherFocusReason);
+			expect(wait_quietly([&window] { return QApplication::focusWidget() == window.files_tree(); }, 2000),
+				   "the files list has the keyboard");
+			activationMoves = 0;
+			const auto sent = sendCommandB();
+			expect(sent || !active(), aSent);
+			if (sent && wait_quietly([&] { return toggles == aToggles && open() == aOpen; }, 2000)) {
+				return;
+			}
+			expect(toggles == aToggles - 1 && (activationMoves > 0 || !active()) && attempt < attempts, aMessage);
+			lostKeyboard();
+		}
+	};
+	fromList(1, false, "Command-B is sent through AppKit again", "with the files list focused, Command-B hides the drawers");
 	expect(native::main_menu_item_is_enabled("View", "Hide Drawers"), "the native item stays enabled in Review");
-	expect(sendCommandB(), "Command-B is sent a third time");
-	expect(wait_quietly([&] { return toggles == 2 && open(); }, 2000), "and again shows them");
+	fromList(2, true, "Command-B is sent a third time", "and again shows them");
 	note("list focused: toggles=" + std::to_string(toggles));
 	window.close();
 	std::cout << "hide-drawers-native-menu:pass\n";
