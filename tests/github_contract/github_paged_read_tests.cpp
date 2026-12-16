@@ -4634,11 +4634,14 @@ namespace {
 		expect(good.has_value(), "a well-formed answer is read");
 		const auto& stamp = good->Stamp;
 		expect(stamp.UpdatedAt == std::optional<std::string>{ "2026-11-20T10:00:00Z" } && stamp.Head == head && stamp.State == "open", "the update time, head and state");
+		const auto expectedThreads   = std::vector<core::freshness_thread>{ { .Thread = "PRRT_1", .Resolved = true, .Comments = 3U }, { .Thread = "PRRT_2", .Resolved = false, .Comments = 1U } };
+		const auto expectedCheckRuns = std::vector<core::freshness_check>{ { .Check = "CR_1", .State = "completed/success" }, { .Check = "CR_2", .State = "in_progress/" } };
+		const auto expectedStatuses  = std::vector<core::freshness_check>{ { .Check = "status:SC_1", .State = std::string{ } } };
 		expect(stamp.ThreadTotal == std::optional<std::uint32_t>{ 101U } && stamp.Threads
-				   && *stamp.Threads == std::vector<core::freshness_thread>{ { .Thread = "PRRT_1", .Resolved = true, .Comments = 3U }, { .Thread = "PRRT_2", .Resolved = false, .Comments = 1U } },
+				   && *stamp.Threads == expectedThreads,
 			   "the thread count and each thread read");
-		expect(stamp.CheckRuns && *stamp.CheckRuns == std::vector<core::freshness_check>{ { .Check = "CR_1", .State = "completed/success" }, { .Check = "CR_2", .State = "in_progress/" } }
-				   && stamp.Statuses && *stamp.Statuses == std::vector<core::freshness_check>{ { .Check = "status:SC_1", .State = std::string{ } } },
+		expect(stamp.CheckRuns && *stamp.CheckRuns == expectedCheckRuns
+				   && stamp.Statuses && *stamp.Statuses == expectedStatuses,
 			   "the head's check runs in the REST read's words, and its statuses by identity");
 
 		const auto older = answered(freshness_body("2026-11-20T10:00:00Z", head, std::string(40U, 'b'), threads, rollup)).first;
