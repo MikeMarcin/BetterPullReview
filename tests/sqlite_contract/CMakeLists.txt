@@ -223,11 +223,17 @@ bpr_add_network_isolated_test(
     WINDOWS_UNCONTAINED
     COMMAND test_better_pull_review_workbench_settings_tests
 )
+# [[BPR-NNNN]]. 120 s: three times the Linux isolated run, rounded up to a
+# minute. Ubuntu 26.04 WSL2 (i9, GCC 15.2 Release, f54a64f11), alone with
+# TMPDIR=/var/tmp ([[BPR-2215]]): 31.55-32.16 s in five runs (4.0 s on tmpfs;
+# the time is durable writes). Beside the three SQLite rows it starts with
+# in the suite: 60.29 and 61.34 s to completion, the build 168 and 175
+# 60 s timeouts. Windows Release runs it serially at 20-25 s.
 set_tests_properties(
     sqlite_workbench_settings_storage
     PROPERTIES
         PASS_REGULAR_EXPRESSION "workbench-settings-storage-tests:pass"
-        TIMEOUT 60
+        TIMEOUT 120
 )
 if(WIN32)
     # Both build 145 Release rows timed out with co-runners and passed serially.
