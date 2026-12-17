@@ -428,12 +428,13 @@ try {
 		wait_for_state([&] { return menu->isVisible(); }, "the line's menu opens");
 		auto* const lineOptions = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOptions"));
 		// The owner, 2026-12-09: Show in Home and Stop Babysitting join it;
-		// RFC-BPR-0144 ([[BPR-2567]]) puts Babysitting Status first.
+		// RFC-BPR-0144 ([[BPR-2567]]) puts Babysitting Status first;
+		// [[BPR-2662]] puts Open on GitHub after Show in Home.
 		auto names = QStringList{ };
 		for (auto* const action : menu->actions()) {
 			names << (action->isSeparator() ? QStringLiteral("-") : action->text());
 		}
-		expect(names == QStringList{ QStringLiteral("Babysitting Status"), QStringLiteral("Show in Home"), QStringLiteral("-"), QStringLiteral("Babysitting Options\u2026"), QStringLiteral("Babysitting Log"), QStringLiteral("-"), QStringLiteral("Stop Babysitting") }
+		expect(names == QStringList{ QStringLiteral("Babysitting Status"), QStringLiteral("Show in Home"), QStringLiteral("Open on GitHub"), QStringLiteral("-"), QStringLiteral("Babysitting Options\u2026"), QStringLiteral("Babysitting Log"), QStringLiteral("-"), QStringLiteral("Stop Babysitting") }
 				   && lineOptions != nullptr && lineOptions->isEnabled(),
 			   "the line's menu: " + names.join(QStringLiteral(", ")).toStdString());
 		menu->hide();
@@ -671,6 +672,20 @@ try {
 		menu->hide();
 		menu->findChild<QAction*>(QStringLiteral("homeBabysatLineShow"))->trigger();
 		wait_for_state([&] { return current() == 4031; }, "Show in Home selects #4031's row");
+		// [[BPR-2662]]. The owner, 2026-12-17: "I should be able to go to the
+		// GitHub pr page from a babysitted context menu on home." The line's
+		// Open on GitHub opens its page through the window's browser, admitted
+		// as a Home row's.
+		{
+			const auto pagesBefore = access::browser_opens(*owner);
+			section->show_line_menu(lineOf(4032), QPoint{ 10, 10 });
+			menu->hide();
+			auto* const page = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOpenOnGithub"));
+			expect(page != nullptr && page->isEnabled() && page->text() == QStringLiteral("Open on GitHub"), "the babysat line's menu offers Open on GitHub");
+			page->trigger();
+			expect(access::browser_opens(*owner) == pagesBefore + 1U && access::browser_last_address(*owner) == "https://github.com/octo-org/review-repository/pull/4032",
+				   "Open on GitHub on a babysat line opens that pull request's page: " + access::browser_last_address(*owner) + " / " + window->statusBar()->currentMessage().toStdString());
+		}
 		{
 			auto*      view = qobject_cast<QAbstractItemView*>(QApplication::focusWidget());
 			const auto rect = view != nullptr ? view->visualRect(view->currentIndex()) : QRect{ };

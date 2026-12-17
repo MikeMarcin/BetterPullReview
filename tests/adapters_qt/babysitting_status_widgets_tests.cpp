@@ -15,9 +15,11 @@
 
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
+#include <QAction>
 #include <QApplication>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyleHints>
@@ -413,6 +415,54 @@ namespace {
 		settle();
 		render(host, aPrefix, "line-button", again({ raised, quiet }), false);
 	}
+
+	// [[BPR-2662]]. The owner, 2026-12-17: "I should be able to go to the
+	// GitHub pr page from a babysitted context menu on home." A line's menu
+	// offers Open on GitHub, worded as a Home row's, on a babysat line and an
+	// ended one, and names that line's pull request.
+	void test_line_menu_opens_on_github()
+	{
+		auto host    = QWidget{ };
+		auto layout  = new QVBoxLayout{ &host };
+		auto section = new qt::home_babysitting_section{ &host };
+		layout->addWidget(section);
+		auto babysat       = qt::home_babysat_line{ };
+		babysat.Ref        = ref;
+		babysat.Number     = QStringLiteral("#17");
+		babysat.Title      = QStringLiteral("Fix the cache key on Windows");
+		babysat.Repository = QStringLiteral("octo-org/review-repository");
+		babysat.Move       = QStringLiteral("Waiting");
+		auto ended         = babysat;
+		ended.Ref          = core::pull_request_ref{ ref.Host, ref.Account, ref.Repository, 18 };
+		ended.Number       = QStringLiteral("#18");
+		ended.Move         = QStringLiteral("Merged");
+		ended.Ended        = true;
+		section->set_lines({ babysat, ended });
+		host.show();
+		settle();
+		auto* const menu = section->line_menu();
+		auto* const page = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOpenOnGithub"));
+		expect(page != nullptr && page->text() == QStringLiteral("Open on GitHub"), "the line's menu has Open on GitHub, worded as a Home row's");
+		const auto shown = menu->actions();
+		const auto at    = [&shown](const QString& aName) { return std::ranges::find_if(shown, [&aName](const QAction* aAction) { return aAction->objectName() == aName; }) - shown.begin(); };
+		expect(at(QStringLiteral("homeBabysatLineShow")) + 1 == at(QStringLiteral("homeBabysatLineOpenOnGithub")), "it follows Show in Home, with the line's other ways to the pull request");
+		expect(section->show_line_menu(0U, QPoint{ 10, 10 }), "the babysat line's menu opens");
+		menu->hide();
+		expect(!page->isEnabled(), "with no way to open a page it is not offered");
+		auto opened = std::vector<core::pull_request_ref>{ };
+		section->set_page_dispatch([&opened](const core::pull_request_ref& aRef) { opened.push_back(aRef); });
+		expect(section->show_line_menu(0U, QPoint{ 10, 10 }), "the babysat line's menu opens again");
+		menu->hide();
+		expect(page->isEnabled(), "Open on GitHub is offered on a babysat line");
+		page->trigger();
+		expect(opened == std::vector{ babysat.Ref }, "it names the line's pull request");
+		expect(section->show_line_menu(1U, QPoint{ 10, 10 }), "the ended line's menu opens");
+		menu->hide();
+		const auto* const show = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineShow"));
+		expect(page->isEnabled() && !show->isEnabled(), "an ended line, gone from Home, still opens its page on GitHub");
+		page->trigger();
+		expect(opened == std::vector{ babysat.Ref, ended.Ref }, "and names the ended line's pull request");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -421,6 +471,7 @@ try {
 	const auto   prefix = argc > 2 && std::string_view{ argv[1] } == "--render" ? std::string{ argv[2] } : std::string{ };
 	test_dialog(prefix);
 	test_line(prefix);
+	test_line_menu_opens_on_github();
 	std::cout << "babysitting-status-widgets:pass\n";
 	return EXIT_SUCCESS;
 } catch (...) {

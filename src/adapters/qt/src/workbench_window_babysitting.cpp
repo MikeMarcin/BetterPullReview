@@ -178,6 +178,8 @@ namespace bpr::qt {
 		BabysittingSection->set_options_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_options(aRef); });
 		BabysittingSection->set_show_dispatch([this](const core::pull_request_ref& aRef) { show_babysat_in_home(aRef); });
 		BabysittingSection->set_stop_dispatch([this](const core::pull_request_ref& aRef) { stop_babysitting(aRef); });
+		// [[BPR-2662]]. The page a Home row's Open on GitHub opens, by the same admission.
+		BabysittingSection->set_page_dispatch([this](const core::pull_request_ref& aRef) { open_pull_request_page(aRef); });
 		// RFC-BPR-0144 ([[BPR-2567]]). The move word opens the status; the
 		// line's button is the status's. Merge the base in opens the status
 		// first, so what it will cost is read before it is pressed.
