@@ -25,6 +25,19 @@ namespace bpr::app {
 		});
 	}
 
+	void window_read_decision_lane::post_after_input(std::function<void()> aTask)
+	{
+		// [[BPR-NNNN]]. Held the same way; a released task is posted again.
+		auto state = State;
+		Decision.post_after_input([state, task = std::move(aTask)]() mutable {
+			if (state->Held) {
+				state->Pending.push_back(std::move(task));
+			} else {
+				task();
+			}
+		});
+	}
+
 	void window_read_decision_lane::hold(bool aHold)
 	{
 		State->Held = aHold;

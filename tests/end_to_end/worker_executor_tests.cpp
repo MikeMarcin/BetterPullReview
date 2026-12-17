@@ -1,5 +1,12 @@
 #include "bpr/app/worker_executor.hpp"
+#include "bpr/qt/event_loop_executor.hpp"
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QTimer>
+
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -7,6 +14,7 @@
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -99,6 +107,39 @@ namespace {
 			completed.get() != callingThread,
 			"accepted effects execute on the owned worker, not the caller");
 	}
+
+	/// [[BPR-NNNN]]. The event-loop lane's deferral runs after the timers
+	/// already due when it was queued, so a reviewer's input and the paint
+	/// they wait for get a turn first; it never runs inline.
+	void test_event_loop_lane_defers_after_due_timers()
+	{
+		auto                         name      = std::string{ "worker_executor_tests" };
+		auto                         arguments = std::array<char*, 2>{ name.data(), nullptr };
+		auto                         argc      = 1;
+		QCoreApplication             application{ argc, arguments.data() };
+		bpr::qt::event_loop_executor lane;
+		std::vector<std::string>     order;
+		QTimer                       due;
+		due.setSingleShot(true);
+		due.setTimerType(Qt::PreciseTimer);
+		QObject::connect(&due, &QTimer::timeout, [&order] { order.emplace_back("due timer"); });
+		lane.post([&] {
+			due.start(0);
+			lane.post_after_input([&order] { order.emplace_back("after input"); });
+			expect(order.empty(), "a deferral is never run inline");
+			lane.post([&order] { order.emplace_back("posted"); });
+		});
+		QElapsedTimer clock;
+		clock.start();
+		while (order.size() < 3U && clock.elapsed() < 10'000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+		}
+		expect(order.size() == 3U, "the posted task, the due timer and the deferral all run");
+		const auto position = [&order](const std::string_view aName) {
+			return std::ranges::find(order, aName) - order.begin();
+		};
+		expect(position("due timer") < position("after input"), "the deferral runs after the timer that was already due");
+	}
 }
 
 auto main() -> int
@@ -106,6 +147,7 @@ auto main() -> int
 	test_fifo_drain_and_failure_containment();
 	test_destructor_drains_accepted_work();
 	test_tasks_run_on_the_owned_worker();
+	test_event_loop_lane_defers_after_due_timers();
 	std::cout << "worker-executor-tests:pass\n";
 	return EXIT_SUCCESS;
 }

@@ -37,6 +37,21 @@ namespace bpr::app {
 			});
 		}
 
+		/// \brief As `post`, through the lane's own deferral ([[BPR-NNNN]]).
+		void post_after_input(std::function<void()> aTask) override
+		{
+			test_jitter::delay(test_jitter::point::completion);
+			Outstanding->fetch_add(1U);
+			Lane.post_after_input([outstanding = Outstanding, task = std::move(aTask)]() mutable {
+				struct release
+				{
+					std::atomic<std::size_t>& Count;
+					~release() { Count.fetch_sub(1U); }
+				} const released{ *outstanding };
+				task();
+			});
+		}
+
 		/// \brief Tasks posted and not yet run.
 		[[nodiscard]] auto outstanding() const noexcept -> std::size_t { return Outstanding->load(); }
 

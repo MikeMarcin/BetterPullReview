@@ -35,6 +35,7 @@ namespace bpr::app {
 	public:
 		explicit window_read_decision_lane(application::decision_executor& aDecision);
 		void               post(std::function<void()> aTask) override;
+		void               post_after_input(std::function<void()> aTask) override;
 		void               hold(bool aHold);
 		[[nodiscard]] auto held() const noexcept -> std::size_t;
 

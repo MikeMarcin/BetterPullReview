@@ -958,11 +958,14 @@ namespace bpr::application {
 				// turn before the first Git and workbench composition. A
 				// pending same-review refresh keeps this installed handoff;
 				// closing or installing another snapshot retires the job.
+				// [[BPR-NNNN]]. After input: queued with `post`, the handoff
+				// ran right after this publication on Linux and Windows, in
+				// the same event-loop turn, with no input or painting between.
 				auto pending        = std::make_shared<accepted_pull_request_handoff>(std::move(*handoff));
 				PendingInitialEpoch = pending;
 				++Outstanding;
 				try {
-					DecisionLane.post([weak = weak_from_this(), pending] {
+					DecisionLane.post_after_input([weak = weak_from_this(), pending] {
 						if (auto host = weak.lock()) {
 							--host->Outstanding;
 							host->complete_initial_epoch_handoff(pending);
