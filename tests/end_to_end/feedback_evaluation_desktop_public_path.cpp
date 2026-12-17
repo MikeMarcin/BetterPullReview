@@ -914,7 +914,7 @@ try {
 	expect(window.feedback_shown().Resolved == 1U && window.feedback_shown().Items.size() == 4U && box(QStringLiteral("thread:T1")) == nullptr,
 		   "RFC-BPR-0122 AC06: a resolved conversation leaves the cards and remains in the count");
 
-	// [[BPR-NNNN]] GitHub cannot resolve a review itself. Through the read's
+	// [[BPR-2665]] GitHub cannot resolve a review itself. Through the read's
 	// own mapping (`feedback_source_of`, the review each comment was
 	// submitted with): a review whose conversations are all resolved leaves
 	// the report, one with a conversation still open stays.
@@ -952,9 +952,9 @@ try {
 		settle(s.Lanes);
 		const auto& shown = window.feedback_shown();
 		expect(std::ranges::find(shown.Items, std::string{ "review:PRR_settled" }, &core::feedback_item::Id) == shown.Items.end() && box(QStringLiteral("review:PRR_settled")) == nullptr,
-			   "BPR-NNNN: a review whose conversations are all resolved is not offered to answer");
+			   "BPR-2665: a review whose conversations are all resolved is not offered to answer");
 		expect(box(QStringLiteral("review:PRR_open")) != nullptr && box(QStringLiteral("thread:RT3")) != nullptr && shown.Items.size() == 2U && shown.Resolved == 2U,
-			   "BPR-NNNN: a review with a conversation still open stays, beside that conversation; the resolved ones are counted");
+			   "BPR-2665: a review with a conversation still open stays, beside that conversation; the resolved ones are counted");
 	}
 
 	// [[BPR-2634]], [[BPR-2639]]. An item's own ask (the glyph beside its

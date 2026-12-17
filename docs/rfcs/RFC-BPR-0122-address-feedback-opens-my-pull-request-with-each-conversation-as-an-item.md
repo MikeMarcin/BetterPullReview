@@ -295,7 +295,7 @@ The owner, 2026-12-17:
 > so that comment should be treated as resolved if all it's children are
 > resolved.
 
-[[BPR-NNNN]] narrows AC04's review item. A review's conversations are the
+[[BPR-2665]] narrows AC04's review item. A review's conversations are the
 threads holding a comment submitted with it (one it opened, or a reply it
 made in another's thread), as GitHub's read names each comment's review. A
 review with at least one such conversation, all of them resolved, is settled:

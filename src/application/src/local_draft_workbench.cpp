@@ -441,7 +441,7 @@ namespace bpr::application {
 				input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
 			}
 			for (const auto& comment : thread.Comments) {
-				// [[BPR-NNNN]] The review each comment was submitted with, so a
+				// [[BPR-2665]] The review each comment was submitted with, so a
 				// review whose conversations are all resolved is settled.
 				input.Posts.push_back({ .Id      = std::string{ comment.Comment.value() },
 										.Author  = comment.Author ? comment.Author->Login : std::string{ },

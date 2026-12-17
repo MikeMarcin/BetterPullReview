@@ -102,7 +102,7 @@ namespace bpr::core {
 			}
 		}
 
-		/// [[BPR-NNNN]] GitHub has no way to resolve a review, so one is
+		/// [[BPR-2665]] GitHub has no way to resolve a review, so one is
 		/// settled when it has at least one conversation (a thread holding a
 		/// comment it submitted) and every one of them is resolved. An
 		/// outdated conversation still open keeps it; with the conversations

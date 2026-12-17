@@ -649,7 +649,7 @@ for each submitted review that requested changes or commented with summary
 text, and one for each required check that failed on the head. GitHub cannot
 resolve a review itself, so a review whose conversations (each thread holding
 a comment it submitted) are all resolved is settled and not listed
-([[BPR-NNNN]]); one with a conversation still open, outdated or not, stays,
+([[BPR-2665]]); one with a conversation still open, outdated or not, stays,
 and one with no conversation of its own is listed by its summary as before.
 Each shows who
 raised it and the conversation or summary through the safe Markdown reader.

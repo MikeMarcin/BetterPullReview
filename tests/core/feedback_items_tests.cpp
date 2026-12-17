@@ -143,7 +143,7 @@ namespace {
 		expect(std::ranges::is_permutation(ids(shuffled.Items), ids(before.Items)), "the same items whatever the read's order");
 	}
 
-	/// [[BPR-NNNN]] The owner, 2026-12-17: "I'm getting reviews in address
+	/// [[BPR-2665]] The owner, 2026-12-17: "I'm getting reviews in address
 	/// feedback even though everything underneath the review has been
 	/// resolved. There's no to mark the review itself resolved so that comment
 	/// should be treated as resolved if all it's children are resolved."
