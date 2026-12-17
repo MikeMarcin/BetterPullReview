@@ -25,14 +25,41 @@ namespace {
 	using app::detail::github_application_fixture_access;
 	using bpr::tests::expect;
 	using bpr::tests::wait_for_state;
+
+	/// \brief The course's clock, started by its first reading in `main`.
+	[[nodiscard]] auto course_clock() -> QElapsedTimer&
+	{
+		static auto clock = [] {
+			auto started = QElapsedTimer{ };
+			started.start();
+			return started;
+		}();
+		return clock;
+	}
+
+	/// \brief A state wait that names itself and the course's elapsed time
+	/// once it holds.
+	///
+	/// \details [[BPR-2659]]. The course's seven lifetimes printed nothing
+	/// until they all passed. Each wait's 60 s ceiling equals the row's 60 s
+	/// CTest timeout, so a slow course was killed before any wait could name
+	/// itself, and 0.6.0 builds 171 and 174 on Windows left an empty
+	/// `***Timeout`. Unbuffered, so a kill keeps every line already written.
+	void waited(const std::function<bool()>& aCondition, const std::string_view aWhat)
+	{
+		wait_for_state(aCondition, aWhat);
+		std::cerr << "device-binding-restart: " << aWhat << " elapsed_ms=" << course_clock().elapsed() << '\n';
+	}
+
 	void shutdown(app::github_application& aApp)
 	{
 		aApp.begin_shutdown();
-		wait_for_state([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
+		waited([&aApp] { return aApp.status().ShutdownComplete; }, "all composed hosts quiesce");
 	}
 }
 int main(int aArgc, char** aArgv)
 try {
+	static_cast<void>(course_clock());
 	QApplication  qt{ aArgc, aArgv };
 	QTemporaryDir temporary;
 	expect(temporary.isValid(), "private temporary application root");
@@ -51,10 +78,10 @@ try {
 				first = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(first != nullptr, "application startup succeeds");
 		first->select_device_authorization();
-		wait_for_state([&first] { return github_application_fixture_access::device_binding_durable(*first); }, "first lifetime persists a settled grant");
+		waited([&first] { return github_application_fixture_access::device_binding_durable(*first); }, "first lifetime persists a settled grant");
 		expect(first->status().DeviceAuthorizationRefreshRotations == 0U, "first lifetime does not rotate early");
 		shutdown(*first);
 		const auto evidence = github_application_fixture_access::evidence(*first);
@@ -72,12 +99,12 @@ try {
 				second = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(second != nullptr, "application startup succeeds");
-		wait_for_state([&second] { return second->status().DeviceAuthorizationRefreshResumes == 1U; }, "fresh hosts resume durable exact binding");
+		waited([&second] { return second->status().DeviceAuthorizationRefreshResumes == 1U; }, "fresh hosts resume durable exact binding");
 		expect(second->status().DeviceAuthorizationRefreshRotations == 0U, "first refresh remains deferred after resume");
 		expect(github_application_fixture_access::evidence(*second).DeviceTransportSubmissions == 0U, "resume sends no immediate token exchange");
-		wait_for_state([&second] { return second->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*second); }, "one deferred rotation settles and persists");
+		waited([&second] { return second->status().DeviceAuthorizationRefreshRotations == 1U && github_application_fixture_access::device_binding_durable(*second); }, "one deferred rotation settles and persists");
 		expect(second->status().DeviceAuthorizationRefreshResumes == 1U, "rotation does not count as another startup resume");
 		second->window().show();
 		QApplication::processEvents();
@@ -101,7 +128,7 @@ try {
 		expect(settings->findChild<QWidget*>(QStringLiteral("signOutGithubButton")) == nullptr,
 			   "the retired session strip's Sign out is not on the page");
 		cardSignOut->click();
-		wait_for_state([&second] {const auto evidence=github_application_fixture_access::evidence(*second);return !evidence.SecretRetained && !evidence.RefreshRetained; }, "Sign out exact-deletes both slots");
+		waited([&second] {const auto evidence=github_application_fixture_access::evidence(*second);return !evidence.SecretRetained && !evidence.RefreshRetained; }, "Sign out exact-deletes both slots");
 		shutdown(*second);
 	}
 	{
@@ -113,9 +140,9 @@ try {
 				third = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(third != nullptr, "application startup succeeds");
-		wait_for_state([&third] { return github_application_fixture_access::device_binding_store_idle(*third); }, "third lifetime completes startup metadata load");
+		waited([&third] { return github_application_fixture_access::device_binding_store_idle(*third); }, "third lifetime completes startup metadata load");
 		expect(third->window().session_panel()->status() == core::github_status::no_profile, "completed startup load leaves signed-out identity inactive");
 		shutdown(*third);
 		expect(third->status().DeviceAuthorizationRefreshResumes == 0U, "third lifetime cannot resume signed-out binding");
@@ -130,14 +157,14 @@ try {
 				manual = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(manual != nullptr, "application startup succeeds");
 		manual->select_device_authorization();
-		wait_for_state([&manual] { return github_application_fixture_access::device_binding_durable(*manual); }, "replacement course earns a durable device grant");
+		waited([&manual] { return github_application_fixture_access::device_binding_durable(*manual); }, "replacement course earns a durable device grant");
 		// [[BPR-0771]]. The picker row's Connect is retired; the window's Connect
 		// action is the same manual-token enrollment for the chosen host.
 		manual->window().github_connect_action()->trigger();
-		wait_for_state([&manual] {const auto evidence=github_application_fixture_access::evidence(*manual);return evidence.SecretRetained && !evidence.RefreshRetained && evidence.VaultStoredDigest==evidence.LastEnrollmentDigest; }, "manual replacement removes device refresh and stores only pasted access");
+		waited([&manual] {const auto evidence=github_application_fixture_access::evidence(*manual);return evidence.SecretRetained && !evidence.RefreshRetained && evidence.VaultStoredDigest==evidence.LastEnrollmentDigest; }, "manual replacement removes device refresh and stores only pasted access");
 		expect(!github_application_fixture_access::device_binding_durable(*manual), "manual replacement is session-only");
 		shutdown(*manual);
 		expect(!github_application_fixture_access::evidence(*manual).SecretRetained, "manual access is deleted on shutdown");
@@ -151,9 +178,9 @@ try {
 				last = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(last != nullptr, "application startup succeeds");
-		wait_for_state([&last] { return github_application_fixture_access::device_binding_store_idle(*last); }, "post-manual startup load completes");
+		waited([&last] { return github_application_fixture_access::device_binding_store_idle(*last); }, "post-manual startup load completes");
 		expect(last->window().session_panel()->status() == core::github_status::no_profile && last->status().DeviceAuthorizationRefreshResumes == 0U, "manual replacement cannot resume after restart");
 		shutdown(*last);
 	}
@@ -167,10 +194,10 @@ try {
 				seed = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(seed != nullptr, "application startup succeeds");
 		seed->select_device_authorization();
-		wait_for_state([&seed] { return github_application_fixture_access::device_binding_durable(*seed); }, "preview regression seeds a remembered grant");
+		waited([&seed] { return github_application_fixture_access::device_binding_durable(*seed); }, "preview regression seeds a remembered grant");
 		shutdown(*seed);
 	}
 	options.DeviceWallOffsetSeconds = 28790;
@@ -189,14 +216,14 @@ try {
 				preview = std::move(*aResult);
 			}
 		});
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		expect(preview != nullptr, "application startup succeeds");
-		wait_for_state([&preview] { return preview->status().DeviceAuthorizationRefreshResumes == 1U; }, "preview regression resumes near-expiry device grant");
+		waited([&preview] { return preview->status().DeviceAuthorizationRefreshResumes == 1U; }, "preview regression resumes near-expiry device grant");
 		preview->activate_public_preview();
-		wait_for_state([&preview] { return preview->window().session_panel()->public_preview_signed_out(); }, "ordinary Public preview selection becomes active");
+		waited([&preview] { return preview->window().session_panel()->public_preview_signed_out(); }, "ordinary Public preview selection becomes active");
 		QElapsedTimer retiredRenewal;
 		retiredRenewal.start();
-		wait_for_state([&retiredRenewal] { return retiredRenewal.elapsed() >= 6000; }, "retired near-expiry renewal deadline passes");
+		waited([&retiredRenewal] { return retiredRenewal.elapsed() >= 6000; }, "retired near-expiry renewal deadline passes");
 		expect(preview->window().session_panel()->public_preview_signed_out(), "retired device renewal must not deactivate the newly selected Public preview");
 		shutdown(*preview);
 	}
