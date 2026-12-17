@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2660"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Build 175 qualification rows",
+  "created": "2026-12-17T14:47:02.776640+00:00",
+  "base": "ad3eab4834baaf3e7610e3c186c3762c96e81be2"
+}
