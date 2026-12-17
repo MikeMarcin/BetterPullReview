@@ -139,6 +139,26 @@ namespace {
 			return std::ranges::find(order, aName) - order.begin();
 		};
 		expect(position("due timer") < position("after input"), "the deferral runs after the timer that was already due");
+
+		// [[BPR-2661]]. A deferral queued in a long turn waits for the pass
+		// that turn ran in to return, even once a timer started then would
+		// be due: the caller of that pass stands in for the reviewer.
+		auto queued   = false;
+		auto deferred = false;
+		lane.post([&] {
+			lane.post_after_input([&deferred] { deferred = true; });
+			queued = true;
+			std::this_thread::sleep_for(std::chrono::milliseconds{ 20 });
+		});
+		clock.restart();
+		while (!queued && clock.elapsed() < 10'000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+		}
+		expect(queued && !deferred, "the deferral does not run in the pass that queued it");
+		while (!deferred && clock.elapsed() < 10'000) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+		}
+		expect(deferred, "the deferral runs in a later pass");
 	}
 }
 

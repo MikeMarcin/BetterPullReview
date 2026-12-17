@@ -80,12 +80,22 @@ namespace {
 	/// \details [[BPR-2660]]. Each wait used the 60 s default ceiling under
 	/// the row's 30 s timeout, and the course printed nothing until it
 	/// passed, so 0.6.0 build 175's Windows Release run left an empty
-	/// `***Timeout` at 30.06 s. Unbuffered, so a kill keeps every line
-	/// already written.
+	/// `***Timeout` at 30.06 s.
+	///
+	/// [[BPR-2661]]. Through the course's own terminal diagnostics, never
+	/// `std::cerr`: application_terminal_diagnostics runs `--full-log` with
+	/// stderr on a pipe it has already filled, and a direct write there
+	/// blocked the course until that row's 10 s backstop killed it. The
+	/// terminal queue drops a record it cannot deliver and counts the loss.
 	void waited(const std::function<bool()>& aCondition, const std::string_view aWhat, const std::function<void()>& aDiagnose = { })
 	{
 		wait_for_state(aCondition, aWhat, aDiagnose, step_ceiling);
-		std::cerr << "application-logging: " << aWhat << " elapsed_ms=" << course_clock().elapsed() << '\n';
+		auto line = std::string{ "application-logging: " };
+		line.append(aWhat);
+		line.append(" elapsed_ms=");
+		line.append(std::to_string(course_clock().elapsed()));
+		line.push_back('\n');
+		bpr::app::detail::record_terminal_diagnostic(line);
 	}
 }
 int main(int aArgc, char** aArgv)

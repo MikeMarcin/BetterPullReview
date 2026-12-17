@@ -4982,8 +4982,14 @@ function(bpr_verify_app_source_tree app_source_root)
     # a settling refresh and then dropped. Navigation decision only; no
     # grant, provider, credential, transport, mutation or publication path
     # changes.
+    # [[BPR-2661]] reseal over BPR-2660 (b7a1a6146). The window read lane
+    # (window_review_lanes.cpp/.hpp) forwards decision_executor's
+    # post_after_input and holds a deferred task as it holds a posted one;
+    # the tests-on observed_completion_lane.hpp counts it as outstanding.
+    # Decision-lane scheduling only; no grant, provider, credential,
+    # transport, mutation or publication path changes.
     set(bpr_expected_production_app_manifest_digest
-        "268276ae6b46a38db64f0e7854e28c851b5c6e7ea4ed687be4f10721a3e8698d"
+        "a4720cf00a0d57e58c32c8f3f277c0ec4ff3c191168eed98f708320c66718a20"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

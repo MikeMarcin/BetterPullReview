@@ -22,6 +22,18 @@ namespace bpr::qt {
 		// timer is delivered after them, and after the timers already due,
 		// by every platform's event dispatcher; one millisecond is the least
 		// a timer can wait.
-		QTimer::singleShot(std::chrono::milliseconds{ 1 }, Qt::PreciseTimer, &Context, [task = std::move(aTask)]() mutable { task(); });
+		//
+		// [[BPR-2661]]. A post first, then the timer. A timer started during
+		// a long turn is already due when the turn ends, and the Cocoa
+		// dispatcher fires a due timer in the same `processEvents` pass, so
+		// on macOS the deferral ran before that pass returned, with no turn
+		// between. Qt never delivers a post in the pass that posted it, so the
+		// post gives every platform a turn boundary before the timer starts.
+		QMetaObject::invokeMethod(
+			&Context,
+			[context = &Context, task = std::move(aTask)]() mutable {
+				QTimer::singleShot(std::chrono::milliseconds{ 1 }, Qt::PreciseTimer, context, [deferred = std::move(task)]() mutable { deferred(); });
+			},
+			Qt::QueuedConnection);
 	}
 }
