@@ -4983,7 +4983,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # grant, provider, credential, transport, mutation or publication path
     # changes.
     set(bpr_expected_production_app_manifest_digest
-        "ee8086903dfb6682db6803a92731b1b977f41e81effcca288bfeb03e9ab9a8c9"
+        "268276ae6b46a38db64f0e7854e28c851b5c6e7ea4ed687be4f10721a3e8698d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

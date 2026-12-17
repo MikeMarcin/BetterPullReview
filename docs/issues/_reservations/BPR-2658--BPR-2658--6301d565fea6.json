@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2658"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Reseal the app source digest after BPR-2657",
+  "created": "2026-12-17T00:21:44.725369+00:00",
+  "base": "b12ba54a9aff84127c092191c83a8a3a98f06098"
+}
