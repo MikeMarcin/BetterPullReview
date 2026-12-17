@@ -7,7 +7,7 @@ rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "win", "linux"]
-metadata: {"kind":"bug","mandate_revision":"v0-5-0-prerelease-targets-r1","origin":"owner report, 2026-11-24","reservation":"docs/issues/_reservations/BPR-2368--BPR-2368--XXXXXXXXXXXX.json","related":["BPR-2181","BPR-2152","BPR-2154","BPR-2245"],"acceptance":["BPR-2368:core","BPR-2368:runtime","BPR-2368:course"]}
+metadata: {"kind":"bug","mandate_revision":"v0-5-0-prerelease-targets-r1","origin":"owner report, 2026-11-24","reservation":"docs/issues/_reservations/BPR-2368--BPR-2368--4bc8aab58698.json","related":["BPR-2181","BPR-2152","BPR-2154","BPR-2245"],"acceptance":["BPR-2368:core","BPR-2368:runtime","BPR-2368:course"]}
 ---
 
 # BPR-2368: A queued ask whose turn is running leaves the queue

@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2657"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Settled review comment held after relaunch",
+  "created": "2026-12-16T22:47:08.141352+00:00",
+  "base": "1222c0afb8d12cd6ff6487887998e87ccbb69fc0"
+}

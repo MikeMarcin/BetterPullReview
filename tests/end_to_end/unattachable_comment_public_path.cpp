@@ -180,7 +180,12 @@ namespace {
 		aWindow.close_review_sheet();
 		aWindow.choose_modality(qt::review_modality::review);
 		wait([&] { return aWindow.comparison_surface()->select_conversation_line(core::diff_side::right, aLine); }, "line " + std::to_string(aLine + 1U) + " is selected for \"" + aBody.toStdString() + "\"");
-		wait([&] { return aWindow.comment_action()->isEnabled(); }, "Comment is offered on line " + std::to_string(aLine + 1U) + ": " + aWindow.comment_action()->toolTip().toStdString());
+		// Its reason is read when the wait ends, not before it begins.
+		if (!e2e::wait_until_plain([&] { return aWindow.comment_action()->isEnabled(); }, e2e::extended_agent_budget)) {
+			const auto& shown = aWindow.review_editor()->shown_draft();
+			throw std::runtime_error{ "Comment is offered on line " + std::to_string(aLine + 1U) + ": " + aWindow.comment_action()->toolTip().toStdString()
+									  + (shown ? " (the line's draft is " + std::string{ core::name(shown->State) } + ")" : std::string{ }) };
+		}
 		aWindow.comment_action()->trigger();
 		auto* const editor = aWindow.review_editor();
 		auto* const cards  = aWindow.conversation_panel()->cards();

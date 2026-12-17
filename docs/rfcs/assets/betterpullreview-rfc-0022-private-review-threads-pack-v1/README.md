@@ -66,7 +66,7 @@ integrator must:
 3. copy the RFC and issue plan from `repository-overlay/` to their live paths;
 4. update `docs/rfcs/README.md` using `supporting/INDEX_INSERTION.md` after
    reconciling status and dependencies;
-5. allocate collision-free `BPR-NNNN` IDs from `docs/issues/NEXT_ID` for the
+5. allocate collision-free `BPR-2657` IDs from `docs/issues/NEXT_ID` for the
    provisional cards, rewriting filenames, front matter, and dependencies
    together;
 6. encode sequencing in live card dependencies rather than copying

@@ -168,7 +168,7 @@ namespace bpr::e2e::large_review {
 
 #if defined(__APPLE__) || defined(__linux__)
 	namespace {
-		/// [[BPR-NNNN]]. Spaces a sampling thread's samples one period
+		/// [[BPR-2657]]. Spaces a sampling thread's samples one period
 		/// apart. The wait ends on the thread's stop request, so a stopping
 		/// sampler leaves at once; the period only spaces samples and never
 		/// stands in for a condition a course waits on.

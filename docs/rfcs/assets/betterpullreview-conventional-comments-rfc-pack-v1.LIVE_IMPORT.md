@@ -16,7 +16,7 @@ Import-only record for `betterpullreview-conventional-comments-rfc-pack-v1` (aut
 
 Each card keeps the pack body with aliases replaced by live IDs in `id`, `depends_on`, `closeout_for`, title and text. Its `metadata` keeps pack, milestone, acceptance requirement IDs and plan link, drops `alias_requires_live_allocation`, and gains `pack_alias`; a pack-alias line follows the title. The pack-relative `verification/PRODUCT-VERIFICATION.md` reference becomes a link into the retained pack. Filenames are the live ID plus the slugged pack title.
 
-The five closeout cards (one per RFC, as authored) are retitled "Verify and close RFC-BPR-00NN" and named `BPR-NNNN-close-rfc-00NN.md` for the documentation gate's closeout naming, keeping the pack title in the body. Each gains the pre-import HEAD as RFC base and a closeout checklist: the RFC's canonical acceptance rows plus the card's cross-cutting requirements (R43 to R48 from `verification/REQUIREMENTS.json`), each **not run**. R42, R44 and R45 are owned by verification/closeout cards as authored and appear where the pack lists them.
+The five closeout cards (one per RFC, as authored) are retitled "Verify and close RFC-BPR-00NN" and named `BPR-2657-close-rfc-00NN.md` for the documentation gate's closeout naming, keeping the pack title in the body. Each gains the pre-import HEAD as RFC base and a closeout checklist: the RFC's canonical acceptance rows plus the card's cross-cutting requirements (R43 to R48 from `verification/REQUIREMENTS.json`), each **not run**. R42, R44 and R45 are owned by verification/closeout cards as authored and appear where the pack lists them.
 
 ## Complete alias mapping
 

@@ -996,13 +996,33 @@ namespace bpr::app {
 		if (!Binding) {
 			return;
 		}
+		const auto generation = Generation;
+		const auto prior      = Current;
 		post([key = std::move(aKey), aPublished, proposal = std::move(aProposal), head = Binding->Revision.HeadOid](context& aContext) {
-			result                                           output;
-			application::review_composition_application_host host(*aContext.Store);
-			accepted(host.settle_review(key, aPublished, proposal));
-			output.Drafts = accepted(host.restore(head));
-			return output;
-		});
+				result                                           output;
+				application::review_composition_application_host host(*aContext.Store);
+				accepted(host.settle_review(key, aPublished, proposal));
+				output.Drafts = accepted(host.restore(head));
+				return output; },
+			 [this, generation, prior](auto aCommit) {
+				 // [[BPR-2657]]. The settle is durable once it has run. A
+				 // binding observed meanwhile (the file a relaunched review
+				 // opens) retires only its answer, and the window kept the
+				 // draft held, "being submitted", for the whole session. The
+				 // drafts are read again under the new binding, as restore
+				 // reads them.
+				 if (!Closing && prior == Current && Binding && generation != Generation) {
+					 restore([this](auto aRestored) {
+						 if (aRestored && Drafts) {
+							 Drafts(*aRestored, false);
+						 }
+					 });
+					 return;
+				 }
+				 if (aCommit && Drafts) {
+					 Drafts(*aCommit, false);
+				 }
+			 });
 	}
 	void private_review_workflow::record_workshop_press(core::review_draft_id aDraft, press_completion aCompletion)
 	{

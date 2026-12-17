@@ -43,7 +43,7 @@ main's counter and receipts (`91cce126b`). RFC numbers have no counter:
 seen RFC-BPR-0121).
 
 Closeout cards take the board's required name and title
-(`BPR-NNNN-close-rfc-NNNN`, "Verify and close RFC-BPR-NNNN"); the draft
+(`BPR-2657-close-rfc-NNNN`, "Verify and close RFC-BPR-2657"); the draft
 title is kept in card metadata as `draft_title`. Each closeout carries a
 pending checklist with every canonical criterion. RFC acceptance sections are
 renamed "Acceptance criteria" for the documentation gate; their text is
