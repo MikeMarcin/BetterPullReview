@@ -45,6 +45,30 @@ three decisions, their order and what each may do are unchanged, and are
 still made in the report. The full correction is in
 [RFC-BPR-0122](RFC-BPR-0122-address-feedback-opens-my-pull-request-with-each-conversation-as-an-item.md#owner-correction-authors-drawer-has-no-feedback-tab-the-report-opens-from-the-workflow-2026-12-16).
 
+## Owner correction: the fix run is a session in the report's chats (2026-12-17)
+
+The owner: "When we actually go to address feedback with the agent it seems
+like I have no visibility into what it's doing. This should start a session
+in the chats drawer so I can follow the transcript." [[BPR-2663]]: the run
+that changes the worktree (Implement, Fix accepted items, an item's Fix,
+Iterate… on the result) is a turn of the draft's **Changes session**
+(RFC-BPR-0115), and that session is one of the chats in the drawer beside
+the Feedback report, named **Changes to this worktree**. A fix run that
+starts with the report in front opens the drawer on it: the running turn
+says what was asked, with the live line and helper rows every chat's running
+turn has, and **Stop**, which is the report's Stop. Ended, the turn holds
+the agent's account, without the block the report reads. Close comes back to
+the list, where the session is the first row ("Changing files…" while a run
+goes, "Run finished" for one not read yet, and how many runs it holds); the
+row opens it again. The session is read there and written from the report,
+so it has no composer. Asking for a suggestion, Address all, Check the fix
+and Draft replies are questions, not runs that change the worktree: they are
+no turn of the session and open nothing. The three decisions, their order
+and what each may do are unchanged. `core::change_session_chat` decides the
+session's turns, its row and which run reveals it; the change host's
+projection names the agent; `qt::change_session_chat` presents it with the
+shared chat header and transcript.
+
 ## Problem and grounded current behavior
 
 The owner, on how a returned pull request should be answered
@@ -179,8 +203,10 @@ it out:
    and description in the commit box.
 
 Nothing is asked between the steps. The run's work is visible while it
-runs and **Stop** ends it where it is. An item the run could not fix is not
-a question: it is listed in the result with the reason.
+runs and **Stop** ends it where it is: the run is a turn of the Changes
+session in the drawer's chats beside the report, which opens when the run
+starts ([[BPR-2663]]). An item the run could not fix is not a question: it
+is listed in the result with the reason.
 
 ### Changes and replies, and iterating again
 

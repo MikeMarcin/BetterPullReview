@@ -2,6 +2,7 @@
 #include "bpr/core/window_title.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/appearance_profile.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/feedback_label_controls.hpp"
@@ -643,6 +644,10 @@ namespace bpr::qt {
 		}
 		if (ItemSideChat != nullptr) {
 			ItemSideChat->apply_code_syntax(aSpans);
+		}
+		// [[BPR-2663]]. And the Changes session's accounts.
+		if (ChangeSessionChat != nullptr) {
+			ChangeSessionChat->apply_code_syntax(aSpans);
 		}
 		// [[BPR-2573]]. The code each unsent reply is about.
 		if (RepliesSheet != nullptr) {

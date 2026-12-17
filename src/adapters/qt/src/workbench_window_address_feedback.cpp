@@ -78,10 +78,12 @@
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
+#include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -510,18 +512,7 @@ namespace bpr::qt {
 		FeedbackStopButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		FeedbackStopButton->setObjectName(QStringLiteral("workbenchFeedbackStop"));
 		FeedbackStopButton->setToolTip(tr("Stop the agent. The last proposal stays as it was."));
-		connect(FeedbackStopButton, &QPushButton::clicked, this, [this] {
-			// [[BPR-2109]]. A fix run stops where it is; a question ends.
-			// RFC-BPR-0145 ([[BPR-2572]]). Stop ends Implement and Iterate…
-			// where they are: nothing is drafted after a stopped run.
-			FeedbackImplementPending.reset();
-			FeedbackRedraftPending.reset();
-			if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
-				FeedbackChangeDispatch.Stop();
-			} else if (LocalDraft != nullptr) {
-				LocalDraft->stop_asking();
-			}
-		});
+		connect(FeedbackStopButton, &QPushButton::clicked, this, [this] { stop_feedback_agent(); });
 		row->addWidget(FeedbackStopButton);
 		FeedbackAddressButton = new feedback_parts::decision_menu_button{ tools };
 		FeedbackAddressButton->setObjectName(QStringLiteral("workbenchFeedbackAddress"));
@@ -1248,6 +1239,8 @@ namespace bpr::qt {
 			FeedbackAskedFor = 0U;
 			// [[BPR-2653]]. And Workflow has no Feedback row.
 			present_author_mode();
+			// [[BPR-2663]]. Nor the drawer a Changes session.
+			present_change_session();
 			return;
 		}
 		const auto& draft = *LocalDraft->projection().Draft;
@@ -1291,6 +1284,8 @@ namespace bpr::qt {
 		// [[BPR-2653]]. Workflow's Feedback row says the same in one line,
 		// and a recovery task under it.
 		present_author_mode();
+		// [[BPR-2663]]. The draft's Changes session as it is kept now.
+		present_change_session();
 	}
 
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------
@@ -2663,11 +2658,122 @@ namespace bpr::qt {
 		FeedbackChangeDispatch = std::move(aDispatch);
 	}
 
+	// --- [[BPR-2663]]: the fix run as a session of the drawer's chats ---------
+
+	auto workbench_window::change_session_draft() const -> const core::local_draft*
+	{
+		return ChangeSessionHeld && LocalDraft != nullptr && LocalDraft->projection().Draft ? &*LocalDraft->projection().Draft : nullptr;
+	}
+
+	auto workbench_window::open_change_session_chat() -> bool
+	{
+		if (ChangeSessionChat == nullptr || ReportChats == nullptr || !FeedbackReportShown || !ChangeSessionHeld) {
+			return false;
+		}
+		// As an item's chat opens beside a report: the drawer comes open on
+		// its chats, and the report keeps its width.
+		if (Dispatch && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
+			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
+		}
+		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_comments_tab) {
+			TrayTabs->setCurrentIndex(tray_comments_tab);
+		}
+		// The chat page holds one chat: an item's, open beside this report,
+		// gives way and is kept for its item.
+		if (ItemSideChat != nullptr && ItemSideChat->in_drawer() && ItemSideChat->column_open() && ItemSideChat->tab_shown()) {
+			ItemSideChat->set_column_open(false);
+		}
+		ChangeSessionChat->set_open(true);
+		refresh_report_chats();
+		return true;
+	}
+
+	void workbench_window::note_change_session_seen()
+	{
+		const auto* const draft = change_session_draft();
+		if (ChangeSessionChat == nullptr || draft == nullptr) {
+			return;
+		}
+		ItemChatsSeen[std::string{ core::change_session_chat_key }] = core::summarize_change_session(*draft, ChangeSessionRun).Rounds;
+	}
+
+	void workbench_window::present_change_session()
+	{
+		if (ChangeSessionChat == nullptr) {
+			return;
+		}
+		// The session is the draft's that Feedback's report is about: one
+		// associated with its pull request.
+		if (!feedback_tab_offered()) {
+			if (ChangeSessionHeld) {
+				ChangeSessionHeld = false;
+				ChangeSessionRun  = { };
+				ItemChatsSeen.erase(std::string{ core::change_session_chat_key });
+				ChangeSessionChat->clear();
+				refresh_report_chats();
+			}
+			return;
+		}
+		const auto& draft = *LocalDraft->projection().Draft;
+		const auto& host  = FeedbackFixShown;
+		auto        run   = core::change_session_run{ };
+		// The host's run is this draft's while its change runs are open on it.
+		if (host.Active && host.Subject.Draft == draft.Id.Value) {
+			run.Agent = host.AgentName;
+			switch (host.Stage) {
+			case application::local_change_stage::recording: run.Stage = core::change_session_stage::starting; break;
+			case application::local_change_stage::running:   run.Stage = core::change_session_stage::working; break;
+			case application::local_change_stage::observing: run.Stage = core::change_session_stage::reading; break;
+			case application::local_change_stage::idle:
+			case application::local_change_stage::granting:
+			case application::local_change_stage::confirming:
+				// A question before the run starts nothing yet.
+				run.Stage = host.Stage == application::local_change_stage::idle && host.Ended ? core::change_session_stage::ended : core::change_session_stage::idle;
+				break;
+			}
+			run.Kind = run.Stage == core::change_session_stage::ended ? host.Ended : host.Kind;
+			if (run.Stage == core::change_session_stage::working || run.Stage == core::change_session_stage::reading || run.Stage == core::change_session_stage::ended) {
+				run.Question = host.Question;
+			}
+			if (run.Stage == core::change_session_stage::ended) {
+				run.Answer  = host.Answer;
+				run.Failure = host.Failure;
+			}
+		}
+		const auto before = std::exchange(ChangeSessionRun, run);
+		ChangeSessionHeld = true;
+		ChangeSessionChat->present(draft, run, host.Activity, QString::fromStdString(draft.Branch));
+		// [[BPR-2663]]. A fix run that starts where it was pressed is followed
+		// where it is read: its session comes in front.
+		if (core::change_session_reveals(before, run, FeedbackReportShown)) {
+			static_cast<void>(open_change_session_chat());
+			return;
+		}
+		refresh_report_chats();
+	}
+
+	void workbench_window::stop_feedback_agent()
+	{
+		// [[BPR-2109]]. A fix run stops where it is; a question ends.
+		// RFC-BPR-0145 ([[BPR-2572]]). Stop ends Implement and Iterate…
+		// where they are: nothing is drafted after a stopped run.
+		FeedbackImplementPending.reset();
+		FeedbackRedraftPending.reset();
+		if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
+			FeedbackChangeDispatch.Stop();
+		} else if (LocalDraft != nullptr) {
+			LocalDraft->stop_asking();
+		}
+	}
+
 	void workbench_window::present_feedback_fix(const application::local_change_projection& aProjection, const bool aAvailable, const QString& aWhy)
 	{
 		FeedbackFixShown     = aProjection;
 		FeedbackFixAvailable = aAvailable;
 		FeedbackFixWhy       = aWhy;
+		// [[BPR-2663]]. The run is a turn of the Changes session, followed in
+		// the drawer's chats.
+		present_change_session();
 		if (FeedbackChangeCard == nullptr) {
 			return;
 		}

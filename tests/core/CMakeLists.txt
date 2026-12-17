@@ -2237,6 +2237,16 @@ bpr_enable_warnings(test_better_pull_review_feedback_report_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_report COMMAND test_better_pull_review_feedback_report_core_tests)
 set_tests_properties(core_feedback_report PROPERTIES PASS_REGULAR_EXPRESSION "feedback-report-tests:pass")
 
+# [[BPR-2663]]. The local draft's Changes session as a chat beside Feedback's
+# report: its turns, its row among the report's chats, and which run that
+# starts brings it in front.
+bpr_add_executable(test_better_pull_review_change_session_chat_core_tests change_session_chat_tests.cpp)
+target_link_libraries(test_better_pull_review_change_session_chat_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_change_session_chat_core_tests)
+bpr_enable_warnings(test_better_pull_review_change_session_chat_core_tests)
+bpr_add_network_isolated_test(NAME core_change_session_chat COMMAND test_better_pull_review_change_session_chat_core_tests)
+set_tests_properties(core_change_session_chat PROPERTIES PASS_REGULAR_EXPRESSION "change-session-chat-tests:pass")
+
 # [[BPR-2644]]. An Author document's tab (the tour's, Feedback's report) is
 # Author's: it leaves and comes back with the mode, where it stood.
 bpr_add_executable(test_better_pull_review_author_tab_core_tests author_tab_tests.cpp)

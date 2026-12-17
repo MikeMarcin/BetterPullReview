@@ -256,6 +256,8 @@ namespace bpr::application {
 			Earlier         = aAsk.LeaveHandEdits ? Projection.Changes : std::vector<core::run_change>{ };
 			Ask             = std::move(aAsk);
 			Agent           = std::move(aAgent);
+			// [[BPR-2663]]. Whose turn the session shows.
+			Projection.AgentName = Agent.AgentName.empty() ? Agent.Agent : Agent.AgentName;
 			// The first change run for this draft and agent asks.
 			if (!Grants.Granted || !Grants.Granted(Projection.Subject.Draft, Agent.Agent)) {
 				Projection.Stage         = local_change_stage::granting;

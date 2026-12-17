@@ -25,6 +25,7 @@
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
 #include "bpr/core/babysat_status.hpp"
+#include "bpr/core/change_session_chat.hpp"
 #include "bpr/core/chat_expansion.hpp"
 #include "bpr/core/comment_steps.hpp"
 #include "bpr/core/comparison_preparation.hpp"
@@ -180,6 +181,7 @@ namespace bpr::qt {
 	class generated_files_row;
 	class split_diff_strip;
 	class destructive_question;
+	class change_session_chat;
 	class item_side_chat;
 	class report_chats_drawer;
 	/// \brief [[BPR-1336]]. Whether an editable text field keeps a typed
@@ -1584,6 +1586,21 @@ namespace bpr::qt {
 		/// \brief Every item chat the host holds, in brief: the report in
 		/// front lists its findings' (`core::plan_report_chats`).
 		void present_item_chats(std::vector<core::item_chat_summary> aChats);
+		/// \brief [[BPR-2663]] (owner, 2026-12-17: "This should start a
+		/// session in the chats drawer so I can follow the transcript"). The
+		/// local draft's Changes session, a chat of the drawer beside
+		/// Feedback's report: the agent's runs that change the worktree, each
+		/// a turn, the run going now live. A feedback fix run that starts
+		/// while the report is in front opens it
+		/// (`core::change_session_reveals`); its row in the list opens it
+		/// again.
+		[[nodiscard]] auto change_session_chat() const noexcept -> qt::change_session_chat* { return ChangeSessionChat; }
+		/// \brief Opens the Changes session as the page of the drawer beside
+		/// Feedback's report, which comes open on its chats if it was not.
+		/// False when Feedback's report is not in front or no draft is shown.
+		auto open_change_session_chat() -> bool;
+		/// \brief The host's run as the session last read it.
+		[[nodiscard]] auto change_session_run_shown() const noexcept -> const core::change_session_run& { return ChangeSessionRun; }
 		/// \brief The key a report finding's chat has, as its Ask follow-up
 		/// opens it, and where a row of the report's chats goes.
 		void set_report_chat_keys(std::function<std::string(const report_draft&)> aKeys);
@@ -3836,6 +3853,19 @@ namespace bpr::qt {
 		std::map<std::string, std::size_t>              ItemChatsSeen;
 		std::function<std::string(const report_draft&)> ReportChatKeys;
 		std::function<void(const std::string& aKey)>    ReportChatDispatch;
+		/// [[BPR-2663]]. The Changes session's chat, held by the drawer's
+		/// chat page with the item chat; the run it last read; and whether a
+		/// draft's session is there to list.
+		qt::change_session_chat* ChangeSessionChat = nullptr;
+		core::change_session_run ChangeSessionRun;
+		bool                     ChangeSessionHeld = false;
+		/// Reads the draft's session and the host's run again, and opens the
+		/// chat when core says the run that started brings it in front.
+		void present_change_session();
+		/// The session's chat on screen has been read: its rounds are seen.
+		void note_change_session_seen();
+		/// The draft whose session is held; null while none is.
+		[[nodiscard]] auto change_session_draft() const -> const core::local_draft*;
 		/// Stands the item chat in the drawer (`aDrawer`) or beside the code.
 		void home_item_side_chat(bool aDrawer);
 		/// The chat on screen has been read: its rounds are seen.
@@ -4313,7 +4343,11 @@ namespace bpr::qt {
 		void                                     fix_feedback(std::vector<std::string> aItems);
 		void                                     check_feedback(std::vector<std::string> aItems);
 		void                                     present_feedback_fix_controls();
-		[[nodiscard]] auto                       feedback_item_words(const std::string& aItem) const -> QString;
+		/// [[BPR-2663]]. Stop, from the report's row and from the Changes
+		/// session's chat: a fix run stops where it is, a question ends, and
+		/// nothing is drafted after a stopped run.
+		void               stop_feedback_agent();
+		[[nodiscard]] auto feedback_item_words(const std::string& aItem) const -> QString;
 		// RFC-BPR-0123 ([[BPR-2110]]). Draft replies, and Implement's wait for
 		// its fix run's report (the record's run before it started).
 		QPushButton*                 FeedbackDraftRepliesButton = nullptr;

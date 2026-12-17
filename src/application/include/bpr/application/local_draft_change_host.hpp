@@ -132,6 +132,10 @@ namespace bpr::application {
 		/// The run asked about or running, and the author's turn.
 		std::optional<core::change_run_kind> Kind;
 		std::string                          Question;
+		/// [[BPR-2663]]. The display name of the agent that run goes to, for
+		/// the session that shows its turn; the agent's identity where it
+		/// gave no name. It stays the last run's once that ended.
+		std::string AgentName;
 		/// The grant question, verbatim, while it is open.
 		std::string GrantQuestion;
 		/// The uncaptured question, while it is open.
