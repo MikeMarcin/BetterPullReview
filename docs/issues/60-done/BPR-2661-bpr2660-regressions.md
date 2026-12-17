@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2661"
 title: "0.6.0 build 176: BPR-2660's deferred epoch handoff runs inside the publishing pass on macOS, application_logging blocks on a full stderr pipe, and the app source digest is stale"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release build 176 (2739fc0bf), macO
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"application_commit_filter_public_path passes three times on the macOS dev preset; it failed every run before the change at 'Commits can be opened before the first epoch handoff'."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"application_worker_executor's new pass-boundary check fails three of three runs against BPR-2660's single-timer deferral and passes with the post-then-timer deferral."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"test_application_logging --full-log with stderr on an already full pipe: build 176's Release binary hangs until a 40 s backstop; this branch's completes (9.6 s Debug). application_terminal_diagnostics passes."}},{"criterion":"AC4","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"application_review_round_trip_composition_contract and application_composition_source_contract pass with the resealed digest a4720cf0…."}}]
 ---
 
-# BPR-NNNN: BPR-2660 regressions in 0.6.0 build 176
+# BPR-2661: BPR-2660 regressions in 0.6.0 build 176
 
 ## Finding
 

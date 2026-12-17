@@ -82,7 +82,7 @@ namespace {
 	/// passed, so 0.6.0 build 175's Windows Release run left an empty
 	/// `***Timeout` at 30.06 s.
 	///
-	/// [[BPR-NNNN]]. Through the course's own terminal diagnostics, never
+	/// [[BPR-2661]]. Through the course's own terminal diagnostics, never
 	/// `std::cerr`: application_terminal_diagnostics runs `--full-log` with
 	/// stderr on a pipe it has already filled, and a direct write there
 	/// blocked the course until that row's 10 s backstop killed it. The

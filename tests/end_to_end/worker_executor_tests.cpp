@@ -140,7 +140,7 @@ namespace {
 		};
 		expect(position("due timer") < position("after input"), "the deferral runs after the timer that was already due");
 
-		// [[BPR-NNNN]]. A deferral queued in a long turn waits for the pass
+		// [[BPR-2661]]. A deferral queued in a long turn waits for the pass
 		// that turn ran in to return, even once a timer started then would
 		// be due: the caller of that pass stands in for the reviewer.
 		auto queued   = false;

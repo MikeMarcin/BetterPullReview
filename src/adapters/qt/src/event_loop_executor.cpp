@@ -23,7 +23,7 @@ namespace bpr::qt {
 		// by every platform's event dispatcher; one millisecond is the least
 		// a timer can wait.
 		//
-		// [[BPR-NNNN]]. A post first, then the timer. A timer started during
+		// [[BPR-2661]]. A post first, then the timer. A timer started during
 		// a long turn is already due when the turn ends, and the Cocoa
 		// dispatcher fires a due timer in the same `processEvents` pass, so
 		// on macOS the deferral ran before that pass returned, with no turn
