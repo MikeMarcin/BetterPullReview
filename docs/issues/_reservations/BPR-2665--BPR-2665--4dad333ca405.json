@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2665"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Address feedback settles reviews whose conversations are resolved",
+  "created": "2026-12-17T23:45:49.109724+00:00",
+  "base": "46ddad3ffd1e9625e1f1b90a6dea28f348e21a06"
+}
