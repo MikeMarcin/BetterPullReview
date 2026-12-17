@@ -148,7 +148,11 @@ namespace {
 		lane.post([&] {
 			lane.post_after_input([&deferred] { deferred = true; });
 			queued = true;
-			std::this_thread::sleep_for(std::chrono::milliseconds{ 20 });
+			// A long turn, not a wait: it holds the pass busy past the 1 ms timer.
+			QElapsedTimer turn;
+			turn.start();
+			while (turn.elapsed() < 20) {
+			}
 		});
 		clock.restart();
 		while (!queued && clock.elapsed() < 10'000) {
