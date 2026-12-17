@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2664"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Recover a refused feedback-fix push and show the fix's work product",
+  "created": "2026-12-17T23:41:29.560688+00:00",
+  "base": "8636ffac68bee0913243fa4786ec7c70e8108fc8"
+}
