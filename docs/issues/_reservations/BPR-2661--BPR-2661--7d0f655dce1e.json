@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2661"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "0.6.0 build 176 BPR-2660 regressions",
+  "created": "2026-12-17T17:42:40.075003+00:00",
+  "base": "3e3ca29198a875a51043bd0efe22f859d43a2769"
+}
