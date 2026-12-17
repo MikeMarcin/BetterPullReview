@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2659"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Three Windows build 174 Release rows",
+  "created": "2026-12-17T05:59:08.949787+00:00",
+  "base": "2d3b2ae3bbef3407d1a1fa30878dc05baf7b6aaf"
+}
