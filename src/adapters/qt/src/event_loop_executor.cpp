@@ -17,7 +17,7 @@ namespace bpr::qt {
 
 	void event_loop_executor::post_after_input(std::function<void()> aTask)
 	{
-		// [[BPR-NNNN]]. Not a zero timeout: Qt delivers a zero single shot as
+		// [[BPR-2660]]. Not a zero timeout: Qt delivers a zero single shot as
 		// a posted event, which runs beside the posts already queued. A
 		// timer is delivered after them, and after the timers already due,
 		// by every platform's event dispatcher; one millisecond is the least

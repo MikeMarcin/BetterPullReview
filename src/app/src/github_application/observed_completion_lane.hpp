@@ -37,7 +37,7 @@ namespace bpr::app {
 			});
 		}
 
-		/// \brief As `post`, through the lane's own deferral ([[BPR-NNNN]]).
+		/// \brief As `post`, through the lane's own deferral ([[BPR-2660]]).
 		void post_after_input(std::function<void()> aTask) override
 		{
 			test_jitter::delay(test_jitter::point::completion);

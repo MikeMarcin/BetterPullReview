@@ -77,7 +77,7 @@ namespace {
 	/// \brief A state wait that names itself and the course's elapsed time
 	/// once it holds, and fails naming itself under the row's timeout.
 	///
-	/// \details [[BPR-NNNN]]. Each wait used the 60 s default ceiling under
+	/// \details [[BPR-2660]]. Each wait used the 60 s default ceiling under
 	/// the row's 30 s timeout, and the course printed nothing until it
 	/// passed, so 0.6.0 build 175's Windows Release run left an empty
 	/// `***Timeout` at 30.06 s. Unbuffered, so a kill keeps every line

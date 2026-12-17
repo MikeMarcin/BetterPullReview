@@ -89,7 +89,7 @@ namespace {
 	/// passes, as a person's does.
 	void agent_ready(qt::workbench_window& aWindow)
 	{
-		// [[BPR-NNNN]]. The session checks by itself; a failed check is
+		// [[BPR-2660]]. The session checks by itself; a failed check is
 		// printed and pressed again (`e2e::finish_agent_setup`, [[BPR-2532]]).
 		if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::session, "Fixture agent")) {
 			throw std::runtime_error{ *failure };

@@ -223,7 +223,7 @@ bpr_add_network_isolated_test(
     WINDOWS_UNCONTAINED
     COMMAND test_better_pull_review_workbench_settings_tests
 )
-# [[BPR-NNNN]]. 120 s: three times the Linux isolated run, rounded up to a
+# [[BPR-2660]]. 120 s: three times the Linux isolated run, rounded up to a
 # minute. Ubuntu 26.04 WSL2 (i9, GCC 15.2 Release, f54a64f11), alone with
 # TMPDIR=/var/tmp ([[BPR-2215]]): 31.55-32.16 s in five runs (4.0 s on tmpfs;
 # the time is durable writes). Beside the three SQLite rows it starts with

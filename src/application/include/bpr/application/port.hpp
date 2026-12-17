@@ -49,7 +49,7 @@ namespace bpr::application {
 		/// \brief Enqueue as `post` does, to run only after the event loop
 		/// has delivered the input, timers and painting already due.
 		///
-		/// \details [[BPR-NNNN]]. A host that defers work to give the reviewer
+		/// \details [[BPR-2660]]. A host that defers work to give the reviewer
 		/// a turn uses this. Tasks queued with `post` before an event-loop turn
 		/// can all run in that turn, so a deferral queued with `post` can run
 		/// right after the work it was meant to follow, with nothing between.

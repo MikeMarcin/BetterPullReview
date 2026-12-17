@@ -1,17 +1,17 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2660"
 title: "0.6.0 build 175 qualification: six rows on Windows and Ubuntu, one Check wait, two silent timeouts and a coalesced load turn"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["win", "linux"]
-metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-NNNN--BPR-NNNN--XXXXXXXXXXXX.json","found_by":"0.6.0 release build 175 (f54a64f11), windows-x64 MSVC Release and Ubuntu 26.04 (WSL2) GCC 15.2 -O3 qualification, comprehensive profile","related_cards":["BPR-2659","BPR-2532","BPR-2651","BPR-2317","BPR-2526","BPR-1264"],"related_rfcs":[]}
+metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2660--BPR-2660--58cedeb47d62.json","found_by":"0.6.0 release build 175 (f54a64f11), windows-x64 MSVC Release and Ubuntu 26.04 (WSL2) GCC 15.2 -O3 qualification, comprehensive profile","related_cards":["BPR-2659","BPR-2532","BPR-2651","BPR-2317","BPR-2526","BPR-1264"],"related_rfcs":[]}
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"Every build 175 failure has a recorded cause with reruns on the build 175 images (Windows interactive session, WSL2)."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"The ten courses that pressed Check once use e2e::finish_agent_setup; application_logging's waits name themselves under its row timeout."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"The first epoch handoff of a large review runs after input instead of in the publication's event-loop turn; WSL2 A/B of the unavailable-diff course below."}},{"criterion":"AC4","outcome":"pending","revision":"next 0.6.0 qualification","evidence":{"kind":"command","detail":"Full Windows and Ubuntu Release suites containing this branch."}}]
 ---
 
-# BPR-NNNN: 0.6.0 build 175 qualification rows
+# BPR-2660: 0.6.0 build 175 qualification rows
 
 ## Finding
 

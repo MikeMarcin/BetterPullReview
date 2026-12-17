@@ -126,7 +126,7 @@ namespace {
 			// [[BPR-2051]]: the window's footer says setup is missing; the
 			// setup it leads to is the Agent tab's, at Check it works.
 			expect(!aWindow.agent_footer_widget()->picker()->attention().isEmpty() || aWindow.agent_footer_widget()->picker()->isHidden(), "the unfinished setup is the footer's state");
-			// [[BPR-NNNN]]. The setup opens at Check it works with the stub
+			// [[BPR-2660]]. The setup opens at Check it works with the stub
 			// claude chosen; a failed check is printed and pressed again
 			// (`e2e::finish_agent_setup`, [[BPR-2532]]).
 			if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::course, "course's stub claude")) {

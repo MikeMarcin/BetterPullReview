@@ -13,7 +13,7 @@ namespace bpr::application {
 	public:
 		void post(std::function<void()> aTask) override;
 		/// \brief Queues as `post` does and counts the task as deferred
-		/// after input ([[BPR-NNNN]]); this lane has no input to wait for.
+		/// after input ([[BPR-2660]]); this lane has no input to wait for.
 		void post_after_input(std::function<void()> aTask) override;
 
 		[[nodiscard]] auto pending() const noexcept -> std::size_t;

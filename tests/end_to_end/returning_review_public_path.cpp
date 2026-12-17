@@ -96,7 +96,7 @@ namespace {
 	/// a person's does; nothing is asked about the pull request.
 	void agent_ready(qt::workbench_window& aWindow)
 	{
-		// [[BPR-NNNN]]. The course presses Check; a failed check is
+		// [[BPR-2660]]. The course presses Check; a failed check is
 		// printed and pressed again (`e2e::finish_agent_setup`, [[BPR-2532]]).
 		if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::course, "stub claude")) {
 			throw std::runtime_error{ *failure };

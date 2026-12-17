@@ -108,7 +108,7 @@ namespace {
 			"accepted effects execute on the owned worker, not the caller");
 	}
 
-	/// [[BPR-NNNN]]. The event-loop lane's deferral runs after the timers
+	/// [[BPR-2660]]. The event-loop lane's deferral runs after the timers
 	/// already due when it was queued, so a reviewer's input and the paint
 	/// they wait for get a turn first; it never runs inline.
 	void test_event_loop_lane_defers_after_due_timers()
