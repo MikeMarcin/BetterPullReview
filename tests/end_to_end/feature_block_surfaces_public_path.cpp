@@ -22,6 +22,7 @@
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/render_prompt_sample.hpp"
+#include "agent_setup_ready.hpp"
 #include "bpr/core/feature_blocks.hpp"
 #include "bpr/core/prompt_macro.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -88,21 +89,10 @@ namespace {
 	/// passes, as a person's does.
 	void agent_ready(qt::workbench_window& aWindow)
 	{
-		aWindow.open_agent_question();
-		auto*      tab   = aWindow.agent_tab();
-		const auto ready = [tab] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; };
-		wait([tab] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents");
-		static_cast<void>(e2e::wait_until_plain(ready, std::chrono::milliseconds{ 15000 }));
-		if (!ready()) {
-			aWindow.open_agent_setup();
-			const auto check = [&aWindow] {
-				auto* const button = aWindow.agent_setup()->findChild<QPushButton*>(QStringLiteral("agentSetupCheck"));
-				return button != nullptr && button->isVisible() && button->isEnabled() ? button : nullptr;
-			};
-			wait([&] { return check() != nullptr; }, "the setup offers Check it works on the Fixture agent");
-			check()->click();
-			wait(ready, "Check it works passes on the Fixture agent");
-			aWindow.open_agent_question();
+		// [[BPR-NNNN]]. The session checks by itself; a failed check is
+		// printed and pressed again (`e2e::finish_agent_setup`, [[BPR-2532]]).
+		if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::session, "Fixture agent")) {
+			throw std::runtime_error{ *failure };
 		}
 		auto* const selector = aWindow.agent_panel()->profile_selector();
 		if (const auto index = selector->findText(QStringLiteral("Fixture agent"), Qt::MatchStartsWith); index >= 0) {
