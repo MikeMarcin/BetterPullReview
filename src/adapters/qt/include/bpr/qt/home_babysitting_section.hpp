@@ -118,6 +118,12 @@ namespace bpr::qt {
 		/// Babysitting ends it from the line.
 		void set_show_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void set_stop_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief [[BPR-2662]]. The owner, 2026-12-17: "I should be able to go
+		/// to the GitHub pr page from a babysitted context menu on home." The
+		/// line's menu offers Open on GitHub, as a Home row's does, on every
+		/// line, an ended one too. It names the pull request; the window's
+		/// host admits it and opens the page.
+		void set_page_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		/// \brief RFC-BPR-0144 ([[BPR-2567]]). The line's move word, and
 		/// Babysitting Status in its menu, open the status; the line's button
 		/// is the status's one button.
@@ -179,7 +185,9 @@ namespace bpr::qt {
 		QAction*                                           LineLog     = nullptr;
 		QAction*                                           LineShow    = nullptr;
 		QAction*                                           LineStop    = nullptr;
+		QAction*                                           LinePage    = nullptr;
 		std::function<void(const core::pull_request_ref&)> ShowDispatch;
+		std::function<void(const core::pull_request_ref&)> PageDispatch;
 		std::function<void(const core::pull_request_ref&)> StopDispatch;
 		QAction*                                           LineStatus = nullptr;
 		std::function<void(const core::pull_request_ref&)> StatusDispatch;

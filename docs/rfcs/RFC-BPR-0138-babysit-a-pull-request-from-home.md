@@ -204,15 +204,18 @@ and short commit ids; never source or comment text. The log holds the last
   a table of two columns, the time and the message (owner, 2026-12-08, at
   the AC10 look; D18).
   Opening the pull request or its log counts as looking.
-- **The section's line has a context menu**: Show in Home, Babysitting
-  Options…, Babysitting Log and Stop Babysitting. Show in Home, or a double
-  click on the line outside its title (which opens the pull request) and its
-  Log, selects the pull request's row in its move section and scrolls to it;
-  an ended line offers only its log. (Owner amendments: 2026-12-08, at the
-  RFC-BPR-0139 look, "Babysitting options should be available on the context
-  menu of the row in the babysitting section"; 2026-12-09, in chat, "From a
-  babysit entry I must be able to jump to that pull request's row in Home"
-  and the entry's menu "also gets Stop Babysitting". [[BPR-2557]].)
+- **The section's line has a context menu**: Show in Home, Open on GitHub,
+  Babysitting Options…, Babysitting Log and Stop Babysitting. Show in Home,
+  or a double click on the line outside its title (which opens the pull
+  request) and its Log, selects the pull request's row in its move section
+  and scrolls to it; Open on GitHub opens the pull request's page as a Home
+  row's does; an ended line offers only its log and its page. (Owner
+  amendments: 2026-12-08, at the RFC-BPR-0139 look, "Babysitting options
+  should be available on the context menu of the row in the babysitting
+  section"; 2026-12-09, in chat, "From a babysit entry I must be able to jump
+  to that pull request's row in Home" and the entry's menu "also gets Stop
+  Babysitting" [[BPR-2557]]; 2026-12-17, "I should be able to go to the
+  GitHub pr page from a babysitted context menu on home" [[BPR-2662]].)
 - **Babysitting options…** in the row menu holds what I chose for this pull
   request: whether Ready and Still waiting are raised, and the waiting time
   (3 days by default). Defaults for new ones are in Settings, Home & queue.

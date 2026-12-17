@@ -192,6 +192,17 @@ namespace bpr::qt {
 		});
 		LineShow = LineMenu->addAction(QStringLiteral("Show in Home"));
 		LineShow->setObjectName(QStringLiteral("homeBabysatLineShow"));
+		// [[BPR-2662]]. The owner, 2026-12-17: "I should be able to go to the
+		// GitHub pr page from a babysitted context menu on home." Worded as a
+		// Home row's; the window's host admits the pull request and opens it.
+		LinePage = LineMenu->addAction(QStringLiteral("Open on GitHub"));
+		LinePage->setObjectName(QStringLiteral("homeBabysatLineOpenOnGithub"));
+		LinePage->setStatusTip(QStringLiteral("Open the pull request's page on GitHub in your browser"));
+		connect(LinePage, &QAction::triggered, this, [this] {
+			if (MenuRef && PageDispatch) {
+				PageDispatch(*MenuRef);
+			}
+		});
 		LineMenu->addSeparator();
 		LineOptions = LineMenu->addAction(QStringLiteral("Babysitting Options\u2026"));
 		LineOptions->setObjectName(QStringLiteral("homeBabysatLineOptions"));
@@ -310,6 +321,11 @@ namespace bpr::qt {
 		StopDispatch = std::move(aDispatch);
 	}
 
+	void home_babysitting_section::set_page_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		PageDispatch = std::move(aDispatch);
+	}
+
 	void home_babysitting_section::set_status_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
 	{
 		StatusDispatch = std::move(aDispatch);
@@ -372,6 +388,8 @@ namespace bpr::qt {
 		LineOptions->setEnabled(!Lines[aLine].Ended && static_cast<bool>(OptionsDispatch));
 		LineStop->setEnabled(!Lines[aLine].Ended && static_cast<bool>(StopDispatch));
 		LineLog->setEnabled(static_cast<bool>(LogDispatch));
+		// An ended line's pull request is still on GitHub.
+		LinePage->setEnabled(static_cast<bool>(PageDispatch));
 		LineStatus->setEnabled(!Lines[aLine].Ended && static_cast<bool>(StatusDispatch));
 		LineMenu->popup(aGlobal);
 		return true;
