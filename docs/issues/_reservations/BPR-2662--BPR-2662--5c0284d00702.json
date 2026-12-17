@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2662"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Open on GitHub from babysat Home context menu",
+  "created": "2026-12-17T22:36:15.853045+00:00",
+  "base": "b4b739323db89c0991d82c186434b50adf0fe636"
+}
