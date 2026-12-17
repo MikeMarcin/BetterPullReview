@@ -286,6 +286,28 @@ The core decides the row (`core::decide_feedback_workflow_row`,
 `core::feedback_row_words`, `core::with_feedback_row`); Qt draws it in the
 checklist it already draws. AC04 to AC06 are unchanged.
 
+## Owner correction: a review whose conversations are all resolved is settled (2026-12-17)
+
+The owner, 2026-12-17:
+
+> I'm getting reviews in address feedback even though everything underneath
+> the review has been resolved. There's no to mark the review itself resolved
+> so that comment should be treated as resolved if all it's children are
+> resolved.
+
+[[BPR-NNNN]] narrows AC04's review item. A review's conversations are the
+threads holding a comment submitted with it (one it opened, or a reply it
+made in another's thread), as GitHub's read names each comment's review. A
+review with at least one such conversation, all of them resolved, is settled:
+it is not an item, adds nothing to the resolved count (its conversations are
+already counted) and a disposition chosen for it is kept and not shown. A
+conversation reopened on GitHub brings it back under the same identity.
+Unchanged: a review with no conversation of its own is an item by its summary
+alone; an outdated conversation still open is not resolved and keeps its
+review; with the conversations not read, nothing settles a review. The core
+decides it (`core::select_feedback_items`); the host only carries each
+comment's review into `core::feedback_post_input::Review`.
+
 ## Problem and grounded current behavior
 
 The owner leaves BetterPullReview to answer a review: "I often leave BPR go

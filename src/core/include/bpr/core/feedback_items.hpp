@@ -11,7 +11,10 @@
 /// or commented with summary text, or one required check that failed on the
 /// head (AC04 as amended, P27). Conversations whose latest comment is the
 /// author's wait on the reviewer and are listed apart; resolved ones are only
-/// counted. An item is named by its conversation, review or check, never by
+/// counted. [[BPR-NNNN]] GitHub cannot resolve a review itself, so a review
+/// whose conversations (those holding a comment it submitted) are all
+/// resolved is settled and not an item; one with none of them keeps being
+/// one by its summary alone. An item is named by its conversation, review or check, never by
 /// its position, so a refresh keeps it. A conversation the author had dealt
 /// with (replied in, or disposed of) that gains someone else's comment is an
 /// item again, marked as having a new reply.
@@ -46,7 +49,10 @@ namespace bpr::core {
 		/// Its author's login; empty when unknown.
 		std::string Author;
 		std::string Body;
-		bool        Deleted                                       = false;
+		bool        Deleted = false;
+		/// [[BPR-NNNN]] The submitted review it was posted with, as GitHub
+		/// names it (`feedback_review_input::Id`); empty when not read.
+		std::string Review;
 		auto        operator<=>(const feedback_post_input&) const = default;
 	};
 
@@ -79,7 +85,8 @@ namespace bpr::core {
 		other,
 	};
 
-	/// \brief One submitted review and its summary.
+	/// \brief One submitted review and its summary. Its conversations are
+	/// the threads holding a comment whose `Review` is its `Id`.
 	struct feedback_review_input
 	{
 		std::string          Id;

@@ -914,6 +914,49 @@ try {
 	expect(window.feedback_shown().Resolved == 1U && window.feedback_shown().Items.size() == 4U && box(QStringLiteral("thread:T1")) == nullptr,
 		   "RFC-BPR-0122 AC06: a resolved conversation leaves the cards and remains in the count");
 
+	// [[BPR-NNNN]] GitHub cannot resolve a review itself. Through the read's
+	// own mapping (`feedback_source_of`, the review each comment was
+	// submitted with): a review whose conversations are all resolved leaves
+	// the report, one with a conversation still open stays.
+	{
+		auto snapshot                      = application::github_pull_request_snapshot{ };
+		snapshot.Viewer.Login              = "author";
+		snapshot.Repository.Owner          = "acme";
+		snapshot.Repository.Name           = "parser";
+		snapshot.PullRequest.Number        = core::pull_request_number{ 7U };
+		snapshot.PullRequest.HeadOid       = application::commit_oid{ std::string(40U, 'e') };
+		snapshot.ReviewThreadsAvailability = application::github_collection_availability::available;
+		const auto comment                 = [](std::string aId, std::string aReview, const std::uint32_t aLine) {
+			auto made                   = application::github_review_comment_record{ .Comment = application::github_comment_id{ std::move(aId) },
+																					 .Author  = application::github_actor_record{ .Login = "reviewer" },
+																					 .Body    = "nit: Name this for what it counts.",
+																					 .Path    = "src/parser.cpp",
+																					 .Line    = aLine };
+			made.Observation.ReviewNode = std::move(aReview);
+			return made;
+		};
+		const auto thread = [&](std::string aId, const bool aResolved, std::string aReview, const std::uint32_t aLine) {
+			return application::github_review_thread_record{
+				.Thread = application::github_thread_id{ aId }, .Path = "src/parser.cpp", .Line = aLine, .Resolved = aResolved, .Comments = { comment("c-" + aId, std::move(aReview), aLine) }
+			};
+		};
+		snapshot.ReviewThreads = { thread("RT1", true, "PRR_settled", 1U), thread("RT2", true, "PRR_settled", 2U), thread("RT3", false, "PRR_open", 3U) };
+		const auto review      = [](std::string aId, const application::github_review_state aState) {
+			return application::github_review_record{ .Review = application::github_review_id{ std::move(aId) },
+													  .Author = application::github_actor_record{ .Login = "reviewer" },
+													  .State  = aState,
+													  .Body   = "A few things before this goes in." };
+		};
+		snapshot.Reviews = { review("PRR_settled", application::github_review_state::changes_requested), review("PRR_open", application::github_review_state::commented) };
+		window.set_feedback_source(application::feedback_source_of(snapshot, "github.com", nullptr));
+		settle(s.Lanes);
+		const auto& shown = window.feedback_shown();
+		expect(std::ranges::find(shown.Items, std::string{ "review:PRR_settled" }, &core::feedback_item::Id) == shown.Items.end() && box(QStringLiteral("review:PRR_settled")) == nullptr,
+			   "BPR-NNNN: a review whose conversations are all resolved is not offered to answer");
+		expect(box(QStringLiteral("review:PRR_open")) != nullptr && box(QStringLiteral("thread:RT3")) != nullptr && shown.Items.size() == 2U && shown.Resolved == 2U,
+			   "BPR-NNNN: a review with a conversation still open stays, beside that conversation; the resolved ones are counted");
+	}
+
 	// [[BPR-2634]], [[BPR-2639]]. An item's own ask (the glyph beside its
 	// disposition) and the report's Address all: each one request of the
 	// core's, run by the host as one read-only question, its answer joined to

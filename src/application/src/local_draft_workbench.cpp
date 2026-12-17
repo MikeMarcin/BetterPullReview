@@ -441,7 +441,13 @@ namespace bpr::application {
 				input.OriginalStartLine = thread.Comments.front().Observation.OriginalStartLine;
 			}
 			for (const auto& comment : thread.Comments) {
-				input.Posts.push_back({ .Id = std::string{ comment.Comment.value() }, .Author = comment.Author ? comment.Author->Login : std::string{ }, .Body = comment.Body, .Deleted = comment.Deleted });
+				// [[BPR-NNNN]] The review each comment was submitted with, so a
+				// review whose conversations are all resolved is settled.
+				input.Posts.push_back({ .Id      = std::string{ comment.Comment.value() },
+										.Author  = comment.Author ? comment.Author->Login : std::string{ },
+										.Body    = comment.Body,
+										.Deleted = comment.Deleted,
+										.Review  = comment.Observation.ReviewNode });
 			}
 			threads.push_back(std::move(input));
 		}
