@@ -1281,11 +1281,14 @@ namespace {
 			expect(host.accepted_snapshot() && !host.state().PendingPullRequest && publications == 1U,
 				   "the installed metadata is immediately published");
 			if (scenario == action::single_page) {
-				expect(epochs.AcceptCount == 1U && host.is_quiescent(), "an initial review within a page composes in the same turn");
+				expect(epochs.AcceptCount == 1U && host.is_quiescent() && lane.posted_after_input() == 0U, "an initial review within a page composes in the same turn");
 				continue;
 			}
 			expect(epochs.AcceptCount == 0U && lane.pending() == 1U && !host.is_quiescent(),
 				   "the first large projection yields to input before epoch composition");
+			// [[BPR-2660]]. Queued after input: a plain post ran in the same
+			// event-loop turn as the publication on Linux and Windows.
+			expect(lane.posted_after_input() == 1U, "the first epoch handoff is queued after input, not beside the publication");
 			if (scenario == action::close || scenario == action::shutdown) {
 				if (scenario == action::close) {
 					host.dispatch(core::close_pull_request_intent{ });

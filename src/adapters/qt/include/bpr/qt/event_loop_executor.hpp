@@ -11,6 +11,9 @@ namespace bpr::qt {
 	{
 	public:
 		void post(std::function<void()> aTask) override;
+		/// \brief Runs `aTask` from a timer, so the event loop first delivers
+		/// the posted events, input and timers already due ([[BPR-2660]]).
+		void post_after_input(std::function<void()> aTask) override;
 
 	private:
 		QObject Context;

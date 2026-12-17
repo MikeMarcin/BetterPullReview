@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <functional>
@@ -25,6 +26,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 namespace {
 	using bpr::tests::expect;
@@ -54,9 +56,41 @@ namespace {
 	}
 
 	using bpr::tests::wait_for_state;
+
+	/// \brief The course's clock, started by its first reading in `main`.
+	[[nodiscard]] auto course_clock() -> QElapsedTimer&
+	{
+		static auto clock = [] {
+			auto started = QElapsedTimer{ };
+			started.start();
+			return started;
+		}();
+		return clock;
+	}
+
+	/// \brief The longest a single wait may take before it fails naming itself.
+	///
+	/// \details Under the row's 30 s CTest timeout. A run takes 6-9 s alone
+	/// and 10.6-13.5 s in the Windows Release suite.
+	constexpr auto step_ceiling = std::chrono::milliseconds{ 20'000 };
+
+	/// \brief A state wait that names itself and the course's elapsed time
+	/// once it holds, and fails naming itself under the row's timeout.
+	///
+	/// \details [[BPR-2660]]. Each wait used the 60 s default ceiling under
+	/// the row's 30 s timeout, and the course printed nothing until it
+	/// passed, so 0.6.0 build 175's Windows Release run left an empty
+	/// `***Timeout` at 30.06 s. Unbuffered, so a kill keeps every line
+	/// already written.
+	void waited(const std::function<bool()>& aCondition, const std::string_view aWhat, const std::function<void()>& aDiagnose = { })
+	{
+		wait_for_state(aCondition, aWhat, aDiagnose, step_ceiling);
+		std::cerr << "application-logging: " << aWhat << " elapsed_ms=" << course_clock().elapsed() << '\n';
+	}
 }
 int main(int aArgc, char** aArgv)
 try {
+	static_cast<void>(course_clock());
 	bpr::app::detail::terminal_diagnostics terminalDiagnostics;
 	QApplication                           qt{ aArgc, aArgv };
 	QTemporaryDir                          temporary{ QDir::tempPath() + QStringLiteral("/BPR_DIAGNOSTIC_PRIVATE_CANARY-XXXXXX") };
@@ -98,7 +132,7 @@ try {
 		if (scenario == "--cancel-startup") {
 			startup->cancel();
 		}
-		wait_for_state([&] { return startupTerminal && startup && startup->is_quiescent(); });
+		waited([&] { return startupTerminal && startup && startup->is_quiescent(); }, "application startup reaches a terminal");
 		if (scenario == "--cancel-startup") {
 			expect(!app, "cancelled startup cannot publish an application");
 			std::cout << "application-logging-cancel:pass\n";
@@ -107,14 +141,14 @@ try {
 		expect(app != nullptr, "application startup succeeds");
 		app->select_device_authorization();
 		if (options.CapabilityDiagnosticFailure) {
-			wait_for_state([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_failed; });
+			waited([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_failed; }, "the capability rejection fails the session", [&app] { std::cerr << "application-logging: session status " << static_cast<int>(app->window().session_panel()->status()) << '\n'; });
 			const auto* panel = app->window().session_panel();
 			expect(!panel->session() && panel->connect_enabled(), "capability rejection grants no session and retains explicit retry");
 			expect(panel->diagnostic_text().find("__type") == std::string::npos && panel->diagnostic_text().find("NEVER_SEEN_CODE") == std::string::npos, "public wording does not copy remote error prose");
 			app->begin_shutdown();
-			wait_for_state([&app] { return app->status().ShutdownComplete; });
+			waited([&app] { return app->status().ShutdownComplete; }, "all composed hosts quiesce");
 		} else {
-			wait_for_state([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_ready; });
+			waited([&app] { return app->window().session_panel()->status() == bpr::core::github_status::session_ready; }, "the registered device session is ready", [&app] { std::cerr << "application-logging: session status " << static_cast<int>(app->window().session_panel()->status()) << '\n'; });
 
 			expect(!std::filesystem::exists(root / "locks"), "isolated cache lock directory not opened before PR");
 			{
@@ -124,10 +158,10 @@ try {
 			// [[BPR-0771]]. A pull request is named in the Home bar; the locator is retired.
 			app->window().home_open_bar()->setText(QStringLiteral("octo-org/review-repository#17"));
 			app->window().home_open_action()->trigger();
-			wait_for_state([&app] { return app->status().EpochStatus == bpr::core::epoch_status::failed || app->status().EpochStatus == bpr::core::epoch_status::unavailable; });
+			waited([&app] { return app->status().EpochStatus == bpr::core::epoch_status::failed || app->status().EpochStatus == bpr::core::epoch_status::unavailable; }, "the blocked cache fails epoch preparation", [&app] { std::cerr << "application-logging: epoch status " << static_cast<int>(app->status().EpochStatus) << '\n'; });
 			expect(!app->status().DisplayedComparison, "failed cache preparation cannot display a comparison");
 			app->begin_shutdown();
-			wait_for_state([&app] { return app->status().ShutdownComplete; });
+			waited([&app] { return app->status().ShutdownComplete; }, "all composed hosts quiesce");
 		}
 	}
 	if (options.CapabilityDiagnosticFailure) {

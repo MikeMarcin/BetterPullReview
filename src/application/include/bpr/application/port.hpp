@@ -4,6 +4,7 @@
 #include "bpr/core/model.hpp"
 
 #include <functional>
+#include <utility>
 
 namespace bpr::application {
 	using completion_callback = std::function<void(core::application_event)>;
@@ -44,6 +45,17 @@ namespace bpr::application {
 		// active; inline execution or a cross-thread wait would violate
 		// serialization or invert that gate.
 		virtual void post(std::function<void()> aTask) = 0;
+
+		/// \brief Enqueue as `post` does, to run only after the event loop
+		/// has delivered the input, timers and painting already due.
+		///
+		/// \details [[BPR-2660]]. A host that defers work to give the reviewer
+		/// a turn uses this. Tasks queued with `post` before an event-loop turn
+		/// can all run in that turn, so a deferral queued with `post` can run
+		/// right after the work it was meant to follow, with nothing between.
+		/// The same contract as `post` otherwise. A lane without an event loop
+		/// of its own posts.
+		virtual void post_after_input(std::function<void()> aTask) { post(std::move(aTask)); }
 	};
 
 	/// \brief Provides the effect executor contract.

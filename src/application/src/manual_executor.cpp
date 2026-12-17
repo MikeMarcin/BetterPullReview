@@ -9,6 +9,17 @@ namespace bpr::application {
 		Tasks.push_back(std::move(aTask));
 	}
 
+	void manual_executor::post_after_input(std::function<void()> aTask)
+	{
+		Tasks.push_back(std::move(aTask));
+		++AfterInput;
+	}
+
+	auto manual_executor::posted_after_input() const noexcept -> std::size_t
+	{
+		return AfterInput;
+	}
+
 	auto manual_executor::pending() const noexcept -> std::size_t
 	{
 		return Tasks.size();

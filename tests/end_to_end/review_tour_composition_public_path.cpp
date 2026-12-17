@@ -2,6 +2,7 @@
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/diagnostic_files.hpp"
 #include "../support/window_system_keys.hpp"
+#include "agent_setup_ready.hpp"
 #include "bpr/adapters/sqlite/review_ledger_store.hpp"
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -125,14 +126,13 @@ namespace {
 			// [[BPR-2051]]: the window's footer says setup is missing; the
 			// setup it leads to is the Agent tab's, at Check it works.
 			expect(!aWindow.agent_footer_widget()->picker()->attention().isEmpty() || aWindow.agent_footer_widget()->picker()->isHidden(), "the unfinished setup is the footer's state");
-			aWindow.open_agent_setup();
-			const auto check = [&aWindow] {
-				auto* const button = aWindow.agent_setup()->findChild<QPushButton*>(QStringLiteral("agentSetupCheck"));
-				return button != nullptr && button->isVisible() && button->isEnabled() ? button : nullptr;
-			};
-			wait([&] { return aWindow.agent_setup()->projection().Step == core::setup_step::check && check() != nullptr; }, "the setup opens at Check it works with the stub claude chosen");
-			check()->click();
-			wait(ready, "Check it works passes on the course's stub claude");
+			// [[BPR-2660]]. The setup opens at Check it works with the stub
+			// claude chosen; a failed check is printed and pressed again
+			// (`e2e::finish_agent_setup`, [[BPR-2532]]).
+			if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::course, "course's stub claude")) {
+				throw std::runtime_error{ *failure };
+			}
+			wait(ready, "the Tour tab sees the finished setup");
 			const auto& setup = aWindow.agent_setup()->projection();
 			expect(setup.Step == core::setup_step::ready && setup.State.AgentCheck.State == core::setup_check_state::passed && setup.State.WorkspaceCheck.State == core::setup_check_state::passed,
 				   "both setup checks passed on the stub claude");
