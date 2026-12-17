@@ -46,6 +46,25 @@ endif()
 include("${CMAKE_CURRENT_LIST_DIR}/bpr_narrow_owner_private.cmake")
 bpr_private_data_root(BPR_ROOT)
 
+# [[BPR-2659]]. Each child's backstop outlasts its own 25 s run budget. The
+# budget starts once startup has scheduled the run, so a backstop equal to it
+# (25 s, until 0.6.0 build 174) killed a slow child before it could refuse with
+# `automated_budget_exhausted`, and the course then reported whatever its
+# verdict check happened to see. Four backstops (136 s) stay inside the row's
+# 150 s timeout. A kill is reported as `PROCESS_TIMEOUT` with the result and the
+# elapsed seconds, never as a verdict about evidence the child did not print.
+set(child_run_budget_ms 25000)
+set(child_backstop_seconds 34)
+function(bpr_native_notification_process_timeout course result elapsed output error)
+    if("${result}" MATCHES "[Tt]imeout")
+        message(FATAL_ERROR
+            "native notification ${course}: PROCESS_TIMEOUT (${result}) after "
+            "${elapsed} s; backstop ${child_backstop_seconds} s, run budget "
+            "${child_run_budget_ms} ms\nstdout:\n${output}\nstderr:\n${error}"
+        )
+    endif()
+endfunction()
+
 foreach(course IN ITEMS positive request-cut activation-cut)
     string(REPLACE "-" "_" course_name "${course}")
     set(course_root "${BPR_ROOT}_${course_name}")
@@ -59,6 +78,7 @@ foreach(course IN ITEMS positive request-cut activation-cut)
     elseif(course STREQUAL "activation-cut")
         list(APPEND course_arguments "--native-notification-cut-activation-wire")
     endif()
+    string(TIMESTAMP started "%s")
     execute_process(
         COMMAND
             "${BPR_APPLICATION}"
@@ -67,11 +87,16 @@ foreach(course IN ITEMS positive request-cut activation-cut)
             --epoch-fixture-phase seed
             --native-notification-probe
             ${course_arguments}
-            --automated-run-budget-ms 25000
+            --automated-run-budget-ms ${child_run_budget_ms}
         RESULT_VARIABLE result
         OUTPUT_VARIABLE output
         ERROR_VARIABLE error
-        TIMEOUT 25
+        TIMEOUT ${child_backstop_seconds}
+    )
+    string(TIMESTAMP ended "%s")
+    math(EXPR elapsed "${ended} - ${started}")
+    bpr_native_notification_process_timeout(
+        "${course}" "${result}" "${elapsed}" "${output}" "${error}"
     )
     if(course STREQUAL "positive")
         set(marker "NATIVE_NOTIFICATION_ATTENDED_CONTRACT_OK")
@@ -81,7 +106,10 @@ foreach(course IN ITEMS positive request-cut activation-cut)
         set(marker "NATIVE_NOTIFICATION_ACTIVATION_CUT_OK")
     endif()
     if(NOT result EQUAL 0 OR NOT output MATCHES "${marker}")
-        message(FATAL_ERROR "native notification ${course} failed: ${output}${error}")
+        message(FATAL_ERROR
+            "native notification ${course} failed (result ${result}, ${elapsed} s): "
+            "${output}${error}"
+        )
     endif()
     if(output MATCHES "NATIVE_NOTIFICATION_REFUSED:")
         message(FATAL_ERROR "native notification ${course} refused: ${output}${error}")
@@ -135,6 +163,7 @@ set(signal_cut_root "${BPR_ROOT}_signal_observation_cut")
 file(REMOVE_RECURSE "${signal_cut_root}")
 file(MAKE_DIRECTORY "${signal_cut_root}")
 bpr_narrow_owner_private("${signal_cut_root}")
+string(TIMESTAMP signal_cut_started "%s")
 execute_process(
     COMMAND
         "${BPR_APPLICATION}"
@@ -143,20 +172,39 @@ execute_process(
         --epoch-fixture-phase seed
         --native-notification-probe
         --native-notification-cut-signal-observation
-        --automated-run-budget-ms 25000
+        --automated-run-budget-ms ${child_run_budget_ms}
     RESULT_VARIABLE signal_cut_result
     OUTPUT_VARIABLE signal_cut_output
     ERROR_VARIABLE signal_cut_error
-    TIMEOUT 25
+    TIMEOUT ${child_backstop_seconds}
 )
+string(TIMESTAMP signal_cut_ended "%s")
+math(EXPR signal_cut_elapsed "${signal_cut_ended} - ${signal_cut_started}")
+bpr_native_notification_process_timeout(
+    "signal-evidence cut"
+    "${signal_cut_result}"
+    "${signal_cut_elapsed}"
+    "${signal_cut_output}"
+    "${signal_cut_error}"
+)
+# False green: the cut run passed, or said the tray signal was observed.
 if(signal_cut_result EQUAL 0
-    OR NOT signal_cut_output MATCHES
-        "NATIVE_NOTIFICATION_REFUSED:tray_signal_count_mismatch"
     OR signal_cut_output MATCHES "NATIVE_NOTIFICATION_TRAY_SIGNAL_OK"
 )
     message(FATAL_ERROR
-        "native notification signal-evidence cut false-greened: "
+        "native notification signal-evidence cut false-greened "
+        "(result ${signal_cut_result}, ${signal_cut_elapsed} s): "
         "${signal_cut_output}${signal_cut_error}"
+    )
+endif()
+# Failed some other way: a refusal or exit before the activation it cuts.
+if(NOT signal_cut_output MATCHES
+    "NATIVE_NOTIFICATION_REFUSED:tray_signal_count_mismatch"
+)
+    message(FATAL_ERROR
+        "native notification signal-evidence cut ended before its "
+        "tray_signal_count_mismatch refusal (result ${signal_cut_result}, "
+        "${signal_cut_elapsed} s): ${signal_cut_output}${signal_cut_error}"
     )
 endif()
 

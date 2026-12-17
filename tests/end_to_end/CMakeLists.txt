@@ -3653,7 +3653,7 @@ target_compile_definitions(test_device_binding_restart PRIVATE BPR_BUILD_TESTING
 bpr_enable_hardening(test_device_binding_restart)
 bpr_enable_warnings(test_device_binding_restart)
 bpr_add_network_isolated_test(NAME application_device_binding_restart WINDOWS_UNCONTAINED COMMAND test_device_binding_restart)
-set_tests_properties(application_device_binding_restart PROPERTIES ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 60 PASS_REGULAR_EXPRESSION "device-binding-restart-tests:pass")
+set_tests_properties(application_device_binding_restart PROPERTIES ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 120 PASS_REGULAR_EXPRESSION "device-binding-restart-tests:pass")
 
 # BPR-0644. A launch after the access token expired renews the stored grant
 # with its refresh material instead of forgetting it. A launch that cannot

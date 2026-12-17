@@ -21,6 +21,7 @@
 ///   they were (AC03).
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "agent_setup_ready.hpp"
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
@@ -79,22 +80,16 @@ namespace {
 
 	/// The Agent tab's setup finds the stub claude and its Check passes, as
 	/// a person's does; nothing is asked about the pull request.
+	///
+	/// [[BPR-2659]]. Through `e2e::finish_agent_setup`, as [[BPR-2532]] made
+	/// the courses it touched: this course pressed Check once and gave Ready
+	/// 45 seconds, so a check that failed under Windows suite load (its
+	/// status and version runs are allowed 15 seconds each) ended the course
+	/// without saying how. A failed check is now printed and pressed again.
 	void agent_ready(qt::workbench_window& aWindow)
 	{
-		aWindow.open_agent_question();
-		auto*      tab   = aWindow.agent_tab();
-		const auto ready = [tab] { return tab->setup_readiness() == qt::agent_setup_readiness::ready; };
-		wait([tab] { return tab->setup_readiness() != qt::agent_setup_readiness::checking; }, "the agent setup looks for agents");
-		if (!ready()) {
-			aWindow.open_agent_setup();
-			const auto check = [&aWindow] {
-				auto* const button = aWindow.agent_setup()->findChild<QPushButton*>(QStringLiteral("agentSetupCheck"));
-				return button != nullptr && button->isVisible() && button->isEnabled() ? button : nullptr;
-			};
-			wait([&] { return check() != nullptr; }, "the setup offers Check it works on the stub claude");
-			check()->click();
-			wait(ready, "Check it works passes on the stub claude");
-			aWindow.open_agent_question();
+		if (const auto failure = e2e::finish_agent_setup(aWindow, e2e::agent_setup_first_check::course, "stub claude")) {
+			throw std::runtime_error{ *failure };
 		}
 	}
 
