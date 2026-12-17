@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2662"
 title: "Open on GitHub from a babysat line's menu on Home"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2662--BPR-2662--5c0284d00702.json","found_by":"owner, 2026-12-17: \"I should be able to go to the GitHub pr page from a babysitted context menu on home.\"","related_cards":["BPR-2557","BPR-2567","BPR-1338"],"related_rfcs":["RFC-BPR-0138","RFC-BPR-0144"]}
-acceptance: []
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "04b198cd4", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_babysitting_status_widgets$'", "detail": "Passes (test_line_menu_opens_on_github): the line's menu holds homeBabysatLineOpenOnGithub worded Open on GitHub right after Show in Home; with no page dispatch it is disabled; on a babysat line it is enabled and names that line's pull request; on an ended line Show in Home is off and Open on GitHub is still offered and names the ended line's pull request."}}, {"criterion": "AC2", "outcome": "pass", "revision": "04b198cd4", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(application_babysitting_public_path|application_babysitting_startup|application_babysat_(preparation|update|update_reasons)_public_path|application_check_failure_public_path|qt_babysitting_preparation_widgets|qt_workbench_window_scale_100)$'", "detail": "All pass, offscreen. application_babysitting_public_path: the line menu reads Babysitting Status, Show in Home, Open on GitHub, -, Babysitting Options…, Babysitting Log, -, Stop Babysitting; Open on GitHub on #4032's babysat line opens https://github.com/octo-org/review-repository/pull/4032 in the composition's recording browser, one more open than before. No file under src/app changed, so the round-trip composition digest stands."}}, {"criterion": "AC3", "outcome": "pass", "revision": "04b198cd4", "evidence": {"kind": "command", "command": "cmake --build --preset dev --target coding-format-check && python3 _coding-standard/scripts/tidy.py --build-dir build/dev --warnings-as-errors --paths src/adapters/qt/src/home_babysitting_section.cpp src/adapters/qt/src/workbench_window_babysitting.cpp tests/end_to_end/babysitting_public_path_tests.cpp && PYTHONPATH=.agents/skills/implement-rfc/scripts python3 scripts/verify_documentation.py --root .", "detail": "clang-format 22.1.8: formatting check passed on 2808 files; clang-tidy clean on the three files; DOCUMENTATION_OK. tests/adapters_qt/babysitting_status_widgets_tests.cpp reports three bugprone-throwing-static-initialization findings on its namespace-scope ref, head and heading constants, unchanged since fe328807a; not addressed here. The full-tree coding-tidy target was not run."}}]
 ---
 
 # BPR-2662: Open on GitHub from a babysat line's menu on Home
