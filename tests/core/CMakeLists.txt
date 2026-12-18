@@ -1372,6 +1372,16 @@ bpr_enable_warnings(test_tour_head_update)
 bpr_add_network_isolated_test(NAME core_tour_head_update COMMAND test_tour_head_update)
 set_tests_properties(core_tour_head_update PROPERTIES PASS_REGULAR_EXPRESSION "tour-head-update:pass")
 
+# [[BPR-2679]]. Fixing a moved tour by the agent or by hand: what the agent
+# is asked, the proposal its answer makes and the edit an Accept is, the
+# question a remove asks, and the words of picking a stop's new lines.
+bpr_add_executable(test_tour_fix_up tour_fix_up_tests.cpp)
+target_link_libraries(test_tour_fix_up PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_tour_fix_up)
+bpr_enable_warnings(test_tour_fix_up)
+bpr_add_network_isolated_test(NAME core_tour_fix_up COMMAND test_tour_fix_up)
+set_tests_properties(core_tour_fix_up PROPERTIES PASS_REGULAR_EXPRESSION "tour-fix-up:pass")
+
 bpr_add_executable(test_review_tour_markdown review_tour_markdown_tests.cpp)
 target_link_libraries(test_review_tour_markdown PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_review_tour_markdown)

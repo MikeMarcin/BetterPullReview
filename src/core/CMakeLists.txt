@@ -216,6 +216,7 @@ add_library(
         src/drawer_tabs.cpp
         src/review_open_tabs.cpp
         src/tour_publication_head.cpp
+        src/tour_fix_up.cpp
         src/tour_head_update.cpp
         src/tour_stop_acceptance.cpp
         src/tour_agent_session.cpp

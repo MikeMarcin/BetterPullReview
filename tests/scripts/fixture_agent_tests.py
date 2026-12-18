@@ -111,6 +111,18 @@ def check_tour_revision(claude: Path) -> None:
     expect(both["remove_stops"] == [2] and [text["stop"] for text in both["stop_texts"]] == [1], f"one turn may ask both: {both}")
     plain = revision("Is the tour in a good order?")
     expect(plain["remove_stops"] == [] and plain["stop_texts"] == [] and "Nothing in the tour changes" in plain["reply"], f"any other turn changes nothing: {plain}")
+    expect("move_stops" not in plain and "move_stops" not in dropped, "only a fix names new places")
+    # [[BPR-2679]]. Fix with the agent: a new place for each stop the question
+    # lists, where the comparison found it or, for lines that are gone, on the
+    # line before where it stood.
+    fixed = revision("Fix the stops the push moved. For each, name its new lines.\\n- Stop 2 \u201cA\u201d: was review.cpp:5-6; its code changed and the comparison found it at review.cpp:6-7."
+                     "\\n- Stop 3 \u201cB\u201d: was src/dir/other.cpp:8; its lines are no longer in the file.")
+    moves = fixed.get("move_stops", [])
+    expect([(move["stop"], move["path"], move["first_line"], move["last_line"]) for move in moves] == [(2, "review.cpp", 6, 7), (3, "src/dir/other.cpp", 7, 7)], f"a fix places each stop asked about: {fixed}")
+    expect(all(move["explanation"].startswith("Fixture fix:") for move in moves) and fixed["remove_stops"] == [] and fixed["stop_texts"] == [] and "Nothing changes until you accept" in fixed["reply"],
+           f"with a new explanation, and nothing else: {fixed}")
+    first = revision("Fix the stops the push moved.\\n- Stop 1 \u201cOnly\u201d: was a.cpp:1; its lines are no longer in the file.")
+    expect([(move["stop"], move["first_line"], move["last_line"]) for move in first.get("move_stops", [])] == [(1, 1, 1)], f"a stop on the first line stays there: {first}")
 
 
 def check_staged_skills(claude: Path) -> None:

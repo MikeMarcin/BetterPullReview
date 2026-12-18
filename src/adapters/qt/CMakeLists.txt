@@ -27,6 +27,8 @@ add_library(
         src/application_menu_wording.cpp
         src/workbench_window_author_mode.cpp
         src/workbench_window_author_source.cpp
+        src/workbench_window_tour_line_pick.cpp
+        src/tour_line_pick_band.cpp
         src/workbench_window_address_feedback.cpp
         src/workbench_window_feedback_response.cpp
         src/feedback_parts.cpp

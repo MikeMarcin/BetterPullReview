@@ -1679,11 +1679,8 @@ namespace bpr::qt {
 					auto* const use = menu->addAction(tr("Use these lines for stop %1").arg(found - draft->Stops.begin() + 1));
 					use->setObjectName(QStringLiteral("useLinesForTourStopAction"));
 					use->setToolTip(tr("Point the stop you are writing at the lines selected here. No code is copied or changed."));
-					connect(use, &QAction::triggered, this, [this] {
-						TourEditor->trigger(tour_editor_action::retarget_stop);
-						// Back to the stop being written, with its new lines.
-						open_tour_tab(core::tour_entry_point::edit_tour);
-					});
+					// [[BPR-2679]]. The same press as the picking band's Use these lines.
+					connect(use, &QAction::triggered, this, [this] { use_tour_line_pick(); });
 				}
 			}
 		}
