@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2673"
 title: "Reveal Author's local file or worktree in Finder, Explorer or the file manager"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"feature","reservation":"docs/issues/_reservations/BPR-2673--BPR-2673--f7f64b600e98.json","found_by":"owner, 2026-12-18: \"In Author mode, I expect to be able to reveal in Finder to browse to the file when working with a local workspace. Or the equivalent on Windows like Show in Explorer, and whatever they call it on Ubuntu.\"","related_cards":["BPR-2287","BPR-2642","BPR-2062"],"related_rfcs":["RFC-BPR-0113","RFC-BPR-0054"]}
-acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "fdcfdb7d6", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_file_manager_reveal$'", "detail": "Passes: the three platform words; offer refused for no worktree, a deleted file and every unsafe path; root plus path in each platform's separators (drive, UNC, / roots); and each launch's exact arguments: open -R, <Windows>\\\\explorer.exe /select,\"item\", dbus-send ShowItems with a percent-encoded address and the containing-folder fallback. Windows and Linux are verified by these arguments only."}}, {"criterion": "AC2", "outcome": "pass", "revision": "fdcfdb7d6", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_file_reveal_host$'", "detail": "Passes on a real folder through the shipped workspace source with a recording stub file manager (nothing launched): file, folder and worktree root revealed with the core's plan; missing, out-of-root, relative root, no worktree, a folder link out, the link itself and a file link inside each refused with their reason and no launch (links were made, not skipped); a failed launch reports its words; nothing published after shutdown."}}, {"criterion": "AC3", "outcome": "pass", "revision": "fdcfdb7d6", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_file_reveal_menu$'", "detail": "Passes in the real window for finder, explorer and freedesktop: branch menu (worktree folder, empty path), Files tree beside Copy Relative Path, This update file and folder rows, and the draft file's tab each show Reveal in Finder / Show in Explorer / Show in File Manager and send the worktree path; a deleted file has no menu; no host or no worktree offers none."}}]
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "fff7cfaa8", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_file_manager_reveal$'", "detail": "Passes: the three platform words; offer refused for no worktree, a deleted file and every unsafe path; root plus path in each platform's separators (drive, UNC, / roots); and each launch's exact arguments: open -R, <Windows>\\\\explorer.exe /select,\"item\", dbus-send ShowItems with a percent-encoded address and the containing-folder fallback. Windows and Linux are verified by these arguments only. Rerun at fff7cfaa8 after main 3b10c4bdb was merged in."}}, {"criterion": "AC2", "outcome": "pass", "revision": "fff7cfaa8", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_file_reveal_host$'", "detail": "Passes on a real folder through the shipped workspace source with a recording stub file manager (nothing launched): file, folder and worktree root revealed with the core's plan; missing, out-of-root, relative root, no worktree, a folder link out, the link itself and a file link inside each refused with their reason and no launch (links were made, not skipped); a failed launch reports its words; nothing published after shutdown. Rerun at fff7cfaa8 after main 3b10c4bdb was merged in."}}, {"criterion": "AC3", "outcome": "pass", "revision": "fff7cfaa8", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_file_reveal_menu$'", "detail": "Passes in the real window for finder, explorer and freedesktop: branch menu (worktree folder, empty path), Files tree beside Copy Relative Path, This update file and folder rows, and the draft file's tab each show Reveal in Finder / Show in Explorer / Show in File Manager and send the worktree path; a deleted file has no menu; no host or no worktree offers none. Rerun at fff7cfaa8 after main 3b10c4bdb was merged in."}}, {"criterion": "AC4", "outcome": "pass", "revision": "fff7cfaa8", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_review_round_trip_composition_contract$'; tidy.py --warnings-as-errors on the nine changed production sources; format.py (clang-format 22.1.8); verify_architecture_boundaries.py --gate architecture and --gate core; tests/scripts/architecture_boundary_tests.py; verify_documentation.py", "detail": "The composition contract passes on the built application. Its full-application, production-manifest and mutation digests are unchanged, because the launcher and local_draft_desktop are outside the pinned production manifest; the source inventory lists src/file_manager_launcher.{cpp,hpp} with a note, so nothing was resealed. clang-tidy passed, clang-format passed, both architecture gates report 0 violations, the architecture contract passes 190 cases with every rule covered (a new case for arch.file-manager-launcher), and the documentation gate prints DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2673: Reveal Author's local file or worktree in the file manager
@@ -21,7 +21,7 @@ acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "fdcfdb7d6", "e
 > file when working with a local workspace. Or the equivalent on Windows like
 > Show in Explorer, and whatever they call it on Ubuntu.
 
-## Change (written, not yet compiled)
+## Change
 
 - **Core** (`bpr/core/file_manager_reveal.hpp`): `reveal_action_text`
   ("Reveal in Finder", "Show in Explorer", "Show in File Manager"),
@@ -72,25 +72,15 @@ acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "fdcfdb7d6", "e
 Windows and Linux cannot run here: they are verified by the core's launch
 arguments only.
 
-## Status
+## Done
 
-AC1 to AC3 pass at the merge `fdcfdb7d6` (main `7e47284ec` merged in; the
-RFC-BPR-0113 conflict kept both 2026-12-18 amendments). Also passing there:
-clang-tidy 22 with warnings as errors on the nine changed production
-sources, clang-format 22, both architecture gates, the architecture
-contract (190 cases), and the documentation gate.
+All four criteria pass at `fff7cfaa8`. Windows and Linux are verified by
+the core's launch arguments only: neither platform can run here, and no
+real Finder, Explorer or file manager was launched by any test.
 
-AC4 is partly open. The composition contract's source checks pass when run
-directly (`cmake -P` with no application): the full application, production
-manifest and mutation digests are unchanged, because the new launcher and
-`local_draft_desktop` sit outside the pinned production manifest. The
-contract's source inventory now lists `src/file_manager_launcher.{cpp,hpp}`
-with a note. The application run itself is pending. The build compiled
-441 of 453 steps, including `local_draft_desktop.cpp` and the launcher, and
-was stopped by PID when free disk fell to 4.3 GiB (2.6 GiB at its lowest)
-while the composition was being built.
+## Left for the owner
 
-Next: with at least about 4 GiB of headroom above the floor, run
-`cmake --build --preset dev --target app_better_pull_review`, then
-`ctest --preset dev -R '^application_review_round_trip_composition_contract$'`,
-record AC4 and move this card to 60-done.
+A look on a frozen build, if wanted: Author on a local draft, the reveal in
+the Files tree, This update, the file's tab and the branch menu. On macOS,
+revealing the worktree folder selects it in its parent folder. On Linux,
+without `ShowItems` the folder holding the file is opened instead.
