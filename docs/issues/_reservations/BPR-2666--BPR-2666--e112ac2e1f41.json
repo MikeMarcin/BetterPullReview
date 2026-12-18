@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2666"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Address feedback Choose Existing flake",
+  "created": "2026-12-18T00:19:39.151036+00:00",
+  "base": "c9851ce186e96c6a1ce837de551716a230fedb48"
+}
