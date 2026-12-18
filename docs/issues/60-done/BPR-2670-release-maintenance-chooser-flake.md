@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2670"
 title: "A signal that interrupts opening Downloads makes diagnostic export treat Downloads as unavailable"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release build 181 (source a88e9282b
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"A diagnostic build (not committed) traced the course's own folder check step by step, with no retry. Under concurrent runs it caught open(~/Downloads) failing with errno 4 (EINTR), while the canonical path, lstat, mode and access checks around it all passed. That is the reported failure: the course's own check chose Documents or home while the chooser was in Downloads."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"Before the fix, about 250 concurrent runs (8 or 12 copies side by side) failed 4 times with the reported assertion, and refused Downloads 4 more times in runs whose next check passed. With the fix, 60 of 60 concurrent diagnostic runs passed, including one in which the unretried trace hit EINTR in the same check. The final build passed 24 of 24 concurrent runs (two rounds of 12) and 3 of 3 runs through ctest."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"coding-format-check (clang-format 22.1.8), sqlite_release_maintenance_files, test_waits_contract, application_composition_source_contract and application_review_round_trip_composition_contract pass."}}]
 ---
 
-# BPR-NNNN: Interrupted opens of Downloads made diagnostic export skip it
+# BPR-2670: Interrupted opens of Downloads made diagnostic export skip it
 
 ## Finding
 
