@@ -13,15 +13,15 @@ stop** (`Alt+Shift+T`).
 
 ## Pointing a stop at other lines
 
-Edit the stop, then choose **Pick new lines** on its row (or first in its
-**More** menu). It is offered on every stop, whether or not a push moved it.
-The stop's file comes in front under a band that names the stop, says where it
-is now and what to do: select its lines in the code, then **Use these lines**,
-or **Cancel** to return to the stop still being written. With the tour outline
-focused, **Alt+Shift+U** (Option+Shift+U on macOS) points the stop being
-written at the lines selected in the comparison at once. Reading or collapsing
-the stop withholds both; no code is copied. **Link selected lines** is in the
-written stop's **More** menu.
+Edit the stop, then choose **Pick new lines** in its **More** (…) menu, at
+the end of the row with **Cancel** and **Accept**. It is offered on every
+stop, whether or not a push moved it. The stop's file comes in front under a
+band that names the stop, says where it is now and what to do: select its
+lines in the code, then **Use these lines**, or **Cancel** to return to the
+stop still being written. While a stop is written, the code's own menu also
+offers **Use these lines for stop N**. Reading the stop withholds both; no
+code is copied. There is no shortcut for it and no linked code: a stop has
+its own lines, and Pick new lines is how they change.
 
 ## Before you publish
 

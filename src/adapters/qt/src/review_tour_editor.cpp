@@ -1284,37 +1284,6 @@ namespace bpr::qt {
 			}
 		};
 
-		/// \brief [[BPR-1784]]. A quiet link, as the agent setup draws Change: words in
-		/// the accent, no frame, a focus ring when the keyboard is on it.
-		class step_change final : public QPushButton
-		{
-		public:
-			using QPushButton::QPushButton;
-
-			[[nodiscard]] auto sizeHint() const -> QSize override
-			{
-				const auto metrics = QFontMetrics{ font() };
-				return { metrics.horizontalAdvance(text()) + 12, metrics.height() + 6 };
-			}
-
-		protected:
-			void paintEvent(QPaintEvent* /*aEvent*/) override
-			{
-				auto painter = QPainter{ this };
-				painter.setRenderHint(QPainter::Antialiasing, true);
-				auto bold = font();
-				bold.setWeight(QFont::DemiBold);
-				painter.setFont(bold);
-				painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
-				painter.drawText(rect(), Qt::AlignCenter, text());
-				if (hasFocus()) {
-					painter.setPen(QPen{ palette().color(QPalette::Active, QPalette::Highlight), 1.5 });
-					painter.setBrush(Qt::NoBrush);
-					painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0), 5.0, 5.0);
-				}
-			}
-		};
-
 		/// \brief [[BPR-1593]]. The code around the stop's lines, numbered, under
 		/// the amber bracket, as the comparison draws the open thread's lines.
 		class excerpt_view final : public QWidget
@@ -1529,146 +1498,6 @@ namespace bpr::qt {
 			}
 		}
 	}
-
-	/// \brief [[BPR-1757]]. A stop's actions on one row that keeps to
-	/// the width it is given.
-	///
-	/// \details Its fixed parts (the writing button and More) always show,
-	/// unless something else hid them. Each yielding action shows, in the
-	/// order it was added, only while it is wanted and the row has room for
-	/// it whole; otherwise it waits behind More, whose menu offers every one
-	/// of them. Nothing on the row is squeezed below its words, and the row
-	/// asks its parent for no more than its fixed parts.
-	class stop_action_row final : public QWidget
-	{
-	public:
-		explicit stop_action_row(QWidget* const aParent)
-			: QWidget{ aParent }
-			, Row{ new QHBoxLayout{ this } }
-		{
-			setObjectName(QStringLiteral("tourStopActions"));
-			Row->setContentsMargins(0, 0, 0, 0);
-			Row->setSpacing(2);
-		}
-
-		[[nodiscard]] auto row() const noexcept -> QHBoxLayout*
-		{
-			return Row;
-		}
-
-		/// \brief Makes \p aButton, already on the row, give way before every
-		/// yielding action added ahead of it.
-		void yield(QAbstractButton* const aButton, const bool aWanted)
-		{
-			Yielding.push_back({ aButton, aWanted });
-			refit();
-		}
-
-		void want(const QAbstractButton* const aButton, const bool aWanted)
-		{
-			for (auto& entry : Yielding) {
-				if (entry.Button == aButton) {
-					entry.Wanted = aWanted;
-				}
-			}
-			refit();
-		}
-
-		[[nodiscard]] auto sizeHint() const -> QSize override
-		{
-			auto parts = std::vector<const QWidget*>{ };
-			fixed_parts(parts);
-			for (const auto& entry : Yielding) {
-				if (entry.Wanted) {
-					parts.push_back(entry.Button);
-				}
-			}
-			return QSize{ width_of(parts), Row->sizeHint().height() };
-		}
-
-		[[nodiscard]] auto minimumSizeHint() const -> QSize override
-		{
-			auto parts = std::vector<const QWidget*>{ };
-			fixed_parts(parts);
-			return QSize{ width_of(parts), Row->minimumSize().height() };
-		}
-
-	protected:
-		void resizeEvent(QResizeEvent* const aEvent) override
-		{
-			QWidget::resizeEvent(aEvent);
-			refit();
-		}
-
-		auto event(QEvent* const aEvent) -> bool override
-		{
-			// A part's words changed (Enhance text, Enhance selection).
-			if (aEvent->type() == QEvent::LayoutRequest) {
-				refit();
-			}
-			return QWidget::event(aEvent);
-		}
-
-	private:
-		struct yielding
-		{
-			QAbstractButton* Button = nullptr;
-			bool             Wanted = false;
-		};
-
-		[[nodiscard]] auto is_yielding(const QWidget* const aWidget) const -> bool
-		{
-			return std::ranges::any_of(Yielding, [aWidget](const yielding& aEntry) { return aEntry.Button == aWidget; });
-		}
-
-		void fixed_parts(std::vector<const QWidget*>& aParts) const
-		{
-			for (auto index = 0; index < Row->count(); ++index) {
-				if (const auto* const part = Row->itemAt(index)->widget(); part != nullptr && !part->isHidden() && !is_yielding(part)) {
-					aParts.push_back(part);
-				}
-			}
-		}
-
-		[[nodiscard]] auto width_of(const std::vector<const QWidget*>& aParts) const -> int
-		{
-			auto width = 0;
-			for (const auto* const part : aParts) {
-				width += part->sizeHint().width();
-			}
-			return width + Row->spacing() * std::max(0, static_cast<int>(aParts.size()) - 1);
-		}
-
-		void refit()
-		{
-			if (Fitting) {
-				return;
-			}
-			Fitting   = true;
-			auto used = std::vector<const QWidget*>{ };
-			fixed_parts(used);
-			auto room = true;
-			for (const auto& entry : Yielding) {
-				auto show = false;
-				if (entry.Wanted && room) {
-					used.push_back(entry.Button);
-					show = width_of(used) <= width();
-					if (!show) {
-						used.pop_back();
-						room = false;
-					}
-				}
-				if (entry.Button->isHidden() == show) {
-					entry.Button->setVisible(show);
-				}
-			}
-			Fitting = false;
-		}
-
-		QHBoxLayout*          Row = nullptr;
-		std::vector<yielding> Yielding;
-		bool                  Fitting = false;
-	};
 
 	review_tour_editor::review_tour_editor(QWidget* aParent)
 		: QWidget{ aParent }
@@ -2731,9 +2560,6 @@ namespace bpr::qt {
 				if (plan->Plan.NeedsQualification) {
 					body += "Preview publication to check the available destination for this source.\n\n";
 				}
-			}
-			for (const auto& related : stop.Related) {
-				body += "Related: " + related.Path + " · lines " + std::to_string(related.First.Line + 1U) + "–" + std::to_string(related.Last.Line + 1U) + "\n\n";
 			}
 		}
 		Preview->set_body(std::move(body), std::to_string(Shown.Draft->Revision));
@@ -4086,7 +3912,7 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::trigger(tour_editor_action aAction)
 	{
-		if (Shown.Refusal == core::tour_refusal::bounds && aAction != tour_editor_action::retry_save && aAction != tour_editor_action::use_saved_copy && aAction != tour_editor_action::navigate_stop && aAction != tour_editor_action::navigate_related) {
+		if (Shown.Refusal == core::tour_refusal::bounds && aAction != tour_editor_action::retry_save && aAction != tour_editor_action::use_saved_copy && aAction != tour_editor_action::navigate_stop) {
 			show_notice(tr("Shorten the unsaved text or use native Undo before changing the tour. Your full text is retained."));
 			return;
 		}
@@ -4094,7 +3920,7 @@ namespace bpr::qt {
 		// activate (1) but it scrolls almost all the way off the top of the
 		// screen". Going to a stop's code is answered by the window (a file
 		// opened, the tour presented again); the Tour tab stays where it was.
-		if (aAction == tour_editor_action::navigate_stop || aAction == tour_editor_action::navigate_related) {
+		if (aAction == tour_editor_action::navigate_stop) {
 			hold_scroll();
 		}
 		if (Action) {
@@ -4137,12 +3963,6 @@ namespace bpr::qt {
 		const auto found = std::ranges::find(Shown.Draft->Stops, Selected, &core::tour_stop::Id);
 		return found == Shown.Draft->Stops.end() ? nullptr : &*found;
 	}
-	auto review_tour_editor::selected_related() const -> std::optional<core::tour_source_range>
-	{
-		const auto* stop = selected_stop();
-		const auto  row  = Related->currentRow();
-		return stop && row >= 0 && static_cast<std::size_t>(row) < stop->Related.size() ? std::optional{ stop->Related[static_cast<std::size_t>(row)] } : std::nullopt;
-	}
 	void review_tour_editor::build_stops()
 	{
 		auto* outline = new tour_outline{ this };
@@ -4181,15 +4001,10 @@ namespace bpr::qt {
 		DuplicateStops = action(tr("Duplicate"), QStringLiteral("tourDuplicate"), shortcut_keys(shortcut_command::tour_duplicate), [this] { structural(core::tour_command_kind::duplicate); });
 		MergeStops     = action(tr("Merge with next"), QStringLiteral("tourMerge"), { }, [this] { structural(core::tour_command_kind::merge_next); });
 		MergeStops->setToolTip(tr("Select two or more adjacent stops to merge in route order."));
-		// [[BPR-1241]]. Option-R (Alt+R) is the window's Compose review; a second claim
-		// on it in the same window is ambiguous and neither action would run. This
-		// repoints the stop at the lines selected in either pane and copies no code,
-		// so it is not a diff tool's Copy to Right and takes none of its keys.
-		auto* const retarget = action(tr("Use selected lines"), QStringLiteral("tourRetarget"), shortcut_keys(shortcut_command::tour_retarget), [this] { trigger(tour_editor_action::retarget_stop); });
-		retarget->setToolTip(tr("Point this stop at the lines selected in the comparison (%1). No code is copied or changed.").arg(retarget->shortcut().toString(QKeySequence::NativeText)));
+		// [[BPR-2687]]. No Use selected lines and no Alt+Shift+U: a stop gets
+		// new lines through Pick new lines, whose band says what to do and
+		// whose Use these lines is the one way to point the stop at them.
 		menu->setToolTipsVisible(true);
-		// Use selected lines keeps its key; the card offers it while the stop is written.
-		menu->removeAction(retarget);
 		const auto moveSlot = menu->actions().size();
 		menu->addSeparator();
 		MarkNotAccepted = menu->addAction(tr("Mark not accepted"), this, [this] {
@@ -4370,18 +4185,6 @@ namespace bpr::qt {
 			trigger(tour_editor_action::navigate_stop);
 		});
 		fields->addWidget(Source);
-		Related = new QListWidget{ StopFields };
-		Related->setObjectName(QStringLiteral("tourRelatedSources"));
-		Related->setAccessibleName(tr("Related source destinations"));
-		Related->setWordWrap(true);
-		Related->setTextElideMode(Qt::ElideNone);
-		Related->setFlow(QListView::LeftToRight);
-		Related->setWrapping(true);
-		Related->setFrameShape(QFrame::NoFrame);
-		Related->setFont(code_font_of(font()));
-		Related->setMaximumHeight(56);
-		Related->viewport()->setAutoFillBackground(false);
-		fields->addWidget(Related);
 		Body = new scoped_prose_editor{ StopFields };
 		Body->setObjectName(QStringLiteral("tourStopBody"));
 		Body->setAccessibleName(tr("Stop explanation Markdown source"));
@@ -4453,61 +4256,26 @@ namespace bpr::qt {
 		});
 		StopLines->hide();
 		fields->addWidget(StopLines);
-		const auto button = [this](const QString& aText, const QString& aName, QHBoxLayout* aRow, auto aCallback) {
-			// [[BPR-1776]]. Every stop action is the shared chip, raised at
-			// rest, so it reads as something to press.
-			QPushButton* value = new quiet_push_button{ aText, StopFields };
-			value->setObjectName(aName);
-			aRow->addWidget(value);
-			connect(value, &QPushButton::clicked, this, aCallback);
-			return value;
-		};
-		// [[BPR-1757]]. The row keeps to the stop's width: in a narrow
-		// drawer or page an action with no room waits behind More, which
-		// offers it too, rather than lose its words.
-		StopActions         = new stop_action_row{ StopFields };
-		auto* const sources = StopActions->row();
+		// [[BPR-2687]], owner on BPR-2686's look, 2026-12-18: "I would just
+		// put it in the ... menu alone i dont think the text needs to draw
+		// there. I also think we can probably collapse this to 1 row of
+		// controls". The written stop's tools, Enhance and More, are a group
+		// that ends the foot's one row (placed there below); nothing of
+		// theirs is a row of its own. Read, the group is not offered.
+		StopActions         = new QWidget{ StopFields };
+		auto* const sources = new QHBoxLayout{ StopActions };
+		StopActions->setObjectName(QStringLiteral("tourStopActions"));
+		sources->setContentsMargins(0, 0, 0, 0);
+		sources->setSpacing(2);
 		add_writing_button(Body, core::writing_hook::comment, sources);
 		StopMagic = StopFields->findChild<QPushButton*>(QStringLiteral("tourStopMagic"));
-		// [[BPR-2686]], owner on BPR-2679's look, 2026-12-18: the written
-		// stop's "Use selected lines" / "Link selected lines" pair is "pretty
-		// useless". Written, the quiet link after the drafting help is Pick
-		// new lines, the mode that says what to do over the code, on every
-		// stop, moved or not; read, it is not offered. In a narrow card it
-		// waits behind More, whose menu offers it first. Use selected lines
-		// keeps its key (`tourRetarget`); Link selected lines is More's.
-		EditPickLines = new step_change{ QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::pick_lines)), StopFields };
-		EditPickLines->setObjectName(QStringLiteral("tourEditPickLines"));
-		EditPickLines->setCursor(Qt::PointingHandCursor);
-		EditPickLines->setAccessibleName(tr("Pick new lines for this stop"));
-		EditPickLines->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::pick_lines, false)));
-		connect(EditPickLines, &QPushButton::clicked, this, [this] {
-			if (const auto* const stop = selected_stop(); stop != nullptr) {
-				choose_stop(stop->Id, core::tour_stop_choice::pick_lines);
-			}
-		});
-		sources->addWidget(EditPickLines);
-		Retarget = retarget;
-		// Owner look v002 of the editing tools: "I don't understand what these
-		// do or how to use these at all." Each says what it does to the stop,
-		// and its tooltip how to use it. [[BPR-2686]]: Link selected lines is
-		// More's alone, never on the row; this hidden button is what its
-		// menu item presses.
-		QPushButton* const addRelated = new step_change{ tr("Link selected lines"), StopFields };
-		addRelated->setObjectName(QStringLiteral("tourAddRelated"));
-		addRelated->hide();
-		connect(addRelated, &QPushButton::clicked, this, [this] { trigger(tour_editor_action::add_related); });
-		addRelated->setToolTip(tr("Select lines in the code first. They are added under Linked code: other code the reader can open from this stop."));
-		auto* const removeRelated = button(tr("Unlink"), QStringLiteral("tourRemoveRelated"), sources, [this] {
-			if (!selected_related() || !Dispatch || Shown.Refusal == core::tour_refusal::bounds) {
-				return;
-			}
-			auto value = *selected_stop();
-			value.Related.erase(value.Related.begin() + Related->currentRow());
-			Dispatch({ .Draft = Shown.Draft->Id, .Owner = Shown.Draft->Owner, .ExpectedRevision = Shown.Draft->Revision, .Kind = core::tour_command_kind::edit_stop, .Stop = value.Id, .Value = std::move(value) });
-		});
-		// [[BPR-1593]]. The rest of the stop's actions, behind More: the
-		// route has room for the three a stop is written with.
+		// [[BPR-2686]] put Pick new lines on every written stop; [[BPR-2687]]
+		// puts it in More's menu alone. It goes through `choose_stop`. The
+		// linked-code tools (Link selected lines, Unlink, the Linked code
+		// list) and Use selected lines with its Alt+Shift+U key are gone: the
+		// owner did not know what they did, and Pick new lines is the one way
+		// to give a stop other lines.
+		// [[BPR-1593]]. The rest of the stop's actions, behind More.
 		auto* const more = new quiet_tool_button{ StopFields };
 		more->set_tinted(true);
 		more->setObjectName(QStringLiteral("tourStopMore"));
@@ -4519,25 +4287,21 @@ namespace bpr::qt {
 		more->setToolButtonStyle(Qt::ToolButtonIconOnly);
 		more->setAutoRaise(true);
 		more->setCursor(Qt::ArrowCursor);
-		more->setToolTip(tr("More ways to change this stop's code"));
+		more->setToolTip(tr("More ways to change this stop"));
 		more->setAccessibleName(tr("More stop actions"));
 		auto* const moreMenu = new QMenu{ more };
 		moreMenu->setObjectName(QStringLiteral("tourStopMoreMenu"));
 		moreMenu->setToolTipsVisible(true);
-		// [[BPR-2686]]. Pick new lines first, on every stop.
-		auto* const pickLines = moreMenu->addAction(EditPickLines->text(), EditPickLines, &QPushButton::click);
+		auto* const pickLines = moreMenu->addAction(QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::pick_lines)), this, [this] {
+			if (const auto* const stop = selected_stop(); stop != nullptr) {
+				choose_stop(stop->Id, core::tour_stop_choice::pick_lines);
+			}
+		});
 		pickLines->setObjectName(QStringLiteral("tourStopMorePickLines"));
-		pickLines->setToolTip(EditPickLines->toolTip());
-		moreMenu->addSeparator();
-		moreMenu->addAction(tr("Link selected lines"), addRelated, &QPushButton::click)->setToolTip(addRelated->toolTip());
-		moreMenu->addAction(tr("Unlink the chosen linked code"), removeRelated, &QPushButton::click)->setToolTip(tr("Choose a line under Linked code first."));
+		pickLines->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::pick_lines, false)));
 		connect(more, &QToolButton::clicked, moreMenu, [more, moreMenu] { moreMenu->popup(more->mapToGlobal(QPoint{ 0, more->height() })); });
 		sources->addWidget(more);
-		AddRelated    = addRelated;
-		RemoveRelated = removeRelated;
-		MoreButton    = more;
-		sources->addStretch(1);
-		fields->addWidget(StopActions);
+		MoreButton = more;
 		// [[BPR-2014]], owner look 2026-11-11 (session 5ea0ce22, `1d39ba1e`):
 		// "That text at the bottom is a giant waste of space. No one can or
 		// wants to read that." No hint under the tools: each says what it
@@ -4562,12 +4326,6 @@ namespace bpr::qt {
 				}
 			}
 		});
-		StopActions->yield(EditPickLines, false);
-		StopActions->yield(removeRelated, false);
-		connect(Related, &QListWidget::currentRowChanged, removeRelated, [this](const int aRow) { StopActions->want(RemoveRelated, aRow >= 0 && Mode == tour_editor_mode::document); });
-		Related->setToolTip(tr("Linked code. Double-click one to open it; choose one, then Unlink, to remove it. The stop's file and lines bring its own lines back."));
-		removeRelated->setToolTip(tr("Removes the linked code chosen in the list above. The code itself is not changed."));
-		connect(Related, &QListWidget::itemActivated, this, [this] { trigger(tour_editor_action::navigate_related); });
 		// The foot: its row, and the trash's question under it, as one item,
 		// so a proposal placed before the foot never comes between them.
 		auto* const foot = new QVBoxLayout;
@@ -4661,6 +4419,10 @@ namespace bpr::qt {
 		// holds them there when no reason shows.
 		nav->addWidget(AcceptReason, 100);
 		nav->addStretch(1);
+		// [[BPR-2687]]. The written stop's tools end the same row, at the
+		// explanation's right edge: trash, Cancel and Accept stay where they
+		// were, and the row of tools under the explanation is gone.
+		nav->addWidget(StopActions);
 		connect(complete, &QPushButton::clicked, this, [this] {
 			// An act on the stop on screen: a hidden Accept accepts nothing.
 			if (!Complete->isVisibleTo(this) || !isVisible()) {
@@ -4831,7 +4593,6 @@ namespace bpr::qt {
 			}
 			Body->clear();
 			Source->setText(tr("Select source in the comparison, then add a tour stop. You can keep writing the brief while source is unavailable."));
-			Related->clear();
 			Editing = { };
 			view_stop(core::tour_stop_view_event::open);
 			return;
@@ -4941,16 +4702,6 @@ namespace bpr::qt {
 			Previous->setText(row > 0 ? tr("Stop %1").arg(row) : tr("Previous"));
 			Next->setText(row + 1 < Outline->count() ? tr("Stop %1").arg(row + 2) : tr("Next"));
 		}
-		for (std::size_t index = 0; index < stop->Related.size(); ++index) {
-			if (static_cast<int>(index) >= Related->count()) {
-				Related->addItem(label(stop->Related[index]));
-			} else {
-				Related->item(static_cast<int>(index))->setText(label(stop->Related[index]));
-			}
-		}
-		while (Related->count() > static_cast<int>(stop->Related.size())) {
-			delete Related->takeItem(Related->count() - 1);
-		}
 		for (auto it = BodyDocuments.begin(); it != BodyDocuments.end();) {
 			if (std::ranges::find(Shown.Draft->Stops, it->first, &core::tour_stop::Id) == Shown.Draft->Stops.end()) {
 				delete it->second;
@@ -5004,8 +4755,9 @@ namespace bpr::qt {
 		const bool onRead  = focused != nullptr && (focused == EditStop || focused == StopReader->rendered_view());
 		Title->setVisible(writing);
 		Body->setVisible(writing);
-		// [[BPR-1936]]. Written: Cancel and Save at the foot, Pick new lines
-		// on the row ([[BPR-2686]]); the pencil and Ready, next give way.
+		// [[BPR-1936]]. Written: Cancel and Save at the foot, with Enhance
+		// and More on the same row ([[BPR-2687]]); the pencil and Ready, next
+		// give way.
 		SaveStop->setVisible(writing);
 		CancelStop->setVisible(writing);
 		// [[BPR-2676]]. The trash is the writer's at rest too. [[BPR-2679]]:
@@ -5013,15 +4765,9 @@ namespace bpr::qt {
 		RemoveStop->setVisible(writing || (writer() && Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading));
 		SaveStop->setDefault(writing);
 		// [[BPR-2013]], RFC-BPR-0106. At rest a stop is for reading and going:
-		// what changes it (Pick new lines, Enhance, its related sources)
-		// is offered only while it is written.
+		// what changes it (Enhance, and Pick new lines in More) is offered
+		// only while it is written.
 		StopActions->setVisible(writing);
-		Related->setVisible(writing && Related->count() > 0);
-		StopActions->want(EditPickLines, writing);
-		if (Retarget != nullptr) {
-			// The route's and More's menus offer it only while written too.
-			Retarget->setVisible(writing);
-		}
 		if (StopMagic != nullptr) {
 			StopMagic->setVisible(writing);
 		}
@@ -5961,9 +5707,6 @@ namespace bpr::qt {
 		// gives every part the one edge.
 		RouteColumn->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, 6);
 		Notices->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, document ? 0 : 4);
-		if (StopActions != nullptr) {
-			StopActions->want(RemoveRelated, document && Related->currentRow() >= 0);
-		}
 		// The title's line says the counts; the head card, the state alone.
 		Head->set_brief(document);
 		apply_face();
@@ -6067,7 +5810,6 @@ namespace bpr::qt {
 		if (Outline == nullptr || StopFields == nullptr) {
 			return;
 		}
-		Related->setVisible(Related->count() > 0);
 		// The explanation is as tall as what is written, 110 to 320 pixels,
 		// then it scrolls; the document it shows is the stop's own.
 		if (auto* const layout = Body->document()->documentLayout(); layout != nullptr) {
@@ -6628,7 +6370,6 @@ namespace bpr::qt {
 		QWidget::changeEvent(aEvent);
 		if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::PaletteChange) {
 			Source->setFont(code_font_of(font()));
-			Related->setFont(code_font_of(font()));
 			if (Source != nullptr && Source->text().startsWith(QStringLiteral("<a "))) {
 				paint_source_link();
 			}

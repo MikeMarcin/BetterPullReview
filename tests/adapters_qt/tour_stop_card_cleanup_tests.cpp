@@ -2,7 +2,7 @@
 // collapses by its number or its header's empty space without moving the
 // tour; it edits as the overview's
 // description does (the title wrapped and whole, no mode label, Cancel and
-// Save at the foot); Use selected lines lives only in the editor; Accept
+// Save at the foot); the written stop's tools share the foot's row; Accept
 // (RFC-BPR-0106, once Ready, next) is never a permanently disabled primary button; no file chip sits on the
 // rail and the open card has no empty band at its top; and every stop can be
 // removed, from its menu and from its card's trash. Pass a path prefix to save
@@ -207,11 +207,12 @@ auto main(int argc, char** argv) -> int
 		settle();
 	}
 
-	// AC4. Pick new lines ([[BPR-2686]]) only while the stop is written; Use
-	// selected lines keeps only its key, and that only while written.
-	auto* const useLines = editor->findChild<QPushButton*>(QStringLiteral("tourEditPickLines"));
-	expect(useLines != nullptr && !useLines->isVisible() && !editor->findChild<QAction*>(QStringLiteral("tourRetarget"))->isVisible(), "Pick new lines is not offered on a read stop, nor Use selected lines's key");
-	expect(editor->findChild<QPushButton*>(QStringLiteral("tourUseSelectedLines")) == nullptr, "no Use selected lines link");
+	// AC4. The stop's tools (Enhance, and More with Pick new lines) only
+	// while the stop is written ([[BPR-2687]]); no Use selected lines in any
+	// form.
+	auto* const tools = editor->findChild<QToolButton*>(QStringLiteral("tourStopMore"));
+	expect(tools != nullptr && !tools->isVisible(), "More is not offered on a read stop");
+	expect(editor->findChild<QPushButton*>(QStringLiteral("tourUseSelectedLines")) == nullptr && editor->findChild<QAction*>(QStringLiteral("tourRetarget")) == nullptr, "no Use selected lines link or key");
 
 	// AC5. Editing: the pencil goes, the title stays wrapped and whole, no mode
 	// label, Cancel and Save at the foot.
@@ -235,11 +236,8 @@ auto main(int argc, char** argv) -> int
 		}
 	}
 	expect(save->isVisible() && cancel->isVisible() && save->isDefault() && cancel->x() < save->x() && save->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "Cancel and Save at the card's foot, Save the default");
-	expect(useLines->isVisible() && useLines->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "written, Pick new lines is a quiet link under the explanation");
-	{
-		auto* const retarget = editor->findChild<QAction*>(QStringLiteral("tourRetarget"));
-		expect(retarget != nullptr && retarget->isVisible(), "and Use selected lines's key works while written");
-	}
+	expect(tools->isVisible() && tools->mapTo(card, QPoint{ }).x() > save->mapTo(card, QPoint{ }).x() && std::abs(tools->mapTo(card, QPoint{ 0, tools->height() / 2 }).y() - save->mapTo(card, QPoint{ 0, save->height() / 2 }).y()) <= 2,
+		   "written, More ends Save's row");
 	expect(!complete->isVisible(), "and no Accept while written");
 	if (!prefix.isEmpty()) {
 		expect(scroll.grab().save(prefix + QStringLiteral("card-edit.png")), "render saved");
