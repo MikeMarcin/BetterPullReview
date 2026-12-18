@@ -164,7 +164,7 @@ namespace {
 		}
 		expect(deferred, "the deferral runs in a later pass");
 
-		// [[BPR-NNNN]]. And not in the pass after it either: that pass is the
+		// [[BPR-2667]]. And not in the pass after it either: that pass is the
 		// input's and the due timers'. Counted in `processEvents` calls, one
 		// pass each, as a course's state wait spins them.
 		auto queuedIn   = 0;

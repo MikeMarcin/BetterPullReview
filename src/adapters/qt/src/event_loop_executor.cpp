@@ -15,7 +15,7 @@ namespace bpr::qt {
 
 	void event_loop_executor::post_after_input(std::function<void()> aTask)
 	{
-		// [[BPR-2660]], [[BPR-2661]], [[BPR-NNNN]]. Two posts, no timer.
+		// [[BPR-2660]], [[BPR-2661]], [[BPR-2667]]. Two posts, no timer.
 		//
 		// Qt never delivers a post in the pass that posted it, on any
 		// platform: each pass sends only the posts queued before it began.

@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2667"
 title: "0.6.0 build 178 Windows: the deferred first epoch handoff lands at a different pass than on macOS, and two courses fail"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release build 178 (09893c446), wind
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"application_header_source_navigation_large fails on macOS at 'accepted Review with no selected file disables command with reason' once the handoff lands two passes after the publication, as it does on Windows; it passes with the course's epoch wait in five runs, one of them jittered."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"application_worker_executor's new pass-count check fails against a single post (the deferral runs in the next pass) and passes with the two-post deferral; BPR-2661's checks still pass."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"macOS dev preset: application_feedback_response_across_windows_public_path, application_commit_filter_public_path, application_first_tab_comparison, both composition contracts, test_waits_contract and coding-format-check pass."}},{"criterion":"AC4","outcome":"pending","revision":"next 0.6.0 qualification","evidence":{"kind":"command","detail":"Windows Release suite containing this branch; application_feedback_response_across_windows_public_path's 60 s epoch wait was not reproduced off Windows."}}]
 ---
 
-# BPR-NNNN: the deferred first epoch handoff on Windows
+# BPR-2667: the deferred first epoch handoff on Windows
 
 ## Finding
 

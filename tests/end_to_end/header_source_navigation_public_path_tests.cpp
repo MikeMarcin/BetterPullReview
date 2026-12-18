@@ -135,7 +135,7 @@ int main(int aArgc, char** aArgv)
 	auto step  = app::detail::course_modality_step{ };
 	step.Needs = app::detail::course_surfaces{ .Comparison = true, .FilesDrawer = true };
 	wait_for_state([&] { return access::enter_course_modality(*application, step) != app::detail::course_modality_result::pending; }, "enters Review");
-	// [[BPR-NNNN]]. Review is accepted once its comparison epoch is: a large
+	// [[BPR-2667]]. Review is accepted once its comparison epoch is: a large
 	// review hands the epoch over after input, two passes after the Overview
 	// is published, and Review can settle before that. Until then the
 	// command names the catalogue as unavailable.
