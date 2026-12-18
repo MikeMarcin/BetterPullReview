@@ -209,8 +209,9 @@ namespace bpr::adapters::sqlite::detail {
 				// [[BPR-0661]]. The review-behaviour preferences, schema
 				// version 4. Each default is the behaviour the window had
 				// before the preference existed.
+				// [[BPR-2689]]: schema version 47 adds 3, Author.
 				+ "),open_modality INTEGER NOT NULL DEFAULT 0 "
-				  "CHECK(open_modality BETWEEN 0 AND 2),"
+				  "CHECK(open_modality BETWEEN 0 AND 3),"
 				  "continue_modality INTEGER NOT NULL DEFAULT 0 "
 				  "CHECK(continue_modality BETWEEN 0 AND 1),"
 				  "mark_read INTEGER NOT NULL DEFAULT 0 "
@@ -595,6 +596,13 @@ namespace bpr::adapters::sqlite::detail {
 				sql.resize(sql.find(cut));
 				sql += ") STRICT";
 			}
+			// [[BPR-2689]]. Before version 47 a pull request could not open
+			// in Author.
+			if (constexpr auto widened = std::string_view{ "CHECK(open_modality BETWEEN 0 AND 3)" }; aVersion < 47) {
+				if (const auto at = sql.find(widened); at != std::string::npos) {
+					sql.replace(at, widened.size(), "CHECK(open_modality BETWEEN 0 AND 2)");
+				}
+			}
 			return sql;
 		}
 		[[nodiscard]] auto schema_version_1() -> std::vector<std::string>
@@ -642,7 +650,10 @@ namespace bpr::adapters::sqlite::detail {
 				statements.push_back("INSERT INTO window_layout(" + windowColumns + ") SELECT " + windowColumns + " FROM old_window_layout");
 				statements.emplace_back("DROP TABLE old_window_layout");
 			}
-			statements.emplace_back(FlowSql);
+			// [[BPR-2689]]. Version 46 already holds its flow edits.
+			if (aVersion < 46) {
+				statements.emplace_back(FlowSql);
+			}
 			statements.push_back("UPDATE workbench_meta SET schema_format="
 								 + std::to_string(workbench_settings_schema_version) + " WHERE singleton=1");
 			return statements;
@@ -725,7 +736,10 @@ namespace bpr::adapters::sqlite::detail {
 			if (aColumn == "finish_review") {
 				return 7;
 			}
-			if (aColumn == "open_modality" || aColumn == "return_comparison" || aColumn == "drawer_filter"
+			if (aColumn == "open_modality") {
+				return static_cast<std::int64_t>(application::review_open_modality::author);
+			}
+			if (aColumn == "return_comparison" || aColumn == "drawer_filter"
 				|| aColumn == "home_quiet" || aColumn == "home_sort") {
 				return 2;
 			}
@@ -1045,7 +1059,9 @@ namespace bpr::adapters::sqlite::detail {
 			// RFC-BPR-0123 ([[BPR-2108]]): version forty-four adds Evaluate
 			// feedback's prompt, so forty-three is rebuilt too.
 			// Version 46 adds flow edits, preserving all 22 old columns until recovery.
-			if (*current < 0 || *current > 45) {
+			// [[BPR-2689]]: version 47 widens open_modality, so 46 is rebuilt
+			// too, its flow edits left in place.
+			if (*current < 0 || *current > 46) {
 				rollback();
 				return std::unexpected(failure::schema_mismatch);
 			}
@@ -1838,7 +1854,7 @@ namespace bpr::adapters::sqlite::detail {
 		}
 		const auto openModality = preference_of(
 			::sqlite3_column_int64(statement->Value, 7),
-			application::review_open_modality::last_used);
+			application::review_open_modality::author);
 		// [[BPR-1295]]. Column 8, continue_modality, is not read: a stored
 		// Read and a stored Review both mean Review now. open_modality 1 is
 		// Review under its new name.

@@ -97,7 +97,7 @@ namespace bpr::qt {
 		{
 			auto words = QStringList{ };
 			switch (aSetting) {
-			case core::review_setting::open_in:           words = { QObject::tr("Overview"), QObject::tr("Review"), QObject::tr("Last used") }; break;
+			case core::review_setting::open_in:           words = { QObject::tr("Overview"), QObject::tr("Review"), QObject::tr("Last used"), QObject::tr("Author") }; break;
 			case core::review_setting::mark_read:         words = { QObject::tr("By hand"), QObject::tr("When fully seen") }; break;
 			case core::review_setting::return_comparison: words = { QObject::tr("Whole PR"), QObject::tr("Since my last review"), QObject::tr("Since last upload") }; break;
 			case core::review_setting::comments_filter:   words = { QObject::tr("All"), QObject::tr("Unread"), QObject::tr("Unresolved") }; break;

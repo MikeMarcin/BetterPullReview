@@ -264,8 +264,8 @@ try {
 		authoredRow->RequestedTeams        = 3;
 		authoredRow->RequiredReviewPresent = std::make_shared<std::atomic<bool>>(true);
 		authoredRow->CheckFailed           = std::make_shared<std::atomic<bool>>(true);
-		// [[BPR-2196]]. Ready for review, as its Home row says: an owned
-		// draft would open in Author, not on the Overview read below.
+		// [[BPR-2196]]. Ready for review, as its Home row says. ([[BPR-2689]]:
+		// an owned draft no longer opens in Author either.)
 		options.ReviewSubmissionServer->DraftPullRequest = false;
 	}
 	options.Offline = std::make_shared<app::detail::github_offline_fixture>();

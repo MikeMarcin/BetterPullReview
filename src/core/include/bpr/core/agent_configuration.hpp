@@ -233,7 +233,7 @@ namespace bpr::core {
 	[[nodiscard]] auto stable_name(review_setting aSetting) noexcept -> std::string_view;
 
 	namespace review_choice_vocabulary {
-		inline constexpr auto open_in           = std::array<std::string_view, 3U>{ "overview", "review", "last_used" };
+		inline constexpr auto open_in           = std::array<std::string_view, 4U>{ "overview", "review", "last_used", "author" };
 		inline constexpr auto mark_read         = std::array<std::string_view, 2U>{ "by_hand", "when_fully_seen" };
 		inline constexpr auto return_comparison = std::array<std::string_view, 3U>{ "whole_pr", "since_last_review", "since_last_upload" };
 		inline constexpr auto comments_filter   = std::array<std::string_view, 3U>{ "all", "unread", "unresolved" };

@@ -233,6 +233,9 @@ namespace bpr::qt {
 			return review_modality::review;
 		case application::review_open_modality::last_used:
 			return LastUsedModality.value_or(review_modality::overview);
+		case application::review_open_modality::author:
+			// [[BPR-2689]]. Overview until the pull request is known to be
+			// the viewer's; `set_pull_request_author_case` then enters Author.
 		case application::review_open_modality::overview:
 			break;
 		}

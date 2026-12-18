@@ -2503,8 +2503,11 @@ namespace {
 		window.hide();
 	}
 
-	/// [[BPR-2196]]. My draft pull request opens in Author, with Ready for review as its handoff.
-	void test_my_draft_pull_request_opens_in_author()
+	/// [[BPR-2196]], [[BPR-2689]]. My draft pull request opens as Settings ›
+	/// Review says: on Overview by default, never switched to Author by its
+	/// load; in Author only when the setting says Author. Author keeps Ready
+	/// for review as its handoff.
+	void test_my_draft_pull_request_opens_as_the_setting_says()
 	{
 		intent_log           log;
 		qt::workbench_window window{
@@ -2526,30 +2529,52 @@ namespace {
 		overview.Number         = core::pull_request_number{ 8U };
 		overview.Draft          = true;
 		window.publish(overview);
+		// The window's opening, as Settings › Review's default says.
+		window.choose_modality(qt::review_modality::overview, core::workbench_modality_entry::enter);
 		process_events();
 		auto readied = std::optional<core::draft_state_change>{ };
 		window.set_draft_state_dispatch([&readied](const core::draft_state_change aChange) { readied = aChange; });
 		window.set_draft_state_offer(core::draft_state_change::ready_for_review);
 		window.set_pull_request_author_case(core::author_case::draft_pull_request);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::author, "my draft pull request opens in Author");
+		auto* const modality = window.modality();
+		expect(window.current_modality() == qt::review_modality::overview, "[[BPR-2689]]: my draft pull request stays on Overview, the setting's default");
+		expect(modality != nullptr && modality->button(qt::review_modality::author)->isVisibleTo(modality), "Author is offered beside it");
+		// Its read again, as a refresh reads it, still leaves it on Overview.
+		window.set_pull_request_author_case(std::nullopt);
+		window.set_pull_request_author_case(core::author_case::draft_pull_request);
+		process_events();
+		expect(window.current_modality() == qt::review_modality::overview, "a later read does not switch to Author");
+		window.choose_modality(qt::review_modality::author, core::workbench_modality_entry::choose);
+		process_events();
+		expect(window.current_modality() == qt::review_modality::author, "Author is entered when chosen");
 		auto* const handoff = window.local_draft()->create_button();
 		expect(handoff->text() == QStringLiteral("Ready for review") && handoff->isEnabled() && handoff->isVisibleTo(&window), "Ready for review at the right end of Author's bar");
 		handoff->click();
 		expect(readied == std::optional{ core::draft_state_change::ready_for_review }, "it asks for the draft-state change, as Overview's does");
 		window.choose_modality(qt::review_modality::overview, core::workbench_modality_entry::choose);
 		process_events();
-		// Another pull request of mine, and back: each reopens where it was left.
 		auto other   = overview;
 		other.Number = core::pull_request_number{ 9U };
 		window.publish(other);
 		window.set_pull_request_author_case(core::author_case::draft_pull_request);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::author, "the other draft opens in Author");
+		expect(window.current_modality() == qt::review_modality::overview, "another draft of mine opens on Overview too");
+		// [[BPR-2689]]. "A pull request opens in Author".
+		auto behaviour      = application::workbench_projection{ };
+		behaviour.Behaviour = application::review_behaviour_settings{ .OpenModality = application::review_open_modality::author };
+		window.publish(behaviour);
+		process_events();
 		window.publish(overview);
 		window.set_pull_request_author_case(core::author_case::draft_pull_request);
 		process_events();
-		expect(window.current_modality() == qt::review_modality::overview, "after that, a pull request reopens in the mode it was left in");
+		expect(window.current_modality() == qt::review_modality::author, "with Author set, my draft pull request opens in Author");
+		auto third   = overview;
+		third.Number = core::pull_request_number{ 10U };
+		window.publish(third);
+		window.set_pull_request_author_case(std::nullopt);
+		process_events();
+		expect(window.current_modality() == qt::review_modality::overview, "with Author set, anyone else's pull request opens on Overview");
 		window.hide();
 	}
 
@@ -20471,13 +20496,16 @@ namespace {
 			   "the rows start at the defaults, the behaviour the window had");
 		// [[BPR-1295]]. Overview, Review and Last used; no Read, and no
 		// "Continue review enters" row: Continue review enters Review.
+		// [[BPR-2689]]: and Author.
 		expect(window.findChild<QToolButton*>(QStringLiteral("openModalityRead")) == nullptr
 				   && window.findChild<QToolButton*>(QStringLiteral("continueModalityRead")) == nullptr
 				   && window.findChild<QToolButton*>(QStringLiteral("continueModalityReview")) == nullptr
 				   && button("openModalityReview")->text() == QStringLiteral("Review")
+				   && button("openModalityAuthor")->text() == QStringLiteral("Author")
 				   && button("openModalityOverview")->group() == button("openModalityLastUsed")->group()
-				   && button("openModalityOverview")->group()->buttons().size() == 3,
-			   "A pull request opens in offers Overview, Review and Last used, and Continue review has no row");
+				   && button("openModalityOverview")->group() == button("openModalityAuthor")->group()
+				   && button("openModalityOverview")->group()->buttons().size() == 4,
+			   "A pull request opens in offers Overview, Review, Last used and Author, and Continue review has no row");
 		button("openModalityReview")->click();
 		expect(records.size() == 1U && records.back() == application::review_behaviour_settings{ .OpenModality = application::review_open_modality::review },
 			   "choosing an option dispatches the whole record with that one change");
@@ -28464,7 +28492,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_collapsing_a_drawer_returns_space_to_the_centre", &test_collapsing_a_drawer_returns_space_to_the_centre);
 	runCase("test_strip_modalities_positions_and_account", &test_strip_modalities_positions_and_account);
 	runCase("test_author_is_the_owners_mode", &test_author_is_the_owners_mode);
-	runCase("test_my_draft_pull_request_opens_in_author", &test_my_draft_pull_request_opens_in_author);
+	runCase("test_my_draft_pull_request_opens_as_the_setting_says", &test_my_draft_pull_request_opens_as_the_setting_says);
 	runCase("test_the_window_title_names_the_open_pull_request", &test_the_window_title_names_the_open_pull_request);
 	runCase("test_title_row_settles_on_content_publication", &test_title_row_settles_on_content_publication);
 	runCase("test_strip_identity_stays_at_every_width", &test_strip_identity_stays_at_every_width);

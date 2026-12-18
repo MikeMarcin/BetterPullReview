@@ -293,6 +293,11 @@ namespace bpr::core {
 		return aOtherwise == author_mode::author && !aCase ? author_mode::overview : aOtherwise;
 	}
 
+	auto pull_request_opening_mode(const std::optional<author_case> aCase, const author_mode aSetting) noexcept -> author_mode
+	{
+		return aSetting == author_mode::author && !aCase ? author_mode::overview : aSetting;
+	}
+
 	auto stable_name(const discuss_refusal aRefusal) noexcept -> std::string_view
 	{
 		switch (aRefusal) {
