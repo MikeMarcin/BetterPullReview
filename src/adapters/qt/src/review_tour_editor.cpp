@@ -4469,29 +4469,33 @@ namespace bpr::qt {
 		auto* const sources = StopActions->row();
 		add_writing_button(Body, core::writing_hook::comment, sources);
 		StopMagic = StopFields->findChild<QPushButton*>(QStringLiteral("tourStopMagic"));
-		// [[BPR-1936]], owner: "'Use selected lines' is weird, I don't think
-		// it belongs outside of edit mode ... I also wonder if it's too
-		// prominent of a button for a niche task." Written, a quiet link after
-		// the drafting help sets the stop's lines from the code's selection;
-		// read, it is not offered. In a narrow card it waits behind More.
-		UseLines = new step_change{ tr("Use selected lines"), StopFields };
-		UseLines->setObjectName(QStringLiteral("tourUseSelectedLines"));
-		UseLines->setCursor(Qt::PointingHandCursor);
-		UseLines->setAccessibleName(tr("Use the lines selected in the code"));
-		UseLines->setToolTip(tr("Select lines in the code first. This stop then shows those lines instead (%1). No code is copied or changed.").arg(retarget->shortcut().toString(QKeySequence::NativeText)));
-		connect(UseLines, &QPushButton::clicked, this, [retarget] { retarget->trigger(); });
-		sources->addWidget(UseLines);
+		// [[BPR-2686]], owner on BPR-2679's look, 2026-12-18: the written
+		// stop's "Use selected lines" / "Link selected lines" pair is "pretty
+		// useless". Written, the quiet link after the drafting help is Pick
+		// new lines, the mode that says what to do over the code, on every
+		// stop, moved or not; read, it is not offered. In a narrow card it
+		// waits behind More, whose menu offers it first. Use selected lines
+		// keeps its key (`tourRetarget`); Link selected lines is More's.
+		EditPickLines = new step_change{ QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::pick_lines)), StopFields };
+		EditPickLines->setObjectName(QStringLiteral("tourEditPickLines"));
+		EditPickLines->setCursor(Qt::PointingHandCursor);
+		EditPickLines->setAccessibleName(tr("Pick new lines for this stop"));
+		EditPickLines->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::pick_lines, false)));
+		connect(EditPickLines, &QPushButton::clicked, this, [this] {
+			if (const auto* const stop = selected_stop(); stop != nullptr) {
+				choose_stop(stop->Id, core::tour_stop_choice::pick_lines);
+			}
+		});
+		sources->addWidget(EditPickLines);
 		Retarget = retarget;
 		// Owner look v002 of the editing tools: "I don't understand what these
 		// do or how to use these at all." Each says what it does to the stop,
-		// in the words of the hint under them, and its tooltip how to use it.
-		// Owner on the live build, 2026-11-11 ("buttons packed in like a clown
-		// car"): the two ways to use the code's selection are one kind of
-		// control, quiet links side by side; Enhance is the row's one button.
+		// and its tooltip how to use it. [[BPR-2686]]: Link selected lines is
+		// More's alone, never on the row; this hidden button is what its
+		// menu item presses.
 		QPushButton* const addRelated = new step_change{ tr("Link selected lines"), StopFields };
 		addRelated->setObjectName(QStringLiteral("tourAddRelated"));
-		addRelated->setCursor(Qt::PointingHandCursor);
-		sources->addWidget(addRelated);
+		addRelated->hide();
 		connect(addRelated, &QPushButton::clicked, this, [this] { trigger(tour_editor_action::add_related); });
 		addRelated->setToolTip(tr("Select lines in the code first. They are added under Linked code: other code the reader can open from this stop."));
 		auto* const removeRelated = button(tr("Unlink"), QStringLiteral("tourRemoveRelated"), sources, [this] {
@@ -4520,6 +4524,11 @@ namespace bpr::qt {
 		auto* const moreMenu = new QMenu{ more };
 		moreMenu->setObjectName(QStringLiteral("tourStopMoreMenu"));
 		moreMenu->setToolTipsVisible(true);
+		// [[BPR-2686]]. Pick new lines first, on every stop.
+		auto* const pickLines = moreMenu->addAction(EditPickLines->text(), EditPickLines, &QPushButton::click);
+		pickLines->setObjectName(QStringLiteral("tourStopMorePickLines"));
+		pickLines->setToolTip(EditPickLines->toolTip());
+		moreMenu->addSeparator();
 		moreMenu->addAction(tr("Link selected lines"), addRelated, &QPushButton::click)->setToolTip(addRelated->toolTip());
 		moreMenu->addAction(tr("Unlink the chosen linked code"), removeRelated, &QPushButton::click)->setToolTip(tr("Choose a line under Linked code first."));
 		connect(more, &QToolButton::clicked, moreMenu, [more, moreMenu] { moreMenu->popup(more->mapToGlobal(QPoint{ 0, more->height() })); });
@@ -4553,10 +4562,7 @@ namespace bpr::qt {
 				}
 			}
 		});
-		StopActions->yield(UseLines, false);
-		// Owner look v002: Link selected lines is named in the hint, so it is
-		// on the row in the route too while there is room; More keeps it after.
-		StopActions->yield(addRelated, true);
+		StopActions->yield(EditPickLines, false);
 		StopActions->yield(removeRelated, false);
 		connect(Related, &QListWidget::currentRowChanged, removeRelated, [this](const int aRow) { StopActions->want(RemoveRelated, aRow >= 0 && Mode == tour_editor_mode::document); });
 		Related->setToolTip(tr("Linked code. Double-click one to open it; choose one, then Unlink, to remove it. The stop's file and lines bring its own lines back."));
@@ -4998,8 +5004,8 @@ namespace bpr::qt {
 		const bool onRead  = focused != nullptr && (focused == EditStop || focused == StopReader->rendered_view());
 		Title->setVisible(writing);
 		Body->setVisible(writing);
-		// [[BPR-1936]]. Written: Cancel and Save at the foot, Use selected
-		// lines by the location; the pencil and Ready, next give way.
+		// [[BPR-1936]]. Written: Cancel and Save at the foot, Pick new lines
+		// on the row ([[BPR-2686]]); the pencil and Ready, next give way.
 		SaveStop->setVisible(writing);
 		CancelStop->setVisible(writing);
 		// [[BPR-2676]]. The trash is the writer's at rest too. [[BPR-2679]]:
@@ -5007,11 +5013,11 @@ namespace bpr::qt {
 		RemoveStop->setVisible(writing || (writer() && Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading));
 		SaveStop->setDefault(writing);
 		// [[BPR-2013]], RFC-BPR-0106. At rest a stop is for reading and going:
-		// what changes it (Use selected lines, Enhance, its related sources)
+		// what changes it (Pick new lines, Enhance, its related sources)
 		// is offered only while it is written.
 		StopActions->setVisible(writing);
 		Related->setVisible(writing && Related->count() > 0);
-		StopActions->want(UseLines, writing);
+		StopActions->want(EditPickLines, writing);
 		if (Retarget != nullptr) {
 			// The route's and More's menus offer it only while written too.
 			Retarget->setVisible(writing);
@@ -5130,7 +5136,11 @@ namespace bpr::qt {
 			// idea what to do. The window says the mode over the code, with
 			// the stop, what to do, Use these lines and Cancel
 			// (`picking_lines`); the code's menu still offers the lines too.
-			go_to_stop(aStop);
+			// [[BPR-2686]]. From the written stop's own row it stays as it
+			// is written, unsaved words and all.
+			if (stop_being_written() != aStop) {
+				go_to_stop(aStop);
+			}
 			{
 				const auto resting = StopView.Mode != core::tour_stop_view_mode::edit;
 				begin_stop_edit();
@@ -5797,12 +5807,21 @@ namespace bpr::qt {
 		// comes back. An unwritten stop opens to be written there, as ever.
 		if (follow) {
 			WrittenWhenLeft = StopView.Mode == core::tour_stop_view_mode::edit ? StopView.Stop : core::tour_stop_id{ };
+			// [[BPR-2686]]. Cancel, back in the tab, still puts back the stop
+			// as its edit began, not as it was when the code came in front.
+			if (WrittenWhenLeft.value() != 0U && EditOrigin && EditOrigin->Stop == WrittenWhenLeft) {
+				OriginWhenLeft = EditOrigin;
+			}
 		}
 		const auto resume = !follow && WrittenWhenLeft.value() != 0U && selected_stop() != nullptr && selected_stop()->Id == WrittenWhenLeft;
 		StopView          = { };
+		if (resume && OriginWhenLeft && OriginWhenLeft->Stop == WrittenWhenLeft) {
+			EditOrigin = OriginWhenLeft;
+		}
 		view_stop(resume ? core::tour_stop_view_event::begin_edit : core::tour_stop_view_event::open);
 		if (!follow) {
 			WrittenWhenLeft = { };
+			OriginWhenLeft.reset();
 		}
 		UndoStructure->setEnabled(writer() && Shown.CanUndo);
 		RedoStructure->setEnabled(writer() && Shown.CanRedo);
@@ -5942,9 +5961,7 @@ namespace bpr::qt {
 		// gives every part the one edge.
 		RouteColumn->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, 6);
 		Notices->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, document ? 0 : 4);
-		// Link selected lines is on the row in both places while there is room.
 		if (StopActions != nullptr) {
-			StopActions->want(AddRelated, true);
 			StopActions->want(RemoveRelated, document && Related->currentRow() >= 0);
 		}
 		// The title's line says the counts; the head card, the state alone.

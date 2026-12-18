@@ -300,7 +300,7 @@ namespace {
 		expect(plan_tour_line_pick(tour, tour_stop_id{ 2U }, std::nullopt)->Was == "It was at src/item.cpp:4-6; its code changed in the push.", "a changed stop");
 		expect(plan_tour_line_pick(tour, tour_stop_id{ 4U }, std::nullopt)->Was == "It is at src/item.cpp:4-6 now.", "a stop that only wants other lines");
 		expect(!plan_tour_line_pick(tour, tour_stop_id{ 9U }, std::nullopt), "no mode for a stop not in the tour");
-		expect(tour_stop_choice_detail(tour_stop_choice::pick_lines, true) == "Opens this stop's file at the new head and asks for its lines there. Cancel leaves the stop as it is.", "Pick new lines says what it opens");
+		expect(tour_stop_choice_detail(tour_stop_choice::pick_lines, true) == "Opens this stop's file and asks for its new lines there. The stop keeps its words; Cancel leaves it as it is.", "Pick new lines says what it opens");
 	}
 }
 
