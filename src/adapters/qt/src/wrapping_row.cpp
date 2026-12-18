@@ -1,5 +1,7 @@
 #include "wrapping_row.hpp"
 
+#include <QMargins>
+#include <QRect>
 #include <QWidget>
 
 #include <algorithm>
@@ -20,6 +22,21 @@ namespace bpr::qt::detail {
 		[[nodiscard]] auto height_at(const QLayoutItem& aItem, const int aWidth) -> int
 		{
 			return aItem.hasHeightForWidth() ? aItem.heightForWidth(aWidth) : aItem.sizeHint().height();
+		}
+
+		/// What a widget paints outside the rect it is laid out by. The macOS
+		/// style lays a push button out by its bezel and paints its shadow
+		/// below that ([[BPR-2692]]); a widget item's geometry is that layout
+		/// rect, its widget's the whole one.
+		[[nodiscard]] auto overhang(const QLayoutItem& aItem) -> QMargins
+		{
+			const auto* const widget = aItem.widget();
+			if (widget == nullptr) {
+				return { };
+			}
+			const auto laid  = aItem.geometry();
+			const auto whole = widget->geometry();
+			return QMargins{ std::max(laid.left() - whole.left(), 0), std::max(laid.top() - whole.top(), 0), std::max(whole.right() - laid.right(), 0), std::max(whole.bottom() - laid.bottom(), 0) };
 		}
 	} // namespace
 
@@ -68,6 +85,21 @@ namespace bpr::qt::detail {
 
 	auto wrapping_row::heightForWidth(const int aWidth) const -> int { return arrange(QRect{ 0, 0, aWidth, 0 }, false); }
 
+	auto wrapping_row::effective_margins() const -> QMargins
+	{
+		// A box layout makes the same room on macOS: a row of buttons at the
+		// edge of a container with no margin is otherwise cut where each
+		// paints past its layout rect, "Check Again" without its lower edge.
+		auto margins = contentsMargins();
+		for (const auto* const item : Items) {
+			if (!item->isEmpty()) {
+				const auto over = overhang(*item);
+				margins         = QMargins{ std::max(margins.left(), over.left()), std::max(margins.top(), over.top()), std::max(margins.right(), over.right()), std::max(margins.bottom(), over.bottom()) };
+			}
+		}
+		return margins;
+	}
+
 	auto wrapping_row::minimumSize() const -> QSize
 	{
 		auto size = QSize{ };
@@ -76,7 +108,7 @@ namespace bpr::qt::detail {
 				size = size.expandedTo(item->minimumSize());
 			}
 		}
-		const auto margins = contentsMargins();
+		const auto margins = effective_margins();
 		return size + QSize{ margins.left() + margins.right(), margins.top() + margins.bottom() };
 	}
 
@@ -92,7 +124,7 @@ namespace bpr::qt::detail {
 				++shown;
 			}
 		}
-		const auto margins = contentsMargins();
+		const auto margins = effective_margins();
 		return QSize{ width + (std::max(shown, 1) - 1) * HorizontalSpacing + margins.left() + margins.right(), height + margins.top() + margins.bottom() };
 	}
 
@@ -104,7 +136,7 @@ namespace bpr::qt::detail {
 
 	auto wrapping_row::arrange(const QRect& aRect, const bool aPlace) const -> int
 	{
-		const auto margins = contentsMargins();
+		const auto margins = effective_margins();
 		const auto area    = aRect.marginsRemoved(margins);
 		const auto width   = std::max(area.width(), 0);
 		auto       items   = std::vector<placed>{ };
