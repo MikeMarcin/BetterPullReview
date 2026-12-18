@@ -204,3 +204,7 @@ the worktree made for it and shows that worktree in Author.
 - While one file stays in front, the window asks again for its progress at
   most four times when the pull request's own selection is read again behind
   the worktree; after that the track rests until another file is picked.
+
+## Owner verdict
+
+Attended session `99cec4027df199ec36233bcc31ebd7bf` (state `~/.mask/attended-review/owner-review-20261218-bpr2684-published-not-local-v001`), handed back 2026-12-18. All three candidates accepted: `published-1-file-progress`, `published-2-not-local`, `local-3-chip`. Host stopped; frozen root removed.
