@@ -599,6 +599,19 @@ Review, and from Overview or Discuss the file is read in Review. Author's
 left drawer has **Files**, **Search** and **This update**, opening on This
 update; its Edit view stands where the comparison stands, under the tabs.
 
+The Edit view numbers its file's lines and finds and replaces in it
+([[BPR-2672]]; the owner, 2026-12-18: "In Author mode, edit file on disk
+doesn't have line numbers. Doesn't have find and replace or just find in
+file."). The gutter is a review pane's: the code font, the theme's gutter
+colours, and the comparison's marks at its edge. **Find** (Cmd+F, Ctrl+F)
+opens the pane's Find bar over the file: a count, every match marked, the
+one in front selected, Next and Previous wrapping, Match Case and Whole
+Word, Escape to close. **Find and Replace** (Option-Cmd-F; Ctrl+H on Windows
+and Linux), or the chevron on the bar, adds the replacement with **Replace**
+and **Replace All**; each is one step of the editor's undo, and nothing is
+written until Save. A file that cannot be edited can be found in and not
+replaced in. Regular expressions are not offered there.
+
 The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
 the first look on 2026-12-15: "And why does this feedback document table
 follow me out of author into discuss and review? I can't even figure out how

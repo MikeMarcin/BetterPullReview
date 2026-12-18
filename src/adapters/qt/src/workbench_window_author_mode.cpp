@@ -19,6 +19,7 @@
 #include "bpr/qt/author_description_editor.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
@@ -348,6 +349,11 @@ namespace bpr::qt {
 			&& ReviewViewPicker->view() == review_view::edit;
 	}
 
+	auto workbench_window::edit_view_in_front() const -> bool
+	{
+		return !ReportShown && !TourShown && LocalEditHolder != nullptr && local_edit_shown();
+	}
+
 	void workbench_window::place_document_column()
 	{
 		if (ComparisonSurface == nullptr) {
@@ -365,6 +371,12 @@ namespace bpr::qt {
 		}
 		// [[BPR-2674]]. The line over the code stands aside for a document.
 		present_author_source();
+		// [[BPR-2672]]. The Edit view's Find closes with the view, and Find's
+		// actions follow the page in front.
+		if (!editing && LocalDraft != nullptr && LocalDraft->edit_find()->shown()) {
+			LocalDraft->edit_find()->close(false);
+		}
+		update_source_find_actions();
 	}
 
 	void workbench_window::open_local_draft_mode()

@@ -5001,8 +5001,15 @@ function(bpr_verify_app_source_tree app_source_root)
     # present_review_comment_holds), so Ask the agent follows the setup.
     # Presentation only; no grant, provider, credential, transport, mutation
     # or publication path changes.
+    # [[BPR-2672]] reseal over BPR-2668. main.cpp's tests-on author look
+    # gains --attended-local-draft-edit PATH: once the worktree is read it
+    # opens PATH in Author's Edit view (open_local_file, the view picker's
+    # Edit segment) and prints ATTENDED_LOCAL_DRAFT_EDIT_SHOWN. It types,
+    # finds, replaces and writes nothing. Tests-on look only; no grant,
+    # provider, credential, transport, mutation or publication path changes;
+    # the other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "040d9c8158fd5caa8e21807193a8628ad9f5edfe0552e19b91bf5b6420b00670"
+        "8dcc7ddf001e9c5984c26bd5d476da6fa7422cbb994779808082653ff8b77317"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

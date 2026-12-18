@@ -31,6 +31,7 @@ add_library(
         src/workbench_window_feedback_response.cpp
         src/feedback_parts.cpp
         src/report_page_find.cpp
+        src/editor_find.cpp
         src/workbench_window_replies.cpp
         src/replies_sheet.cpp
         src/author_description_editor.cpp
