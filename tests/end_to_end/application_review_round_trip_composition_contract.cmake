@@ -4993,8 +4993,16 @@ function(bpr_verify_app_source_tree app_source_root)
     # tick, once Qt has delivered the worktree row's queued show. Tests-on
     # look only; no grant, provider, credential, transport, mutation or
     # publication path changes.
+    # [[BPR-2668]] reseal over ff68b5fce. window_quick_ask.cpp's Agent tab
+    # availability observer also calls
+    # window_unattachable_comment.cpp's observe_placement_agent_readiness:
+    # when the agent's readiness changes, the drawer's unattachable warning
+    # and the review's holds are decided again (present_filtered_comment,
+    # present_review_comment_holds), so Ask the agent follows the setup.
+    # Presentation only; no grant, provider, credential, transport, mutation
+    # or publication path changes.
     set(bpr_expected_production_app_manifest_digest
-        "6f43fb905403ef5e53dff4030510ee7ffa0c48164c6d472612c05ca21e0cae3f"
+        "040d9c8158fd5caa8e21807193a8628ad9f5edfe0552e19b91bf5b6420b00670"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

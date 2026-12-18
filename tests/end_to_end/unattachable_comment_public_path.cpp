@@ -20,10 +20,12 @@
 ///   its own backdrop with Move and Post, and no Add single comment or Start a
 ///   review; neither key nor Publish sends it; Move takes its words to the
 ///   nearest changed line, where Start a review is offered again;
-/// - writes a comment on the far line: no Move, but Place nearby and Post on
-///   file, on one row; Place nearby sends one turn, the Fixture agent names a
-///   line, the core checks it and the comment moves there; a second comment
-///   the agent finds no line for stays where it was and says so;
+/// - writes a comment on the far line while the agent's setup is open, then
+///   presses Check it works ([[BPR-2668]]: Place nearby comes once the agent
+///   is ready, not with the next line chosen): no Move, but Place nearby and
+///   Post on file, on one row; Place nearby sends one turn, the Fixture agent
+///   names a line, the core checks it and the comment moves there; a second
+///   comment the agent finds no line for stays where it was and says so;
 /// - [[BPR-2457]] Post on file then makes that comment a file comment in the
 ///   review in progress, posting nothing;
 /// - submits the review with the moved comments at their new lines and the
@@ -67,6 +69,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QStyleHints>
 #include <QTemporaryDir>
 
@@ -202,6 +205,24 @@ namespace {
 	{
 		const auto& draft = aWindow.review_editor()->shown_draft();
 		return draft ? std::optional{ draft->Anchor.Line } : std::nullopt;
+	}
+
+	/// Waits for Place nearby on the drawer's warning. Its reason is read when
+	/// the wait ends: the agent's setup, and what the warning offers instead.
+	void wait_for_ask(const qt::workbench_window& aWindow, const std::string& aMessage)
+	{
+		if (e2e::wait_until_plain([&] { return card_child(aWindow, QStringLiteral("threadDraftUnattachableAsk")) != nullptr; }, e2e::extended_agent_budget)) {
+			return;
+		}
+		auto offered = std::string{ };
+		for (const auto* const name : { "Move", "Post" }) {
+			if (card_child(aWindow, QStringLiteral("threadDraftUnattachable") + QString::fromLatin1(name)) != nullptr) {
+				offered += std::string{ " " } + name;
+			}
+		}
+		const auto warned = card_child<QWidget>(aWindow, QStringLiteral("threadDraftUnattachable")) != nullptr;
+		throw std::runtime_error{ aMessage + ": the warning is " + (warned ? "shown, offering" + (offered.empty() ? std::string{ " nothing" } : offered) : std::string{ "not shown" })
+								  + "; " + e2e::agent_setup_facts(aWindow) };
 	}
 } // namespace
 
@@ -367,10 +388,38 @@ auto main(int argc, char** argv) -> int
 		card_child(*window, QStringLiteral("threadReviewDraft"))->click();
 		wait([&] { return window->review_editor()->shown_draft() && core::pending_in_review(*window->review_editor()->shown_draft()); }, "the moved comment joins the review");
 
-		// Far from every hunk: the agent places it.
+		// Far from every hunk: the agent places it. The comment is written
+		// while the agent's setup is open, so the agent is not ready, as when
+		// a session's own Check still runs after a relaunch (0.6.0 build 178,
+		// Windows). Check it works is pressed after: Place nearby comes once
+		// the agent is ready, not with the next line chosen.
 		const auto agentBody = QStringLiteral("question: Is this still needed?");
+		window->open_agent_setup();
+		wait([&] { return window->agent_tab()->setup_readiness() != qt::agent_setup_readiness::ready; }, "with its setup open, the agent is not ready");
 		write(*window, far, agentBody);
-		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachableAsk")) != nullptr; }, "far from a change, Ask the agent is offered");
+		expect(window->agent_tab()->setup_readiness() != qt::agent_setup_readiness::ready, "the far comment is written while the agent is not ready: " + e2e::agent_setup_facts(*window));
+		// Check it works, unless a Check the session began itself ends the
+		// setup first.
+		window->open_agent_setup();
+		const auto offered = [&]() -> QPushButton* {
+			auto* const check = window->agent_setup()->findChild<QPushButton*>(QStringLiteral("agentSetupCheck"));
+			return check != nullptr && check->isVisible() && check->isEnabled() ? check : nullptr;
+		};
+		wait([&] { return offered() != nullptr || window->agent_tab()->setup_readiness() == qt::agent_setup_readiness::ready; }, "the setup offers Check it works");
+		if (auto* const check = offered(); check != nullptr && window->agent_tab()->setup_readiness() != qt::agent_setup_readiness::ready) {
+			check->click();
+		}
+		if (const auto failure = e2e::finish_agent_setup(*window, e2e::agent_setup_first_check::session, "fixture agent")) {
+			throw std::runtime_error{ *failure };
+		}
+		// Back to the comment's drawer.
+		window->tray_tabs()->setCurrentIndex(0);
+		wait_for_ask(*window, "far from a change, Ask the agent is offered");
+		wait([&] {
+			auto* const shown = card_child(*window, QStringLiteral("threadDraftUnattachableAsk"));
+			return shown != nullptr && shown->isVisible();
+		},
+			 "the comment's drawer is shown again");
 		expect(card_child(*window, QStringLiteral("threadDraftUnattachableMove")) == nullptr, "and no Move");
 		auto* const ask = card_child(*window, QStringLiteral("threadDraftUnattachableAsk"));
 		expect(ask->text() == QStringLiteral("Place nearby"), "the agent's action is Place nearby: " + ask->text().toStdString());
@@ -397,7 +446,7 @@ auto main(int argc, char** argv) -> int
 		// The agent finds no line: nothing moves, and the comment says so.
 		const auto noneBody = QStringLiteral("note: FIXTURE_PLACE_NONE about the whole file.");
 		write(*window, far, noneBody);
-		wait([&] { return card_child(*window, QStringLiteral("threadDraftUnattachableAsk")) != nullptr; }, "Ask is offered again");
+		wait_for_ask(*window, "Ask is offered again");
 		card_child(*window, QStringLiteral("threadDraftUnattachableAsk"))->click();
 		wait([&] {
 			auto* const outcome = card_child<QLabel>(*window, QStringLiteral("threadDraftUnattachableOutcome"));

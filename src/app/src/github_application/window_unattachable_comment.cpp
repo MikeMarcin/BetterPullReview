@@ -39,6 +39,22 @@ namespace bpr::app {
 #endif
 	}
 
+	void github_application::implementation::observe_placement_agent_readiness()
+	{
+		if (Closing || Window == nullptr) {
+			return;
+		}
+		// A session's own Check can begin, and end, after a comment far from
+		// every change is written: its warning was decided without the agent
+		// and is decided again now.
+		const auto ready = agent_ready_now();
+		if (std::exchange(PlacedWithAgentReady, ready) == ready) {
+			return;
+		}
+		present_filtered_comment();
+		present_review_comment_holds();
+	}
+
 	auto github_application::implementation::occupied_lines(const core::source_line_ref& aAnchor, const std::optional<core::review_draft_id> aExcept) const -> std::vector<std::uint32_t>
 	{
 		auto lines = std::vector<std::uint32_t>{ };
