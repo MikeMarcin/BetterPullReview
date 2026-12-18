@@ -8,7 +8,7 @@ depends_on: []
 priority: "P2"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"feature","reservation":"docs/issues/_reservations/BPR-2673--BPR-2673--f7f64b600e98.json","found_by":"owner, 2026-12-18: \"In Author mode, I expect to be able to reveal in Finder to browse to the file when working with a local workspace. Or the equivalent on Windows like Show in Explorer, and whatever they call it on Ubuntu.\"","related_cards":["BPR-2287","BPR-2642","BPR-2062"],"related_rfcs":["RFC-BPR-0113","RFC-BPR-0054"]}
-acceptance: []
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "fdcfdb7d6", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_file_manager_reveal$'", "detail": "Passes: the three platform words; offer refused for no worktree, a deleted file and every unsafe path; root plus path in each platform's separators (drive, UNC, / roots); and each launch's exact arguments: open -R, <Windows>\\\\explorer.exe /select,\"item\", dbus-send ShowItems with a percent-encoded address and the containing-folder fallback. Windows and Linux are verified by these arguments only."}}, {"criterion": "AC2", "outcome": "pass", "revision": "fdcfdb7d6", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_file_reveal_host$'", "detail": "Passes on a real folder through the shipped workspace source with a recording stub file manager (nothing launched): file, folder and worktree root revealed with the core's plan; missing, out-of-root, relative root, no worktree, a folder link out, the link itself and a file link inside each refused with their reason and no launch (links were made, not skipped); a failed launch reports its words; nothing published after shutdown."}}, {"criterion": "AC3", "outcome": "pass", "revision": "fdcfdb7d6", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_file_reveal_menu$'", "detail": "Passes in the real window for finder, explorer and freedesktop: branch menu (worktree folder, empty path), Files tree beside Copy Relative Path, This update file and folder rows, and the draft file's tab each show Reveal in Finder / Show in Explorer / Show in File Manager and send the worktree path; a deleted file has no menu; no host or no worktree offers none."}}]
 ---
 
 # BPR-2673: Reveal Author's local file or worktree in the file manager
@@ -74,17 +74,23 @@ arguments only.
 
 ## Status
 
-Paused: the shared disk fell below 5 GiB (4.7 GiB free) while the first
-targeted build waited for a jobserver token, so building stopped as
-instructed. Nothing has been compiled yet. Passing so far without a build:
-`architecture_boundaries` and `core_dependency_boundary` (0 violations),
-`architecture_boundary_contract` (190 tests OK, every rule covered, with a
-new case for `arch.file-manager-launcher`), clang-format 22 on every changed
-C++ file, and the documentation gate (`DOCUMENTATION_OK`).
+AC1 to AC3 pass at the merge `fdcfdb7d6` (main `7e47284ec` merged in; the
+RFC-BPR-0113 conflict kept both 2026-12-18 amendments). Also passing there:
+clang-tidy 22 with warnings as errors on the nine changed production
+sources, clang-format 22, both architecture gates, the architecture
+contract (190 cases), and the documentation gate.
 
-Next: with disk restored, `cmake --build --preset dev --target
-test_better_pull_review_file_manager_reveal_core_tests test_file_reveal_host
-test_file_reveal_menu`, run the three ctest rows, build the composition,
-reseal `application_review_round_trip_composition_contract`'s app digest,
-run tidy on the changed sources and the documentation gate, then record
-evidence and move this card to 60-done.
+AC4 is partly open. The composition contract's source checks pass when run
+directly (`cmake -P` with no application): the full application, production
+manifest and mutation digests are unchanged, because the new launcher and
+`local_draft_desktop` sit outside the pinned production manifest. The
+contract's source inventory now lists `src/file_manager_launcher.{cpp,hpp}`
+with a note. The application run itself is pending. The build compiled
+441 of 453 steps, including `local_draft_desktop.cpp` and the launcher, and
+was stopped by PID when free disk fell to 4.3 GiB (2.6 GiB at its lowest)
+while the composition was being built.
+
+Next: with at least about 4 GiB of headroom above the floor, run
+`cmake --build --preset dev --target app_better_pull_review`, then
+`ctest --preset dev -R '^application_review_round_trip_composition_contract$'`,
+record AC4 and move this card to 60-done.
