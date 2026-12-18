@@ -17,15 +17,16 @@ namespace bpr::qt {
 
 		/// \brief Where the Updates line's history keys act: the epoch control
 		/// binds them with widget-with-children scope.
-		constexpr auto in_updates = std::string_view{ "In the Updates control" };
-		constexpr auto in_code    = std::string_view{ "In a code pane" };
-		constexpr auto in_files   = std::string_view{ "In Overview's files" };
-		constexpr auto in_draft   = std::string_view{ "In a comment draft" };
-		constexpr auto in_query   = std::string_view{ "In the Find query" };
-		constexpr auto in_results = std::string_view{ "In Find in files' results" };
-		constexpr auto in_pending = std::string_view{ "In Finish your review's comments" };
-		constexpr auto in_outline = std::string_view{ "In the tour outline" };
-		constexpr auto in_editor  = std::string_view{ "In the tour editor" };
+		constexpr auto in_updates   = std::string_view{ "In the Updates control" };
+		constexpr auto in_code      = std::string_view{ "In a code pane" };
+		constexpr auto in_files     = std::string_view{ "In Overview's files" };
+		constexpr auto in_draft     = std::string_view{ "In a comment draft" };
+		constexpr auto in_query     = std::string_view{ "In the Find query" };
+		constexpr auto in_results   = std::string_view{ "In Find in files' results" };
+		constexpr auto in_pending   = std::string_view{ "In Finish your review's comments" };
+		constexpr auto in_outline   = std::string_view{ "In the tour outline" };
+		constexpr auto in_editor    = std::string_view{ "In the tour editor" };
+		constexpr auto in_edit_view = std::string_view{ "In Author's Edit view" };
 
 		// [[BPR-1678]]. The Files and Repositories drawers' second keys,
 		// for automation: their first keys' 1 and R with the platform's command
@@ -123,6 +124,13 @@ namespace bpr::qt {
 #else
 			shortcut_entry{ .Command = command::find_next, .Group = find, .Binding = bound, .Title = "Next match", .Keys = "F3", .Objects = "sourceFindNextAction;desktopSourceFindNextAction" },
 			shortcut_entry{ .Command = command::find_previous, .Group = find, .Binding = bound, .Title = "Previous match", .Keys = "Shift+F3", .Objects = "sourceFindPreviousAction;desktopSourceFindPreviousAction" },
+#endif
+		// [[BPR-2672]]. Option-Command-F on macOS, as its editors have it;
+		// Ctrl+H elsewhere. Acts in Author's Edit view alone.
+#if defined(Q_OS_MACOS)
+			shortcut_entry{ .Command = command::find_replace, .Group = find, .Binding = bound, .Title = "Find and replace in the file", .Place = in_edit_view, .Keys = "Ctrl+Alt+F", .Objects = "sourceReplaceAction;desktopSourceReplaceAction" },
+#else
+			shortcut_entry{ .Command = command::find_replace, .Group = find, .Binding = bound, .Title = "Find and replace in the file", .Place = in_edit_view, .Keys = "Ctrl+H", .Objects = "sourceReplaceAction;desktopSourceReplaceAction" },
 #endif
 			shortcut_entry{ .Command = command::find_in_files, .Group = find, .Binding = bound, .Title = "Find in files", .Keys = "Ctrl+Shift+F", .Objects = "sourceFilesAction;desktopSourceFilesAction" },
 			shortcut_entry{ .Command = command::next_result, .Group = find, .Binding = bound, .Title = "Next result in files", .Keys = "F4", .Objects = "sourceFilesNextAction;desktopSourceFilesNextAction" },

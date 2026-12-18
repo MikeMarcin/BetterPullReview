@@ -3058,6 +3058,9 @@ namespace bpr::qt {
 		/// comparison. One place, so the three never disagree.
 		void               place_document_column();
 		[[nodiscard]] auto local_edit_shown() const -> bool;
+		/// \brief [[BPR-2672]]. Author's Edit view stands in the document
+		/// column: Edit is picked and no report or tour is in front of it.
+		[[nodiscard]] auto edit_view_in_front() const -> bool;
 		/// \brief The mode a local draft's code is read in when a person
 		/// asks for it now (`core::local_code_mode`).
 		[[nodiscard]] auto local_code_modality() const -> review_modality;
@@ -4564,16 +4567,18 @@ namespace bpr::qt {
 		QColor                                    GoToLineRightFill;
 		QColor                                    GoToLineInk;
 		std::array<QAction*, 3>                   SourceFindActions{ };
-		std::array<QAction*, 3>                   SourceFilesActions{ };
-		source_search_panel*                      SearchPanel    = nullptr;
-		QTabWidget*                               FileSearchTabs = nullptr;
-		std::function<void(source_find_gesture)>  PrSearchDispatch;
-		bool                                      SearchWasCollapsed = false;
-		int                                       SearchPreviousTab  = 0;
-		void                                      update_source_find_actions();
-		std::optional<core::code_font_settings>   CodeZoom;
-		void                                      dispatch_code_zoom(core::code_zoom_step aStep);
-		void                                      apply_code_zoom();
+		/// [[BPR-2672]]. View > Find > Find and Replace: the Edit view's file.
+		QAction*                                 SourceReplaceAction = nullptr;
+		std::array<QAction*, 3>                  SourceFilesActions{ };
+		source_search_panel*                     SearchPanel    = nullptr;
+		QTabWidget*                              FileSearchTabs = nullptr;
+		std::function<void(source_find_gesture)> PrSearchDispatch;
+		bool                                     SearchWasCollapsed = false;
+		int                                      SearchPreviousTab  = 0;
+		void                                     update_source_find_actions();
+		std::optional<core::code_font_settings>  CodeZoom;
+		void                                     dispatch_code_zoom(core::code_zoom_step aStep);
+		void                                     apply_code_zoom();
 		/// The text zoom's sink, the accepted interface record, and the pill
 		/// that reports a step over the text it scaled.
 		std::function<void(core::zoom_step)>  TextZoomDispatch;

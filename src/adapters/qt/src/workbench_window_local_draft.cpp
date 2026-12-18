@@ -10,6 +10,7 @@
 #include "bpr/core/local_presentation.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -318,6 +319,8 @@ namespace bpr::qt {
 		if (const auto document = LocalDraft->edit_document(); LocalSyntaxDispatch && !document.empty() && document != previousEdit) {
 			LocalSyntaxDispatch(LocalDraft->edit_path(), document);
 		}
+		// [[BPR-2672]]. Find is the file's once the Edit view holds one.
+		update_source_find_actions();
 	}
 
 	void workbench_window::apply_local_comparison()
@@ -753,6 +756,9 @@ namespace bpr::qt {
 			// covered the strip, so the file edited had no tab, and it
 			// covered a report whose tab was in front.
 			LocalEditHolder = LocalDraft->edit_page();
+			// [[BPR-2672]]. Find's actions follow the file's Find as it opens,
+			// closes and finds.
+			LocalDraft->edit_find()->set_changed([this] { update_source_find_actions(); });
 			if (DocumentColumn != nullptr && DocumentColumn->layout() != nullptr) {
 				static_cast<QVBoxLayout*>(DocumentColumn->layout())->addWidget(LocalEditHolder, 1);
 			} else {

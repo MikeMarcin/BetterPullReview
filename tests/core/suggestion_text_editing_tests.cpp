@@ -449,6 +449,57 @@ namespace {
 		expect(!large.apply(insert_text{ "x" }) && large.text().size() == maximum_suggestion_editor_bytes + 12U, "but an edit that keeps it over the bound is refused");
 	}
 
+	/// [[BPR-2672]]. Find and replace: every range becomes the replacement
+	/// in one step of undo, with the bytes outside the ranges untouched.
+	void replaces_ranges_in_one_step()
+	{
+		auto editor = suggestion_text_editor{ "int foo = foo();\r\n\tfoo += 1;\r\nreturn foo" };
+		editor.apply(place_caret{ { 1U, 4U } });
+		editor.apply(insert_text{ "x" });
+		expect(editor.text() == "int foo = foo();\r\n\txfoo += 1;\r\nreturn foo", "typed before the replace");
+		const auto ranges = std::vector<byte_span>{ { 4U, 7U }, { 10U, 13U }, { 20U, 23U }, { 38U, 41U } };
+		expect(editor.apply(replace_ranges{ .Ranges = ranges, .Text = "count" }), "four ranges are replaced");
+		expect(editor.text() == "int count = count();\r\n\txcount += 1;\r\nreturn count", "each range is the replacement; endings, the tab and the missing final newline are kept");
+		expect(editor.state().Carets.size() == 1U && editor.state().Carets.front().empty() && editor.state().Carets.front().Head == text_point{ 1U, 5U },
+			   "one caret is left, moved with the text before it");
+		expect(editor.apply(undo_edit{ }) && editor.text() == "int foo = foo();\r\n\txfoo += 1;\r\nreturn foo", "one undo takes every replacement back, and nothing else");
+		expect(editor.apply(undo_edit{ }) && editor.text() == "int foo = foo();\r\n\tfoo += 1;\r\nreturn foo", "the typing before it is its own step");
+		expect(editor.apply(redo_edit{ }) && editor.apply(redo_edit{ }) && editor.text() == "int count = count();\r\n\txcount += 1;\r\nreturn count", "redo brings both back");
+
+		// A caret inside a replaced range lands after its replacement.
+		auto inside = suggestion_text_editor{ "alpha beta" };
+		inside.apply(place_caret{ { 0U, 8U } });
+		expect(inside.apply(replace_ranges{ .Ranges = { { 6U, 10U } }, .Text = "b" }) && inside.text() == "alpha b" && inside.state().Carets.front().Head == text_point{ 0U, 7U },
+			   "the caret in the range is after the replacement");
+
+		// Nothing for an empty replacement but the deletion; a line break
+		// takes the ending of the line its range starts on.
+		auto broken = suggestion_text_editor{ "a;b\r\nc;d\n" };
+		expect(broken.apply(replace_ranges{ .Ranges = { { 1U, 2U }, { 6U, 7U } }, .Text = "\n" }) && broken.text() == "a\r\nb\r\nc\nd\n", "a line break is the line's own ending");
+		expect(broken.apply(replace_ranges{ .Ranges = { { 0U, 1U } }, .Text = "" }) && broken.text() == "\r\nb\r\nc\nd\n", "an empty replacement deletes");
+
+		// Ranges that are not ascending, apart and inside the text change nothing.
+		auto refused = suggestion_text_editor{ "one\r\ntwo" };
+		for (const auto& bad : { std::vector<byte_span>{ }, std::vector<byte_span>{ { 2U, 1U } }, std::vector<byte_span>{ { 0U, 2U }, { 1U, 3U } }, std::vector<byte_span>{ { 5U, 99U } },
+								 std::vector<byte_span>{ { 3U, 4U } }, std::vector<byte_span>{ { 4U, 6U } } }) {
+			expect(!refused.apply(replace_ranges{ .Ranges = bad, .Text = "x" }) && refused.text() == "one\r\ntwo" && !refused.can_undo(), "bad ranges change nothing and leave no undo step");
+		}
+		expect(refused.apply(replace_ranges{ .Ranges = { { 3U, 5U } }, .Text = " " }) && refused.text() == "one two", "a whole CRLF may be replaced");
+
+		// Over the editing bound: refused whole.
+		auto large = suggestion_text_editor{ std::string(maximum_suggestion_editor_bytes, 'a') };
+		expect(!large.apply(replace_ranges{ .Ranges = { { 0U, 1U } }, .Text = "bb" }) && large.text().size() == maximum_suggestion_editor_bytes && !large.can_undo(), "a replacement over the bound changes nothing");
+
+		// With editable lines a range on a fixed byte refuses the edit,
+		// wherever the caret is; one inside them is replaced.
+		auto guarded = suggestion_text_editor{ "keep foo\nedit foo\nkeep foo\n" };
+		guarded.set_editable_lines(1U, 1U);
+		expect(!guarded.apply(replace_ranges{ .Ranges = { { 5U, 8U }, { 14U, 17U } }, .Text = "bar" }) && guarded.last_refusal() == suggestion_edit_refusal::fixed_text
+				   && guarded.text() == "keep foo\nedit foo\nkeep foo\n" && !guarded.can_undo(),
+			   "a range in fixed text refuses every range");
+		expect(guarded.apply(replace_ranges{ .Ranges = { { 14U, 17U } }, .Text = "bar" }) && guarded.text() == "keep foo\nedit bar\nkeep foo\n", "the editable line's range is replaced with the caret outside it");
+	}
+
 	void moves_and_collapses()
 	{
 		auto editor = suggestion_text_editor{ "  int value = 1;\nx\n" };
@@ -485,6 +536,7 @@ auto main() -> int
 	selects_words_and_lines();
 	undoes_ordinary_steps();
 	refuses_over_the_bound();
+	replaces_ranges_in_one_step();
 	moves_and_collapses();
 	steps_by_grapheme_clusters();
 	measures_display_columns();

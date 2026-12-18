@@ -198,6 +198,47 @@ namespace bpr::qt {
 			bool   Dashed = false;
 		};
 		void set_gutter_marks(std::function<std::optional<gutter_mark>(std::uint64_t)> aMarks);
+		/// \brief [[BPR-2672]]. Numbers every line from 1 in a gutter at the
+		/// left, as the review panes number theirs: the code font, the digits
+		/// right-aligned, as wide as the last line's number needs, with the
+		/// gutter marks' lane at its edge.
+		/// \details The gutter is sized again when the text gains or loses a
+		/// digit and when the code font changes. An invalid colour takes the
+		/// palette's window or its text.
+		void set_line_numbers(const QColor& aBackground, const QColor& aText);
+		/// \brief The number gutter's width in pixels; zero without one.
+		[[nodiscard]] auto gutter_width() const noexcept -> int { return Gutter.Width; }
+		/// \brief The number gutter's widget; null without one.
+		[[nodiscard]] auto gutter_widget() const noexcept -> QWidget* { return GutterWidget; }
+		/// \brief [[BPR-2672]]. The colours Find marks its matches with: a wash
+		/// under every match and a ring round it, each heavier for the match
+		/// in front, as the review panes mark theirs ([[BPR-1798]]). An
+		/// invalid colour takes the palette's highlight.
+		struct find_colours
+		{
+			QColor Wash;
+			QColor CurrentWash;
+			QColor Ring;
+			QColor CurrentRing;
+		};
+		void set_find_colours(const find_colours& aColours);
+		/// \brief [[BPR-2672]]. The matches Find marks, as byte ranges of the
+		/// text in order, and which of them is in front. They are of the text
+		/// as it is now: any change of the text drops them (`FindOutdated`).
+		void set_find_marks(std::vector<core::byte_span> aMatches, std::optional<std::size_t> aCurrent);
+		/// \brief How many matches are marked.
+		[[nodiscard]] auto find_marks() const noexcept -> std::size_t { return FindMatches.size(); }
+		/// \brief One match's box on one visible line, in viewport coordinates.
+		struct find_mark_box
+		{
+			QRectF      Box;
+			std::size_t Match   = 0U;
+			bool        Current = false;
+		};
+		/// \brief The boxes the visible lines' matches are drawn in: what the
+		/// paint washes and rings. A match across a line break has a box on
+		/// each of its lines.
+		[[nodiscard]] auto find_mark_boxes() const -> std::vector<find_mark_box>;
 		/// \brief [[RFC-BPR-0090]]. A full-row fill behind a line, or none.
 		void set_row_fill(std::function<std::optional<QColor>(std::uint64_t)> aFill);
 		/// \brief [[RFC-BPR-0090]]. The editable lines' wash, the edge drawn
@@ -230,6 +271,9 @@ namespace bpr::qt {
 
 		/// \brief Called after every change of the text.
 		std::function<void()> Changed;
+		/// \brief [[BPR-2672]]. Called after the text was edited or replaced
+		/// (`set_text`), once the find marks of the text before are dropped.
+		std::function<void()> FindOutdated;
 		/// \brief Called after any caret or selection moved.
 		std::function<void()> SelectionChanged;
 		/// \brief Read-only, Return or Enter with no modifier, or with Shift
@@ -259,12 +303,18 @@ namespace bpr::qt {
 		auto focusNextPrevChild(bool aNext) -> bool override;
 		void changeEvent(QEvent* aEvent) override;
 		void wheelEvent(QWheelEvent* aEvent) override;
+		/// The number gutter follows the text it numbers.
+		void scrollContentsBy(int aHorizontal, int aVertical) override;
 
 	private:
 		class number_gutter;
 		/// The pixels of line 0's top above the viewport's top.
 		[[nodiscard]] auto top_offset() const -> qreal;
 		void               place_gutter();
+		/// [[BPR-2672]]. Sizes the line numbers' gutter for the text and the font.
+		void refresh_line_numbers();
+		/// [[BPR-2672]]. Drops find marks of a text that is no longer shown.
+		void               outdate_find_marks();
 		void               paint_gutter(QPainter& aPainter, const QRect& aArea);
 		void               paint_gutter_mark(QPainter& aPainter, std::uint64_t aLine, qreal aTop, qreal aWidth);
 		[[nodiscard]] auto in_editable_lines(std::uint64_t aLine) const -> bool;
@@ -340,6 +390,11 @@ namespace bpr::qt {
 		QColor                                                   ReadOnlyGround;
 		mutable QHash<QRgb, QColor>                              ReadOnlyInk;
 		QElapsedTimer                                            Flash;
+		/// [[BPR-2672]]. The Edit view's line numbers and Find's marks.
+		bool                         LineNumbers = false;
+		std::vector<core::byte_span> FindMatches;
+		std::optional<std::size_t>   FindCurrent;
+		find_colours                 FindColours;
 	};
 }
 

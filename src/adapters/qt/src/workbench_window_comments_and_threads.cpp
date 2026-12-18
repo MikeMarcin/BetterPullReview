@@ -17,10 +17,12 @@
 #include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
@@ -2104,6 +2106,10 @@ namespace bpr::qt {
 			ComparisonSurface->setVisible(!document && !editing);
 			if (LocalEditHolder != nullptr) {
 				LocalEditHolder->setVisible(editing);
+			}
+			// [[BPR-2672]]. The Edit view's Find closes with the view.
+			if (!editing && LocalDraft != nullptr && LocalDraft->edit_find()->shown()) {
+				LocalDraft->edit_find()->close(false);
 			}
 		}
 		ReportView->setVisible(report);

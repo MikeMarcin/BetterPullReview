@@ -1635,6 +1635,14 @@ bpr_enable_hardening(test_better_pull_review_suggestion_text_editing_tests)
 bpr_enable_warnings(test_better_pull_review_suggestion_text_editing_tests)
 bpr_add_network_isolated_test(NAME core_suggestion_text_editing COMMAND test_better_pull_review_suggestion_text_editing_tests)
 
+# [[BPR-2672]]. Find and replace in the text an editor holds.
+bpr_add_executable(test_text_find text_find_tests.cpp)
+target_link_libraries(test_text_find PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_text_find)
+bpr_enable_warnings(test_text_find)
+bpr_add_network_isolated_test(NAME core_text_find COMMAND test_text_find)
+set_tests_properties(core_text_find PROPERTIES PASS_REGULAR_EXPRESSION "text-find-tests:pass")
+
 # [[BPR-1163]]. Named comparison views, reviewer checkpoints, pinned tabs and revision chronologies.
 bpr_add_executable(test_better_pull_review_review_cycle_views_tests review_cycle_views_tests.cpp)
 target_link_libraries(test_better_pull_review_review_cycle_views_tests PRIVATE BetterPullReview::Core)
