@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2669"
 title: "0.6.0 build 180 macOS: the Changes session chat's Copy and expand keys trip the thread-words and shortcut-catalogue courses"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release build 180 (4b44f6ba1), macO
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","command":"ctest --preset dev -R '^application_thread_words_public_path$'","detail":"Passes: the Changes session chat's Copy conversation keeps the agent-chat word every other chat's Copy has, and the course's exemption is checked both ways (accepted on changeSessionChatCopy, rejected elsewhere and with extra thread wording)."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","command":"ctest --preset dev -R '^qt_keyboard_shortcuts_scale_(100|125|200)$|^qt_chat_expansion_scale_'","detail":"Passes at 100, 125 and 200 percent: the catalogue's expand-chat and restore-chat rows name changeSessionChatExpandKey and changeSessionChatExpandEscape; the chat-expansion course finds both bound in their chat, never window-wide."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","command":"cmake --build --preset dev --target coding-format-check; ctest --preset dev -R 'composition_contract|^test_waits_contract$|^core_change_session_chat$|^core_feedback_fix_product$|^qt_drawer_surfaces_fit_scale_|^application_feedback_fix_desktop_public_path$'; python3 scripts/verify_documentation.py --root .","detail":"Format check passes with clang-format 22; the composition contracts, the waits contract and the BPR-2663/2664 courses pass; no src/app source changed, so the app digest is unchanged."}}]
 ---
 
-# BPR-NNNN: The Changes session chat's words and keys on the release rows
+# BPR-2669: The Changes session chat's words and keys on the release rows
 
 ## Finding
 
