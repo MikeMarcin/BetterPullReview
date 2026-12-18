@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2692"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Check Again cut off in local draft refused-publication banner after BPR-2680 wrapping_row",
+  "created": "2026-12-18T22:58:16.473010+00:00",
+  "base": "c41e27cc12ca994c9a0a28a621167f68ecbbc3e2"
+}
