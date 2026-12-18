@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2683"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Feedback report Implement disabled with every item answered; Enter in answer box scrolls to top",
+  "created": "2026-12-18T18:57:27.033473+00:00",
+  "base": "65f33878fead49ee9925ae231b0f72681fccf6a5"
+}
