@@ -95,3 +95,8 @@ Built at `f68160054`. The Suggest change course
 designed and now asserts the carried colours. Not verified: Windows and
 Linux, the whole suite, and an owner look at a frozen build; the Qt course
 reads colours from the editor and from rendered pixels offscreen.
+
+Follow-up: the Edit view course's wait for the typing pause slept
+(`QThread::msleep`), which `test_waits_contract` refuses at a ratchet of 0.
+It now waits on the dispatch's question through `bpr::tests::wait_for_state`;
+the ratchet is unchanged.
