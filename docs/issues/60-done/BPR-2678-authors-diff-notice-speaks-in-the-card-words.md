@@ -85,3 +85,12 @@ copied to `/Users/jaeger/bpr-2678-renders/now`.
   verbatim without its commits, so the second sentences are this card's
   rewording of it. An attended look asks one Accept/Reject question for each.
 - Windows and Linux: nothing was built or run there.
+
+## Owner verdict
+
+Attended session `6473b8477e5383cb4ffa41397ab7650a` (state `~/.mask/attended-review/owner-review-20261218-bpr2678-author-source-words-v001`), handed back 2026-12-18. Host stopped; frozen root removed.
+
+- `words-1-behind`: rejected. "That's not the text as the C card showed."
+- `words-2-github-ahead`: rejected. "That's not the text as the C card showed."
+
+The owner wants C's second line exactly as rendered, short commits included: "This diff shows your branch at 05dfd00. It is now at e688cbf." and "Your branch is at bdf0cca. GitHub's is at 24d5ac6." Follow-up: BPR-2682.
