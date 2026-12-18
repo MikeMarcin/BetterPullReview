@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2668"
 title: "0.6.0 build 178 Windows: Place nearby never comes for a far comment written while the agent's setup is still checking"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release build 178 (09893c446), wind
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"With the relaunch's workspace pass not restored and its workspace check held running for 12 s (local-only knobs, not committed), the build 178 product fails the course at 'far from a change, Ask the agent is offered' after 50 s with the setup ready and the warning offering only Post on file; with the fix it passes twice."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"The course now writes the far comment while the agent's setup is open and presses Check it works after. Against the unfixed product it fails at the same wait in 50.6 s with readiness=ready step=ready and the warning offering only Post; with the fix it passes."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"macOS dev preset: application_unattachable_comment_public_path passes 12 of 12 (5 idle, 5 beside 24 CPU-bound processes on 14 cores, 2 with BPR_TEST_JITTER_SEED 11 and 23); application_commit_filter_public_path, application_review_round_trip_composition_contract (resealed digest 040d9c81…), application_composition_source_contract, test_waits_contract and coding-format-check pass."}},{"criterion":"AC4","outcome":"pending","revision":"next 0.6.0 qualification","evidence":{"kind":"command","detail":"Windows Release suite containing this branch."}}]
 ---
 
-# BPR-NNNN: Place nearby withheld after a relaunch's own Check
+# BPR-2668: Place nearby withheld after a relaunch's own Check
 
 ## Finding
 

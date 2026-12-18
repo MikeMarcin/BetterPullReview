@@ -21,7 +21,7 @@
 ///   review; neither key nor Publish sends it; Move takes its words to the
 ///   nearest changed line, where Start a review is offered again;
 /// - writes a comment on the far line while the agent's setup is open, then
-///   presses Check it works ([[BPR-NNNN]]: Place nearby comes once the agent
+///   presses Check it works ([[BPR-2668]]: Place nearby comes once the agent
 ///   is ready, not with the next line chosen): no Move, but Place nearby and
 ///   Post on file, on one row; Place nearby sends one turn, the Fixture agent
 ///   names a line, the core checks it and the comment moves there; a second

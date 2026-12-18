@@ -4993,7 +4993,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # tick, once Qt has delivered the worktree row's queued show. Tests-on
     # look only; no grant, provider, credential, transport, mutation or
     # publication path changes.
-    # [[BPR-NNNN]] reseal over ff68b5fce. window_quick_ask.cpp's Agent tab
+    # [[BPR-2668]] reseal over ff68b5fce. window_quick_ask.cpp's Agent tab
     # availability observer also calls
     # window_unattachable_comment.cpp's observe_placement_agent_readiness:
     # when the agent's readiness changes, the drawer's unattachable warning
