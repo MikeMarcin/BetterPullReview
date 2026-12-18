@@ -95,3 +95,19 @@ starts. One Accept or Reject question each:
 - The build's local draft sample has no published draft, so the
   "Pull request #418" Home row is shown in the question's picture, rendered
   from the same code by `qt_published_worktree`.
+
+## Merged with main
+
+Main at `5df212702` (BPR-2680 and BPR-2689) was merged into the lane as
+`955ad21ba`. Only the composition contract's app source pin conflicted. It
+is resealed over BPR-2680 with both notes kept. BPR-2689's rule governs how
+a pull request read from GitHub opens. This card's author case governs the
+words and handoff on a shown draft, which still opens as before. On the
+merged tree 20 of AC4's 21 tests pass, and so do the format and
+documentation gates. `qt_local_draft_window_native_look` fails there and
+passed on `dcdcf9fb8`: "cut control in publish-steps-refused:
+tourBannerPreviewAgain "Check Again" paints 0,5 to 105,25 in QWidget, which
+is 281 by 23". That is the tour banner's row, which BPR-2680 made a
+`wrapping_row`. It shows in a local draft with no pull request, whose author
+case this card does not change, and BPR-2680's evidence did not run this
+test. It is left to whoever owns BPR-2680's banner.
