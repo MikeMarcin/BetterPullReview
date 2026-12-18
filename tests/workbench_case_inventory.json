@@ -218,7 +218,7 @@
       "test_collapsing_a_drawer_returns_space_to_the_centre",
       "test_strip_modalities_positions_and_account",
       "test_author_is_the_owners_mode",
-      "test_my_draft_pull_request_opens_in_author",
+      "test_my_draft_pull_request_opens_as_the_setting_says",
       "test_the_window_title_names_the_open_pull_request",
       "test_title_row_settles_on_content_publication",
       "test_strip_identity_stays_at_every_width",
