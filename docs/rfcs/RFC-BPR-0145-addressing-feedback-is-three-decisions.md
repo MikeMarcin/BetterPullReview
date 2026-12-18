@@ -8,6 +8,61 @@ depends_on: ["RFC-BPR-0114", "RFC-BPR-0115", "RFC-BPR-0122", "RFC-BPR-0123", "RF
 
 # Addressing feedback is three decisions: take it up, implement or iterate, then push and post
 
+## Owner correction: Implement is never a dead button, and Return in an answer keeps the place (2026-12-18)
+
+The owner went through a real pull request's feedback, eight points from the
+reviewer:
+
+> I addressed all of them even the ones that had the yellow box that says it
+> needs my answer. Which by the way when I hit enter in that box it scrolled
+> me back to the top which was annoying. But all eight are either fix or
+> reply only And the implement button is disabled, not clickable. So I'm
+> stuck. As far as I can tell, there's nothing I can do to actually address
+> this feedback
+
+Nothing about the eight items held it. Whether Implement could be pressed was
+worked out in the window from the fix run's availability alone, and its
+reason was only a tooltip. [[BPR-2683]] changes this:
+
+- **The core decides Implement.** `core::decide_feedback_implement`
+  (`bpr/core/feedback_implement.hpp`) takes the items, the evaluation, the
+  items already answered and what the host says of a run, and returns whether
+  a press may be made, what it would accept, fix and reply to, and when it
+  may not, the reason in plain words, the items in the way and the one action
+  that mends it. The window shows that and decides nothing.
+- **A capture that is behind holds no feedback fix.** RFC-BPR-0115 starts a
+  change run only when no refresh is pending. A feedback fix is briefed from
+  the reviewers' words, not from the capture, and its run records the
+  worktree as it is when it starts, as every change run does. The report
+  offers no Refresh, and before [[BPR-2674]] a pull request's capture did
+  not follow its worktree at all, so a pending refresh only held Implement
+  with nothing to do about it. `decide_change_run` no longer blocks
+  `fix_feedback` on `RefreshPending`. Every other kind of change run still
+  waits for the refresh.
+- **Nothing to fix is not nothing to do.** With every item decided by hand
+  and none of them Fix, Implement drafts the replies, and what would hold a
+  fix run (the branch behind its pull request, no agent that can change
+  files) does not hold it.
+- **Whenever Implement cannot be pressed, a line over its row says why.** In
+  the attention amber, with what to do: "Nothing to implement yet: 3 items
+  have no disposition. Choose Fix, Reply only or another answer on each, in
+  its top right corner. Undecided: …" names the first three and counts the
+  rest, and **Go to the first** scrolls to the first of them and puts the
+  keyboard on its disposition; a branch behind its pull request says the
+  recovery's words and offers **Fetch and Update** there; the host's own
+  reason for a fix run that cannot start is said as it is. The tooltip says
+  the same and is never the only place.
+- **Return in an answer's field keeps the answer and the place.** The field
+  is one line, as Iterate…'s is, so Return keeps the answer and so does
+  Shift+Return: there is no line to break. Under a kept answer one quiet line
+  says it is kept, and while the item has no disposition, that Implement
+  passes over it until it has one. The report's cards are rebuilt when an
+  answer or a disposition is kept; the rebuild now carries what I hold
+  (RFC-BPR-0136): the item I am in, or else the first in view, stays where it
+  was on the page, the keyboard goes back to the same control of the same
+  item, and an answer being typed keeps its words, cursor and selection and
+  is not committed by the rebuild.
+
 ## Owner correction: the stages are read in a report tab (2026-12-15)
 
 The owner: "for address feedback I'm finding the drawer super constraining,
