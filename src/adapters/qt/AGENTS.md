@@ -322,6 +322,10 @@ themes, rendering mechanics, and event translation.
   state. The question is a non-modal `QMenu` at the control pressed
   (`remove_question()`); a test answers it by triggering `tourStopRemoveYes`
   or `tourStopRemoveKeep`, and sends a real Shift mouse press to bypass it.
+  A written stop's row offers Pick new lines (`tourEditPickLines`, first in
+  More's menu too) on every stop, moved or not, through `choose_stop`
+  ([[BPR-2686]]; owner: the Use selected lines / Link selected lines pair
+  was "pretty useless"); do not put either back on the row.
   The band over the code is `tour_line_pick_band`, placed by
   `workbench_window_tour_line_pick.cpp` while `picking_lines()` names a stop
   and the code is in front; ending a pick goes through `finish_line_pick` or

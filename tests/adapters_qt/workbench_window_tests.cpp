@@ -16261,8 +16261,8 @@ namespace {
 		// [[BPR-2013]]. Show in code and Suggest an outline left the
 		// application; More and its actions are offered while a stop is edited.
 		// Owner on the live build, 2026-11-11 ("buttons packed in like a
-		// clown car"): Link selected lines is a quiet link like Use selected
-		// lines; Enhance and Unlink stay chips.
+		// clown car"): Pick new lines is a quiet link ([[BPR-2686]]); Enhance
+		// and Unlink stay chips.
 		for (const auto* const name : { "tourStopMagic", "tourRemoveRelated" }) {
 			const auto* const action = editor->findChild<QPushButton*>(QString::fromLatin1(name));
 			expect(action != nullptr && dynamic_cast<const qt::quiet_push_button*>(action) != nullptr && !action->isFlat(), std::string{ name } + " is a raised chip, not bare text");
