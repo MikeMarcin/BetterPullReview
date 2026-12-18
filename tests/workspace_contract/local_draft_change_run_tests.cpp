@@ -182,7 +182,10 @@ namespace {
 		expect(change_of(view, "gone.txt")->Kind == core::run_change_kind::deleted, "deleted");
 		expect(text(change_of(view, "dirty.txt")->Before) == "mine, not committed\n", "an uncommitted file's recorded bytes are the record's");
 		expect(view.Report.empty() && !view.Unasked, "nothing else moved");
-		expect(aCourse.Port.Turns.size() == 1U && aCourse.Port.Turns[0].Question == "Rename parse to read." && aCourse.Port.Turns[0].Answer == "Renamed.", "the Changes session's turn");
+		// [[BPR-2664]]. The refusals before it are kept as turns of their own.
+		expect(std::ranges::count_if(aCourse.Port.Turns, [](const application::local_change_turn& aTurn) { return !aTurn.NotStarted; }) == 1 && aCourse.Port.Turns.back().Question == "Rename parse to read."
+				   && aCourse.Port.Turns.back().Answer == "Renamed.",
+			   "the Changes session's turn");
 
 		aCourse.Host->keep("src/parse.cpp");
 		aCourse.drain();
@@ -261,6 +264,10 @@ namespace {
 		aCourse.ask(core::change_run_kind::ask_for_change, "Anything.");
 		aCourse.drain();
 		expect(aCourse.Runs.size() == runs && aCourse.view().Failure.find("Check out feature first") != std::string::npos, "another checked-out branch refuses with the reason");
+		// [[BPR-2664]]. And it is shown as a run that did not start, and kept.
+		expect(aCourse.view().Refused == std::optional{ core::change_run_kind::ask_for_change } && !aCourse.view().Ended && !aCourse.Port.Turns.empty() && aCourse.Port.Turns.back().NotStarted
+				   && aCourse.Port.Turns.back().Answer == "BetterPullReview did not start this run. " + aCourse.view().Failure,
+			   "the refusal is the projection's and a turn in BetterPullReview's own words");
 		aCourse.Facts.Branch     = "feature";
 		aCourse.Facts.LocalDraft = false;
 		aCourse.ask(core::change_run_kind::ask_for_change, "Anything.");
@@ -413,6 +420,8 @@ namespace {
 		aCourse.drain();
 		expect(reads == 1 && aCourse.Runs.size() == runs && aCourse.view().Refused.has_value() && aCourse.Port.Turns.size() == turns + 1U && aCourse.Port.Turns.back().NotStarted,
 			   "GitHub's branch is read again before the worktree is recorded, and a pull request that moved starts no run");
+		// The author fetched and updated: the branch has GitHub's commits again.
+		aCourse.Facts.PullRequestAhead = false;
 		aCourse.ask(core::change_run_kind::ask_for_change, "Anything.");
 		aCourse.drain();
 		expect(reads == 1, "only a feedback fix reads it again");
@@ -425,7 +434,8 @@ namespace {
 		fix();
 		aCourse.drain();
 		expect(reads == 2 && aCourse.Runs.size() == runs + 2U && aCourse.view().Ended == std::optional{ core::change_run_kind::fix_feedback } && !aCourse.view().Refused && aCourse.view().Changes.empty(),
-			   "the run ran and left no file changed");
+			   "the run ran and left no file changed: reads=" + std::to_string(reads) + " runs=" + std::to_string(aCourse.Runs.size() - runs) + " changes=" + std::to_string(aCourse.view().Changes.size())
+				   + " refused=" + std::to_string(aCourse.view().Refused.has_value()) + " failure=" + aCourse.view().Failure);
 		expect(aCourse.view().Unasked && aCourse.view().Report.size() == 1U && aCourse.view().Report.front().find("The stash changed during the run") != std::string::npos,
 			   "the stash it made is reported: " + (aCourse.view().Report.empty() ? std::string{ } : aCourse.view().Report.front()));
 		aCourse.Git(aCourse.Work, { "stash", "drop", "--quiet" });

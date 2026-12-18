@@ -1950,6 +1950,20 @@ namespace bpr::app {
 		// The worktree's draft, associated with the pull request: the window
 		// shows it, in Author, as it shows any draft that became one, from
 		// what accepting it read ([[BPR-2593]]).
+		// [[BPR-2664]]. The draft already shown (Fetch and Update from its
+		// own Feedback report) is read again where the author is: the report
+		// stays in front.
+		const auto shown = View != nullptr && tour_shown() && View->projection().Draft && View->projection().Draft->Id == aDraft;
+		if (shown) {
+			// Its worktree is read again in place, as after a save: the draft
+			// offers Refresh for the commits that came in, and GitHub's
+			// branch is read again. Opening it anew would take the report away.
+			static_cast<void>(aObserved);
+			Host->observe_saved({ });
+			Changes->check_again();
+			Host->refresh_home();
+			return;
+		}
 		BringForward = true;
 		Host->resume(aDraft, std::move(aObserved));
 		Host->refresh_home();
