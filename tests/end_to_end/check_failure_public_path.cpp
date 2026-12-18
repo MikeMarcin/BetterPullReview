@@ -25,6 +25,7 @@
 ///
 ///     check_failure_public_path
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/adapters/sqlite/local_draft_store.hpp"
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/babysat_author_preparation.hpp"
@@ -223,6 +224,7 @@ auto main(int argc, char** argv) -> int
 			prepared_answers(*application, *dataRoot, "b20cb443428212543f5911e091a0ffeb407d23cf", *failed, true);
 			std::cout << "ATTENDED_PREPARATION_check" << std::endl;
 			if (argc == 7) {
+				e2e::let_the_look_quit(window);
 				return QApplication::exec();
 			}
 			application->begin_shutdown();

@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit_probe.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_implement.hpp"
@@ -15,27 +16,22 @@
 #include "local_draft_open_diagnostic.hpp"
 
 #include <QAbstractButton>
-#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QFrame>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
-#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QWidget>
-#include <qpa/qwindowsysteminterface.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -429,107 +425,17 @@ namespace {
 		expect(!aSession.Window->isActiveWindow() && QApplication::focusWidget() == nullptr, "the check runs with the window not the active one");
 	}
 
-	/// One key pressed and let go as a platform plugin delivers it: offered to
-	/// the shortcut map first, then to the window's focus. Qt's own key
-	/// delivery offers it on Linux and Windows; on macOS the Cocoa plugin
-	/// makes the offer itself before it hands the key on.
-	void platform_key(QWidget& aWindow, const QKeyCombination aKey)
-	{
-		auto* const target = aWindow.windowHandle();
-		expect(target != nullptr, "a key has a window to go to");
-#if defined(__APPLE__)
-		if (QWindowSystemInterface::handleShortcutEvent(target, 0UL, static_cast<int>(aKey.key()), aKey.keyboardModifiers(), 0U, 0U, 0U)) {
-			QApplication::processEvents();
-			return;
-		}
-#endif
-		for (const auto type : { QEvent::KeyPress, QEvent::KeyRelease }) {
-			QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(target, type, static_cast<int>(aKey.key()), aKey.keyboardModifiers());
-			QApplication::processEvents();
-		}
-	}
-
-	/// [[BPR-2688]]. The owner, on the `answer` look: "cmd+q wasnt closing the
-	/// app anymore." The window's Quit (File > Quit, the macOS application
-	/// menu's Quit, Command-Q) is enabled only when its host gives it
-	/// something to do, and the look gave it nothing, so Quit stayed grey and
-	/// its key did nothing. The look quits as the application does.
-	void let_the_look_quit(session& aSession)
-	{
-		QApplication::setQuitOnLastWindowClosed(true);
-		aSession.Window->set_profile_management_dispatch({ }, { }, [] { QApplication::quit(); });
-	}
-
-	/// Quit's key from the report itself and from each of its fields, the
-	/// yellow answer boxes among them, with the window the active one: the
-	/// key reaches Quit every time, and the last press leaves the look.
-	void quit_from_every_field(session& aSession)
-	{
-		auto&       window = *aSession.Window;
-		auto* const quit   = window.findChild<QAction*>(QStringLiteral("quitProfilesAction"));
-		expect(quit != nullptr && quit->isEnabled(), "the look's Quit can be chosen");
-		expect(quit->shortcuts() == QKeySequence::keyBindings(QKeySequence::Quit), "the look's Quit has the platform's own key");
-		// Cocoa binds Command-Q and Linux Ctrl+Q. The offscreen platform the
-		// check runs on binds none, so the check gives Quit the key a person
-		// presses and proves the report lets it through.
-		if (quit->shortcuts().isEmpty()) {
-			quit->setShortcut(QKeySequence{ Qt::CTRL | Qt::Key_Q });
-		}
-		const auto key     = quit->shortcuts().front()[0];
-		auto       pressed = 0;
-		QObject::connect(quit, &QAction::triggered, quit, [&pressed] { ++pressed; });
-		window.activateWindow();
-		window.raise();
-		settle(aSession.Lanes);
-		expect(window.isActiveWindow(), "the look is the active window when Quit's key is pressed");
-
-		auto fields = std::vector<QWidget*>{ };
-		for (auto* const field : window.author_feedback_page()->findChildren<QWidget*>()) {
-			const auto editable = qobject_cast<QLineEdit*>(field) != nullptr || qobject_cast<QPlainTextEdit*>(field) != nullptr || qobject_cast<QTextEdit*>(field) != nullptr;
-			if (editable && field->isVisible() && field->isEnabled() && field->focusPolicy() != Qt::NoFocus) {
-				fields.push_back(field);
-			}
-		}
-		window.author_feedback_page()->setFocus(Qt::OtherFocusReason);
-		settle(aSession.Lanes);
-		platform_key(window, key);
-		expect(pressed == 1, "Quit's key on the report reaches Quit");
-		for (auto* const field : fields) {
-			field->setFocus(Qt::OtherFocusReason);
-			settle(aSession.Lanes);
-			expect(field->hasFocus(), "the keyboard is in the report's field");
-			const auto before = pressed;
-			platform_key(window, key);
-			expect(pressed == before + 1, "Quit's key in a field of the report reaches Quit: " + field->objectName().toStdString());
-		}
-		std::cout << "QUIT_FROM_FIELDS " << fields.size() << '\n';
-
-		// And it leaves: pressed once more inside the event loop, as a person
-		// presses it, from the first field (a yellow box on `answer`).
-		if (!fields.empty()) {
-			fields.front()->setFocus(Qt::OtherFocusReason);
-			settle(aSession.Lanes);
-		}
-		auto watchdog = QTimer{ };
-		watchdog.setSingleShot(true);
-		QObject::connect(&watchdog, &QTimer::timeout, &window, [] { QApplication::exit(EXIT_FAILURE); });
-		watchdog.start(bpr::tests::scaled_ms(10000));
-		QTimer::singleShot(0, &window, [&window, key] { platform_key(window, key); });
-		const auto before = pressed;
-		expect(QApplication::exec() == EXIT_SUCCESS && watchdog.isActive() && pressed == before + 1, "Quit's key leaves the look");
-	}
-
 	/// Holds the window for the person judging it, or leaves when only checking.
 	auto hold_look(QApplication& aApplication, session& aSession, const std::string_view aLook, const bool aCheck) -> int
 	{
 		expect(QApplication::activeModalWidget() == nullptr && aSession.Window->author_feedback_page()->isVisible(), "the report is open for the look");
-		let_the_look_quit(aSession);
+		// [[BPR-2688]]. The look quits as the application does; a check
+		// presses Quit's key from every field of the report.
+		e2e::let_the_look_quit_and_check(*aSession.Window, *aSession.Window->author_feedback_page(), aCheck, [&aSession] { settle(aSession.Lanes); });
+		std::cout << "ATTENDED_IMPLEMENT_" << aLook << std::endl;
 		if (aCheck) {
-			quit_from_every_field(aSession);
-			std::cout << "ATTENDED_IMPLEMENT_" << aLook << std::endl;
 			return EXIT_SUCCESS;
 		}
-		std::cout << "ATTENDED_IMPLEMENT_" << aLook << std::endl;
 		auto pump = QTimer{ };
 		QObject::connect(&pump, &QTimer::timeout, &aApplication, [&aSession] { aSession.Lanes.drain(); });
 		pump.start(25);

@@ -10,6 +10,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../support/window_system_keys.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -119,6 +120,7 @@ int main(int aArgc, char** aArgv)
 	if (attended) {
 		std::cout << "DIFF_ZOOM_ATTENDED_READY source=synthetic fixture=inline-drawer-v1 file=" << open_path(window).toStdString() << '\n'
 				  << std::flush;
+		e2e::let_the_look_quit(window);
 		const auto result = QApplication::exec();
 		application->begin_shutdown();
 		wait_for_state([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
