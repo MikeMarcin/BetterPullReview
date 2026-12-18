@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2691"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Published PR wording in Workflow drawer and Home rows",
+  "created": "2026-12-18T22:11:47.742571+00:00",
+  "base": "f3b551215e1ae7c85df0711cb9fe9de76a32e0c1"
+}
