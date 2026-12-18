@@ -6210,7 +6210,8 @@ namespace {
 					auto* const chip = qobject_cast<QLabel*>(aWindow.strip_draft_chip());
 					QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_PROGRESS:file=" << text(path) << ":title=" << aWindow.identity_label()->text()
 										  << ":chip=" << (aWindow.strip_draft_shown() && chip != nullptr ? chip->text() : QStringLiteral("none")) << ":seen=" << (seen->isChecked() ? 1 : 0)
-										  << ":accepted=" << (accept->defaultAction()->isChecked() ? 1 : 0) << ":mark=" << mark << '\n';
+										  << ":accepted=" << (accept->defaultAction()->isChecked() ? 1 : 0) << ":mark=" << mark << ":headline=" << workflow->headline()->text()
+										  << ":handoff=" << aWindow.local_draft()->create_button()->text() << '\n';
 					accept->click();
 					aStage = 2000;
 					return false;

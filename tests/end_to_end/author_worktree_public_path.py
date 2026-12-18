@@ -235,7 +235,9 @@ def test_a_published_pull_request_keeps_its_progress(parent: Path) -> None:
     expect(progress.startswith("ATTENDED_AUTHOR_WORKTREE_PROGRESS:file=") and ":title=bpr-fixtures/conversations  #418 " in progress,
            f"the title row names the pull request, with a file of it in front and its track live: {progress or log[-800:]}")
     expect("Local" not in progress and ":chip=none:" in progress, f"a pull request on GitHub is not called local and, open, wears no chip: {progress}")
-    expect(":accepted=0:mark=" in progress and not progress.endswith(":mark=3"), f"the file starts not accepted, on the bar and in Files: {progress}")
+    expect(":accepted=0:mark=" in progress and ":mark=3:" not in progress, f"the file starts not accepted, on the bar and in Files: {progress}")
+    # [[BPR-2691]]. Workflow does not call the open pull request a draft.
+    expect(":headline=Revising my pull request #418:handoff=Publish update…" in progress, f"Workflow names the pull request being revised, and offers its update: {progress}")
     accepted = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_ACCEPTED:")), "")
     expect(accepted.startswith("ATTENDED_AUTHOR_WORKTREE_ACCEPTED:file=") and accepted.endswith(":mark=3"),
            f"Accept, pressed in the worktree, accepts the pull request's file and its row says so: {accepted or line or log[-800:]}")

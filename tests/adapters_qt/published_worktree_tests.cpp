@@ -14,6 +14,11 @@
 ///
 /// Each case runs the window on the real core, as the host does: the pull
 /// request is read from GitHub, then its author's worktree is shown over it.
+///
+/// [[BPR-2691]]. Nor is it called a draft unless GitHub says so: the Workflow
+/// drawer names an open pull request's worktree as the pull request being
+/// revised, and Home's In preparation rows say Local, in its chip, only for a
+/// draft with no pull request.
 
 #include "../support/document_tab_stand_in.hpp"
 #include "bpr/application/github_projection.hpp"
@@ -26,12 +31,15 @@
 #include "bpr/core/workbench_interaction.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
+#include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/workbench_strip.hpp"
 #include "bpr/qt/workbench_window.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QLabel>
+#include <QListWidget>
+#include <QPixmap>
 #include <QPushButton>
 #include <QToolButton>
 #include <QWidget>
@@ -268,6 +276,13 @@ namespace {
 		expect(title_of(window).contains(QStringLiteral("#41")) && title_of(window) == named, "the title row names the pull request as GitHub does (" + title_of(window).toStdString() + ")");
 		expect(!window.strip_draft_shown(), "an open pull request wears no chip");
 
+		// [[BPR-2691]]. Workflow does not call the open pull request a draft.
+		auto* const workflow = window.local_draft()->workflow();
+		expect(workflow->headline()->text() == QStringLiteral("Revising my pull request #41"), "Workflow names the pull request being revised (" + workflow->headline()->text().toStdString() + ")");
+		expect(workflow->row_text("pull-request").contains(QStringLiteral("The pull request is on GitHub")) && !workflow->text().contains(QStringLiteral("draft pull request"), Qt::CaseInsensitive),
+			   "and its step says the pull request is on GitHub, not a draft (" + workflow->text().toStdString() + ")");
+		expect(window.local_draft()->create_button()->text() == QStringLiteral("Publish update…"), "its handoff publishes an update, not Ready for review (" + window.local_draft()->create_button()->text().toStdString() + ")");
+
 		// Defect 1. Its files keep their marks, and the bar its controls.
 		expect(tree_mark(window, accepted_path) == as_int(core::file_progress_mark::accepted), "the accepted file is marked accepted in Files (" + std::to_string(tree_mark(window, accepted_path)) + ")");
 		expect(tree_mark(window, seen_path) == as_int(core::file_progress_mark::seen), "the seen file is marked seen in Files (" + std::to_string(tree_mark(window, seen_path)) + ")");
@@ -367,6 +382,9 @@ namespace {
 		shown.show_worktree(true, accepted_path);
 		expect(!title_of(window).contains(QStringLiteral("Local"), Qt::CaseInsensitive), "its worktree is not called local (" + title_of(window).toStdString() + ")");
 		expect(window.strip_draft_shown() && chip_of(window)->text() == QStringLiteral("Draft"), "its worktree wears Draft, as GitHub says");
+		auto* const workflow = window.local_draft()->workflow();
+		expect(workflow->headline()->text() == QStringLiteral("Draft pull request #41") && workflow->row_text("pull-request").contains(QStringLiteral("The draft pull request is on GitHub")),
+			   "[[BPR-2691]]: GitHub says it is a draft, and Workflow says so (" + workflow->text().toStdString() + ")");
 		std::cout << "draft-pull-request-worktree:pass\n";
 	}
 
@@ -420,6 +438,51 @@ namespace {
 			   "read, the marks arrive and the file's progress is asked for");
 		std::cout << "worktree-before-its-read:pass\n";
 	}
+
+	/// [[BPR-2691]]. Home's In preparation rows: Local, in its chip, only for
+	/// a draft with no pull request; a draft on GitHub is named as its pull
+	/// request.
+	void home_in_preparation_rows()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1280, 800);
+		window.show();
+		settle();
+		auto local                           = draft(false, { }).Draft.value();
+		auto published                       = local;
+		published.Id                         = core::local_draft_id{ std::string(32U, '2') };
+		published.Title                      = "Published ranking";
+		published.Publication                = core::local_draft_publication{ };
+		published.Publication->Journal.Phase = core::local_publication_phase::linked;
+		published.Publication->Journal.Link  = core::local_publication_link{ .Number = 418U, .Draft = false };
+		const auto row                       = [](const core::local_draft& aDraft) {
+			return application::local_draft_home_row{ .Id         = aDraft.Id,
+													  .Title      = "Search ranking",
+													  .Repository = "synthetic-owner/synthetic-repository",
+													  .Branch     = aDraft.Branch,
+													  .Updated    = 1,
+													  .Shown      = core::decide_preparation_row(aDraft) };
+		};
+		window.present_local_drafts({ .InPreparation = { row(local), row(published) } });
+		settle();
+		auto* const rows = window.home_drafts_list();
+		expect(rows->count() == 2, "two rows in preparation");
+		const auto first  = rows->item(0);
+		const auto second = rows->item(1);
+		expect(first->text().endsWith(QStringLiteral("Local draft, not on GitHub")) && first->data(Qt::UserRole + 14).toBool() && first->data(Qt::UserRole + 15).toString() == QStringLiteral("Local"),
+			   "a local draft wears the Local chip (" + first->text().toStdString() + ")");
+		expect(!second->text().contains(QStringLiteral("Local"), Qt::CaseInsensitive) && !second->text().contains(QStringLiteral("draft"), Qt::CaseInsensitive)
+				   && second->text().endsWith(QStringLiteral("Pull request #418, on GitHub")) && !second->data(Qt::UserRole + 14).toBool()
+				   && second->data(Qt::UserRole + 15).toString() == QStringLiteral("Pull request #418") && second->toolTip().startsWith(QStringLiteral("Pull request #418, on GitHub")),
+			   "a draft on GitHub is named as its pull request, never Local or a draft (" + second->text().toStdString() + " / " + second->toolTip().toStdString() + ")");
+		// The rows paint: the chip and the words, at 26 px.
+		const auto picture = rows->viewport()->grab();
+		expect(!picture.isNull() && rows->visualItemRect(first).height() == 26, "the rows paint, one 26 px line each");
+		if (const auto folder = qEnvironmentVariable("BPR_ATTENDED_SAMPLE_RENDERS"); !folder.isEmpty()) {
+			static_cast<void>(window.grab().save(folder + QStringLiteral("/home-in-preparation.png"), "PNG"));
+		}
+		std::cout << "home-in-preparation:pass\n";
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -440,6 +503,9 @@ auto main(int argc, char** argv) -> int
 	}
 	if (wanted("unread")) {
 		a_worktree_whose_pull_request_is_not_read();
+	}
+	if (wanted("home")) {
+		home_in_preparation_rows();
 	}
 	std::cout << "published-worktree:pass\n";
 	return EXIT_SUCCESS;

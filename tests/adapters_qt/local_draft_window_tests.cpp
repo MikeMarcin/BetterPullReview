@@ -308,12 +308,14 @@ namespace {
 		expect(window.current_modality() == qt::review_modality::author, "Author shows");
 
 		const auto said = visible_words(*parts->workflow_page());
-		expect(workflow->headline()->text() == QStringLiteral("Draft pull request #41"), "the headline names the pull request by number: " + workflow->headline()->text().toStdString());
+		// [[BPR-2691]]. Opened into its worktree from GitHub and not read: not
+		// guessed to be a draft.
+		expect(workflow->headline()->text() == QStringLiteral("Revising my pull request #41"), "the headline names the pull request by number: " + workflow->headline()->text().toStdString());
 		expect(workflow->row_text("branch").isEmpty() && workflow->row_text("create").isEmpty(), "an associated draft is offered no publish steps");
 		for (const auto* const refused : { "Not on GitHub", "Create draft pull request", "Check GitHub", "Check Again", "What is sent", "git push", "cannot create pull requests" }) {
 			expect(!said.contains(QString::fromLatin1(refused)), std::string{ "the Workflow drawer does not say \"" } + refused + "\": " + said.toStdString());
 		}
-		expect(said.contains(QStringLiteral("The draft pull request is on GitHub")) && said.contains(QStringLiteral("Your commits are on GitHub")),
+		expect(said.contains(QStringLiteral("The pull request is on GitHub")) && !said.contains(QStringLiteral("draft pull request")) && said.contains(QStringLiteral("Your commits are on GitHub")),
 			   "the checklist's on-GitHub row and the push row: " + said.toStdString());
 
 		// The corner of the Changes tab: no status line, Check Again or command.

@@ -14,6 +14,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/author_mode.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
@@ -113,8 +114,11 @@ namespace bpr::application {
 		/// `OWNER/NAME`.
 		std::string  Repository;
 		std::string  Branch;
-		std::int64_t Updated                                        = 0;
-		auto         operator<=>(const local_draft_home_row&) const = default;
+		std::int64_t Updated = 0;
+		/// [[BPR-2691]]. What the row says the draft is: Local, or its pull
+		/// request on GitHub.
+		core::preparation_row Shown;
+		auto                  operator<=>(const local_draft_home_row&) const = default;
 	};
 	struct local_draft_mark
 	{

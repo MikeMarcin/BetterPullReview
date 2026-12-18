@@ -5076,8 +5076,14 @@ function(bpr_verify_app_source_tree app_source_root)
     # ledger's on this computer: no GitHub request, grant, provider,
     # credential, transport, mutation or publication path changes; the other
     # two digests are unchanged.
+    # [[BPR-2691]] reseal over BPR-2684. main.cpp's tests-on author-worktree
+    # look adds the Workflow drawer's headline and handoff text to its
+    # ATTENDED_AUTHOR_WORKTREE_PROGRESS line, so the course can say an open
+    # pull request's worktree is not called a draft. Words only: no GitHub
+    # request, grant, provider, credential, transport, mutation or
+    # publication path changes; the other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "6cfb2339c59b9fd2969373795f2bf455d9033e31c93c90e395bde89c53a087de"
+        "cd5932b49b3839bbad426bb9e334c519e2230822202dc2009e93ddec05f052c6"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
