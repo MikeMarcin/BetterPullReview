@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2673"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Reveal in Finder / Show in Explorer / file manager for Author local files",
+  "created": "2026-12-18T08:04:15.495376+00:00",
+  "base": "70be58bfaa22375cf3fe094d9d753188045c366e"
+}
