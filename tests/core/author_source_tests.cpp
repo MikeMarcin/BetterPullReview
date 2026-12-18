@@ -63,11 +63,12 @@ namespace {
 			   "the follow decisions keep their names");
 	}
 
-	/// The notice is one sentence a person would say, with no commit in it.
+	/// The headline is one sentence a person would say, with no commit in it;
+	/// the commits are the second line's ([[BPR-2682]]).
 	void expect_plain(const core::author_source_words& aWords, const std::string_view aWhat)
 	{
 		for (const auto digits : { "aaaaaaa", "ccccccc", "ddddddd", "eeeeeee" }) {
-			expect(aWords.Notice.find(digits) == std::string::npos, std::string{ aWhat } + " names no commit in its sentence: " + aWords.Notice);
+			expect(aWords.Headline.find(digits) == std::string::npos, std::string{ aWhat } + " names no commit in its headline: " + aWords.Headline);
 		}
 	}
 
@@ -81,7 +82,7 @@ namespace {
 		expect(source.View == author_source_view::captured && source.Capture == author_source_capture::current && source.Notice == author_source_notice::none && source.Offer == author_source_offer::none
 				   && !source.OfferEnabled && !source.attention() && !source.OnDisk && source.Right == commit('a'),
 			   "a capture at the branch's head, with GitHub at the same commit, asks for nothing");
-		expect(words == core::author_source_words{ }, "and says nothing: " + words.Notice + words.Detail + words.Offer);
+		expect(words == core::author_source_words{ }, "and says nothing: " + words.Headline + words.Line + words.Offer);
 
 		// The owner's report: the capture is of an earlier commit.
 		facts.Head    = commit('d');
@@ -92,8 +93,8 @@ namespace {
 		expect(source.Capture == author_source_capture::behind && source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && source.OfferEnabled
 				   && source.attention() && source.Head == commit('d'),
 			   "a capture behind its branch is flagged and offers Refresh");
-		expect(words.Notice == "This diff is behind your branch." && words.Offer == "Refresh", "it says so in one sentence, with the one action: " + words.Notice);
-		expect(words.Detail == "This diff shows your branch at aaaaaaa. It is now at ddddddd.", "the commits are its detail: " + words.Detail);
+		expect(words.Headline == "This diff is behind your branch." && words.Offer == "Refresh", "card C's headline, with no commit, with the one action: " + words.Headline);
+		expect(words.Line == "This diff shows your branch at aaaaaaa. It is now at ddddddd.", "card C's second line names the commits short: " + words.Line);
 		expect_plain(words, "a diff behind its branch");
 		// The head alone says so, before the draft's own read of the worktree does.
 		facts.Differs = false;
@@ -116,9 +117,9 @@ namespace {
 		facts.Differs = true;
 		source        = core::decide_author_source(facts);
 		words         = core::author_source_words_of(source);
-		expect(source.Notice == author_source_notice::capture_behind && words.Notice == "This diff is behind your worktree."
-				   && words.Detail == "This diff shows your branch at aaaaaaa. Your worktree has changed since it was captured.",
-			   "a moved target or merge base is said as a worktree the diff is behind: " + words.Notice + " " + words.Detail);
+		expect(source.Notice == author_source_notice::capture_behind && words.Headline == "This diff is behind your worktree."
+				   && words.Line == "This diff shows your branch at aaaaaaa. Your worktree has changed since it was captured.",
+			   "a moved target or merge base is said as a worktree the diff is behind: " + words.Headline + " " + words.Line);
 
 		// A draft that holds as many captures as it keeps cannot take another.
 		facts.Kept = 32U;
@@ -126,10 +127,15 @@ namespace {
 		words      = core::author_source_words_of(source);
 		expect(source.Capture == author_source_capture::full && source.Notice == author_source_notice::capture_full && source.Offer == author_source_offer::none && !source.OfferEnabled,
 			   "a full draft is flagged and offers no Refresh that would do nothing");
-		expect(words.Notice == "This diff is behind your worktree. This draft keeps 32 captures at most, so it cannot be refreshed." && words.Offer.empty(), "it says why the diff stays: " + words.Notice);
+		expect(words.Headline == "This diff is behind your worktree."
+				   && words.Line == "This diff shows your branch at aaaaaaa. Your worktree has changed since it was captured. This draft keeps 32 captures at most, so it cannot be refreshed."
+				   && words.Offer.empty(),
+			   "it says why the diff stays: " + words.Line);
 		facts.Head = commit('d');
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Notice == "This diff is behind your branch. This draft keeps 32 captures at most, so it cannot be refreshed.",
-			   "and names the branch where a commit moved it");
+		words      = core::author_source_words_of(core::decide_author_source(facts));
+		expect(words.Headline == "This diff is behind your branch."
+				   && words.Line == "This diff shows your branch at aaaaaaa. It is now at ddddddd. This draft keeps 32 captures at most, so it cannot be refreshed.",
+			   "and names the branch where a commit moved it: " + words.Line);
 		facts.Editing = true;
 		expect(core::decide_author_source(facts).Notice == author_source_notice::none, "nor is a full draft said over the Edit view");
 		facts.Editing = false;
@@ -162,11 +168,11 @@ namespace {
 		auto words           = core::author_source_words_of(source);
 		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && source.OfferEnabled && source.attention(),
 			   "a branch behind its pull request is flagged and offers Fetch and Update");
-		expect(words.Notice == "GitHub has 3 commits your branch does not." && words.Offer == "Fetch and Update", "in one sentence, with the one action: " + words.Notice);
-		expect(words.Detail == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.", "the commits are its detail: " + words.Detail);
+		expect(words.Headline == "GitHub has commits your branch does not." && words.Offer == "Fetch and Update", "card C's headline, with no count or commit, with the one action: " + words.Headline);
+		expect(words.Line == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.", "card C's second line names the commits short: " + words.Line);
 		expect_plain(words, "GitHub ahead");
 		facts.Hosted = hosted(feedback_head_state::behind, 'a', 'e', 0U, 1U);
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Notice == "GitHub has 1 commit your branch does not.", "one commit is singular");
+		expect(core::author_source_words_of(core::decide_author_source(facts)).Headline == "GitHub has commits your branch does not.", "one commit is not counted either, as card C counted none");
 		facts.UpdatePossible = false;
 		source               = core::decide_author_source(facts);
 		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::none && !source.OfferEnabled, "where Fetch and Update cannot run it is said and not offered");
@@ -184,24 +190,25 @@ namespace {
 		facts.Hosted = hosted(feedback_head_state::head_missing, 'a', 'e');
 		source       = core::decide_author_source(facts);
 		words        = core::author_source_words_of(source);
-		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && words.Notice == "GitHub has commits your branch does not."
-				   && words.Detail == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.",
-			   "a head the worktree lacks offers Fetch and Update, with no count: " + words.Notice);
+		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && words.Headline == "GitHub has commits your branch does not."
+				   && words.Line == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.",
+			   "a head the worktree lacks offers Fetch and Update, with no count: " + words.Headline);
 		// Diverged: nothing here forces or merges.
 		facts.Hosted = hosted(feedback_head_state::diverged, 'a', 'e', 1U, 1U);
 		source       = core::decide_author_source(facts);
 		words        = core::author_source_words_of(source);
 		expect(source.Notice == author_source_notice::diverged && source.Offer == author_source_offer::none
-				   && words.Notice == "Your branch and GitHub each have commits the other lacks. Merge GitHub's branch into yours in your worktree." && words.Offer.empty(),
-			   "diverged history is said, with what to do and no action: " + words.Notice);
+				   && words.Headline == "Your branch and GitHub each have commits the other lacks."
+				   && words.Line == "Your branch is at aaaaaaa. GitHub's is at eeeeeee. Merge GitHub's branch into yours in your worktree." && words.Offer.empty(),
+			   "diverged history is said, with its commits, what to do and no action: " + words.Headline + " " + words.Line);
 		// A capture behind its worktree is refreshed before anything is fetched over it.
 		facts.Hosted  = hosted(feedback_head_state::behind, 'd', 'e', 0U, 1U);
 		facts.Head    = commit('d');
 		facts.Differs = true;
 		source        = core::decide_author_source(facts);
 		words         = core::author_source_words_of(source);
-		expect(source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && words.Notice == "This diff is behind your branch.",
-			   "one notice at a time, the capture first: " + words.Notice);
+		expect(source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && words.Headline == "This diff is behind your branch.",
+			   "one notice at a time, the capture first: " + words.Headline);
 		// A full draft has no action: what GitHub has is said before it.
 		facts.Kept = 32U;
 		source     = core::decide_author_source(facts);
@@ -228,11 +235,12 @@ namespace {
 		facts.UpdatePossible = true;
 		source               = core::decide_author_source(facts);
 		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update
-				   && core::author_source_words_of(source).Notice == "GitHub has 2 commits your branch does not.",
+				   && core::author_source_words_of(source).Headline == "GitHub has commits your branch does not."
+				   && core::author_source_words_of(source).Line == "Your branch is at ddddddd. GitHub's is at eeeeeee.",
 			   "Fetch and Update is offered over This update's comparisons too");
-		// A side that was not read is said so in the detail, never invented.
+		// A side that was not read is said so on the second line, never invented.
 		facts.Hosted.Local.reset();
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Detail == "Your branch is at a commit not read. GitHub's is at eeeeeee.", "a commit that was not read is said so");
+		expect(core::author_source_words_of(core::decide_author_source(facts)).Line == "Your branch is at a commit not read. GitHub's is at eeeeeee.", "a commit that was not read is said so");
 		expect(core::short_commit_name(commit('f')) == "fffffff", "a commit is named by seven digits");
 		expect(core::stable_name(author_source_view::not_pushed) == "not_pushed" && core::stable_name(author_source_capture::full) == "full"
 				   && core::stable_name(author_source_offer::fetch_and_update) == "fetch_and_update",
@@ -295,8 +303,8 @@ namespace {
 		const auto words      = core::author_source_words_of(source);
 		expect(source.Capture == author_source_capture::current && source.Notice == author_source_notice::file_uncommitted && source.attention() && source.Offer == author_source_offer::none,
 			   "an uncommitted file under a current capture is flagged");
-		expect(words.Notice == "This file has uncommitted changes that this diff does not show. Edit shows them." && words.Detail == "This diff shows your branch at aaaaaaa, as it was captured.",
-			   "and said: " + words.Notice + " " + words.Detail);
+		expect(words.Headline == "This file has uncommitted changes that this diff does not show." && words.Line == "This diff shows your branch at aaaaaaa, as it was captured. Edit shows the changes.",
+			   "and said: " + words.Headline + " " + words.Line);
 		// The Edit view is where they show: nothing is said over it.
 		facts.Editing = true;
 		expect(core::decide_author_source(facts).Notice == author_source_notice::none, "the Edit view shows them, so nothing is said there");

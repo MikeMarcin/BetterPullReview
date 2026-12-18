@@ -25,8 +25,9 @@
 /// every diff that named both sides by commit; the owner accepted what it
 /// flagged and rejected the line ("This is garbage ux"). A diff that is
 /// current now says nothing. When it is behind its branch, or GitHub has
-/// commits the branch lacks, one notice says so in a sentence with no commit
-/// in it and offers the one action that mends it; the commits are its detail.
+/// commits the branch lacks, one notice says so in a headline with no commit
+/// in it, names the commits short on a second line ([[BPR-2682]]) and offers
+/// the one action that mends it.
 ///
 /// Everything here is a decision over observations the host supplies. Nothing
 /// runs Git, reads a file or talks to GitHub.
@@ -249,14 +250,17 @@ namespace bpr::core {
 	[[nodiscard]] auto decide_author_source(const author_source_facts& aFacts) -> author_source;
 
 	/// \brief The notice's words. All empty when nothing needs the author.
+	/// \details [[BPR-2682]]. Card C's words exactly, as the owner chose
+	/// them: a headline and a second line under it that names the commits
+	/// short. This overrides [[BPR-2677]]'s rule that the row names no commit.
 	struct author_source_words
 	{
-		/// What is wrong, as a person would say it: "This diff is behind
-		/// your branch." No commit is named here.
-		std::string Notice;
-		/// The commits behind that sentence, for whoever asks (a tooltip):
-		/// "This diff shows your branch at abc1234. It is now at def5678."
-		std::string Detail;
+		/// What is wrong, as a person would say it, set bold: "This diff is
+		/// behind your branch." No commit is named here.
+		std::string Headline;
+		/// The second line, set secondary under the headline: "This diff
+		/// shows your branch at abc1234. It is now at def5678."
+		std::string Line;
 		/// The offered action's name; empty for none.
 		std::string Offer;
 
@@ -264,8 +268,8 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto author_source_words_of(const author_source& aSource) -> author_source_words;
 
-	/// \brief A commit as the notice's detail names it: its first seven hex
-	/// digits.
+	/// \brief A commit as the notice's second line names it: its first seven
+	/// hex digits.
 	[[nodiscard]] auto short_commit_name(const git_commit_oid& aCommit) -> std::string;
 
 	/// What the status line under Author's code may say of the worktree.

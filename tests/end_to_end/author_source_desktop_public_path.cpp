@@ -247,7 +247,7 @@ namespace {
 		void               say() const
 		{
 			const auto& local = page()->local_projection();
-			std::cerr << "notice=" << notice()->text().toStdString() << "\ndetail=" << notice()->detail().toStdString() << "\nshown=" << !notice()->isHidden() << " kind=" << core::stable_name(source().Notice)
+			std::cerr << "notice=" << notice()->text().toStdString() << "\nline=" << notice()->line().toStdString() << "\nshown=" << !notice()->isHidden() << " kind=" << core::stable_name(source().Notice)
 					  << " view=" << core::stable_name(source().View) << " capture=" << core::stable_name(source().Capture) << " offer=" << core::stable_name(source().Offer) << " enabled="
 					  << source().OfferEnabled << " hosted=" << static_cast<int>(source().Hosted.State) << " captures=" << captures() << " front=" << front() << " running=" << application::name(local.Running)
 					  << " observed=" << local.Observed << " hosted=" << local.Hosted.Observed << " busy=" << page()->projection().Busy << " refreshOffered=" << page()->projection().RefreshOffered
@@ -437,10 +437,10 @@ namespace {
 		},
 				"GitHub ahead of the branch is flagged, with Fetch and Update");
 		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::github_ahead && s.notice()->text() == QStringLiteral("GitHub has commits your branch does not."),
-			   "one notice says so in a sentence: " + s.notice()->text().toStdString());
-		expect(!s.notice()->text().contains(short_of(ahead)) && !s.notice()->text().contains(short_of(third)), "with no commit in its words");
-		expect(s.notice()->detail() == QStringLiteral("Your branch is at %1. GitHub's is at %2.").arg(short_of(third), short_of(ahead)) && s.notice()->toolTip() == s.notice()->detail(),
-			   "the commits are its tooltip: " + s.notice()->detail().toStdString());
+			   "one notice says so in card C's headline: " + s.notice()->text().toStdString());
+		expect(!s.notice()->text().contains(short_of(ahead)) && !s.notice()->text().contains(short_of(third)), "with no commit in its headline");
+		expect(s.notice()->line() == QStringLiteral("Your branch is at %1. GitHub's is at %2.").arg(short_of(third), short_of(ahead)) && s.notice()->line_label()->isVisibleTo(&window),
+			   "card C's second line names the commits short: " + s.notice()->line().toStdString());
 		expect(s.notice()->offer_button()->text() == QStringLiteral("Fetch and Update") && s.notice()->offer_button()->isDefault(), "and its one button is the press that mends it");
 		expect(!s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")), "the status line does not say Up to date under it: " + s.page()->status_text(2, 2).toStdString());
 		capture(window, QStringLiteral("author-source-github-ahead"));
@@ -479,10 +479,10 @@ namespace {
 		s.until([&] { return s.source().Capture == core::author_source_capture::behind && s.notice()->offer_button()->isVisibleTo(&window) && s.notice()->offer_button()->isEnabled(); },
 				"the diff is said to be behind the branch");
 		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::capture_behind && s.notice()->text() == QStringLiteral("This diff is behind your branch."),
-			   "in one sentence: " + s.notice()->text().toStdString());
-		expect(!s.notice()->text().contains(short_of(first)) && !s.notice()->text().contains(short_of(second)), "with no commit in its words");
-		expect(s.notice()->detail() == QStringLiteral("This diff shows your branch at %1. It is now at %2.").arg(short_of(first), short_of(second)) && s.notice()->toolTip() == s.notice()->detail(),
-			   "the commits are its tooltip: " + s.notice()->detail().toStdString());
+			   "in card C's headline: " + s.notice()->text().toStdString());
+		expect(!s.notice()->text().contains(short_of(first)) && !s.notice()->text().contains(short_of(second)), "with no commit in its headline");
+		expect(s.notice()->line() == QStringLiteral("This diff shows your branch at %1. It is now at %2.").arg(short_of(first), short_of(second)) && s.notice()->line_label()->isVisibleTo(&window),
+			   "card C's second line names the commits short: " + s.notice()->line().toStdString());
 		expect(s.notice()->offer_button()->text() == QStringLiteral("Refresh") && s.notice()->offer_button()->isDefault(), "with Refresh as its one button");
 		expect(s.captures() == 1U && s.shown() == first_commit, "a local draft's capture is not replaced without the author");
 		s.until([&] { return !s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")); }, "the status line does not say Up to date under a capture that is behind");

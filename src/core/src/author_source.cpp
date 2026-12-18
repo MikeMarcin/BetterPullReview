@@ -25,32 +25,43 @@ namespace bpr::core {
 			return head_moved(aSource) ? "This diff is behind your branch." : "This diff is behind your worktree.";
 		}
 
-		[[nodiscard]] auto notice_words(const author_source& aSource) -> std::string
+		/// [[BPR-2682]]. Card C's second line of a capture behind, its
+		/// commits short: the one it shows and the one the branch is at now.
+		[[nodiscard]] auto shown_words(const author_source& aSource) -> std::string
+		{
+			return "This diff shows your branch at " + named(aSource.Right) + "."
+				+ (head_moved(aSource) ? " It is now at " + short_commit_name(*aSource.Head) + "." : " Your worktree has changed since it was captured.");
+		}
+
+		/// Card C's second line of GitHub's head against the branch.
+		[[nodiscard]] auto hosted_words(const author_source& aSource) -> std::string
+		{
+			return "Your branch is at " + named(aSource.Hosted.Local) + ". GitHub's is at " + named(aSource.Hosted.PullRequest) + ".";
+		}
+
+		[[nodiscard]] auto headline_words(const author_source& aSource) -> std::string
 		{
 			switch (aSource.Notice) {
-			case author_source_notice::none:           return { };
-			case author_source_notice::capture_behind: return behind_words(aSource);
-			case author_source_notice::github_ahead:
-				return aSource.Hosted.Behind > 0U ? "GitHub has " + counted(aSource.Hosted.Behind, "commit", "commits") + " your branch does not." : "GitHub has commits your branch does not.";
-			case author_source_notice::diverged: return "Your branch and GitHub each have commits the other lacks. Merge GitHub's branch into yours in your worktree.";
-			case author_source_notice::capture_full:
-				return behind_words(aSource) + " This draft keeps " + counted(aSource.Ceiling, "capture", "captures") + " at most, so it cannot be refreshed.";
-			case author_source_notice::file_uncommitted: return "This file has uncommitted changes that this diff does not show. Edit shows them.";
+			case author_source_notice::none:             return { };
+			case author_source_notice::capture_behind:
+			case author_source_notice::capture_full:     return behind_words(aSource);
+			case author_source_notice::github_ahead:     return "GitHub has commits your branch does not.";
+			case author_source_notice::diverged:         return "Your branch and GitHub each have commits the other lacks.";
+			case author_source_notice::file_uncommitted: return "This file has uncommitted changes that this diff does not show.";
 			}
 			return { };
 		}
 
-		[[nodiscard]] auto detail_words(const author_source& aSource) -> std::string
+		[[nodiscard]] auto line_words(const author_source& aSource) -> std::string
 		{
 			switch (aSource.Notice) {
-			case author_source_notice::none: return { };
-			case author_source_notice::capture_behind:
+			case author_source_notice::none:           return { };
+			case author_source_notice::capture_behind: return shown_words(aSource);
 			case author_source_notice::capture_full:
-				return "This diff shows your branch at " + named(aSource.Right) + "."
-					+ (head_moved(aSource) ? " It is now at " + short_commit_name(*aSource.Head) + "." : " Your worktree has changed since it was captured.");
-			case author_source_notice::github_ahead:
-			case author_source_notice::diverged:         return "Your branch is at " + named(aSource.Hosted.Local) + ". GitHub's is at " + named(aSource.Hosted.PullRequest) + ".";
-			case author_source_notice::file_uncommitted: return "This diff shows your branch at " + named(aSource.Right) + ", as it was captured.";
+				return shown_words(aSource) + " This draft keeps " + counted(aSource.Ceiling, "capture", "captures") + " at most, so it cannot be refreshed.";
+			case author_source_notice::github_ahead:     return hosted_words(aSource);
+			case author_source_notice::diverged:         return hosted_words(aSource) + " Merge GitHub's branch into yours in your worktree.";
+			case author_source_notice::file_uncommitted: return "This diff shows your branch at " + named(aSource.Right) + ", as it was captured. Edit shows the changes.";
 			}
 			return { };
 		}
@@ -222,7 +233,7 @@ namespace bpr::core {
 
 	auto author_source_words_of(const author_source& aSource) -> author_source_words
 	{
-		auto words = author_source_words{ .Notice = notice_words(aSource), .Detail = detail_words(aSource) };
+		auto words = author_source_words{ .Headline = headline_words(aSource), .Line = line_words(aSource) };
 		switch (aSource.Offer) {
 		case author_source_offer::none:             break;
 		case author_source_offer::refresh:          words.Offer = "Refresh"; break;
