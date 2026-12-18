@@ -166,7 +166,7 @@ namespace bpr::core {
 }
 
 namespace bpr::qt {
-	class author_source_line;
+	class author_source_notice_view;
 	class compose_review_sheet;
 	class report_page_find;
 	class replies_sheet;
@@ -2114,9 +2114,9 @@ namespace bpr::qt {
 		/// read from GitHub, and a press reaches this beside the pull
 		/// request's own refresh.
 		void set_local_refresh_dispatch(std::function<void()> aDispatch);
-		/// \brief [[BPR-2674]]. The line over Author's diff saying what it
-		/// compares, for courses.
-		[[nodiscard]] auto author_source_line() const noexcept -> qt::author_source_line* { return AuthorSource; }
+		/// \brief [[BPR-2677]]. The notice over Author's diff, shown only
+		/// while the diff is not current, for courses.
+		[[nodiscard]] auto author_source_notice() const noexcept -> qt::author_source_notice_view* { return AuthorSource; }
 		/// \brief Asks the leave guard, when there is one: whether the window
 		/// may be left now; `aThen` leaves later, after a chosen Save.
 		[[nodiscard]] auto may_leave(std::function<void()> aThen = { }) -> bool;
@@ -4169,9 +4169,9 @@ namespace bpr::qt {
 		QString               LocalRefreshToolTip;
 		QString               LocalRefreshStatusTip;
 		void                  apply_local_refresh_offer();
-		/// [[BPR-2674]]. The line over Author's diff: what it compares, as
-		/// `core::decide_author_source` says.
-		qt::author_source_line* AuthorSource = nullptr;
+		/// [[BPR-2677]]. The notice over Author's diff, shown only while
+		/// `core::decide_author_source` names one.
+		qt::author_source_notice_view* AuthorSource = nullptr;
 		/// [[BPR-2674]]. Whether the diff viewer shows the worktree's own
 		/// comparison (the file on disk on the right) rather than the draft's
 		/// captured one: `core::decide_author_diff`.
@@ -4388,6 +4388,9 @@ namespace bpr::qt {
 		bool                    FeedbackFixHostAvailable = false;
 		QString                 FeedbackFixHostWhy;
 		core::feedback_recovery FeedbackRecoveryShown;
+		/// [[BPR-2677]]. Fetch and Update is the recovery's step and can run in
+		/// this worktree, whether or not something else is running now.
+		bool FeedbackUpdatePossible = false;
 		/// Fetch and Update in the report's head, what its last press came
 		/// to, and the run's result above its changes.
 		QPushButton* FeedbackUpdateButton  = nullptr;

@@ -1,20 +1,22 @@
 /// \file
-/// \brief [[BPR-2674]]. Author's diff says what it compares, and the window's
-/// Refresh reads a local draft's worktree.
+/// \brief [[BPR-2674]], [[BPR-2677]]. The window's Refresh reads a local
+/// draft's worktree, and Author's diff says when it is not current.
 ///
 /// The owner, 2026-12-18, in Author on their own pull request's worktree: "I
 /// am currently looking at the diff of a file and it doesn't match what's on
 /// GitHub. It matches an earlier commit and refreshing doesn't seem to update
 /// what I'm seeing in the app." The diff was the draft's captured comparison,
-/// of an earlier commit; the window's Refresh read GitHub alone; and nothing
-/// said which commit the diff showed. Here the window lends its Refresh to
-/// the draft and places `author_source_line` over the code. What the line
-/// says is `core::decide_author_source`'s decision.
+/// of an earlier commit, and the window's Refresh read GitHub alone. Here the
+/// window lends its Refresh to the draft and places
+/// `author_source_notice_view` over the code. Whether it shows, and what it
+/// says, is `core::decide_author_source`'s decision: nothing while the diff is
+/// current.
 
+#include "bpr/application/local_draft_change_host.hpp"
 #include "bpr/core/address_feedback.hpp"
 #include "bpr/core/author_source.hpp"
 #include "bpr/core/local_draft.hpp"
-#include "bpr/qt/author_source_line.hpp"
+#include "bpr/qt/author_source_notice_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -83,10 +85,9 @@ namespace bpr::qt {
 		if (column == nullptr) {
 			return;
 		}
-		AuthorSource = new qt::author_source_line{ DocumentColumn };
-		AuthorSource->hide();
-		// Over the code and over the Edit view alike, which stand in the same
-		// place: the line does not come and go with the view picked.
+		AuthorSource = new qt::author_source_notice_view{ DocumentColumn };
+		// Between the document tabs and the code, and over the Edit view
+		// alike, which stands in the same place.
 		column->insertWidget(column->indexOf(ComparisonSurface), AuthorSource);
 		AuthorSource->set_gestures(
 			[this] {
@@ -107,9 +108,7 @@ namespace bpr::qt {
 		// tour's tab stands alone.
 		const auto shown = AuthorShown && LocalDraftShown && view.Draft.has_value() && !ReportShown && !TourShown && !local_file_path().empty();
 		if (!shown) {
-			if (!AuthorSource->isHidden()) {
-				AuthorSource->hide();
-			}
+			AuthorSource->present({ });
 			return;
 		}
 		const auto&       draft    = *view.Draft;
@@ -123,35 +122,32 @@ namespace bpr::qt {
 		facts.Latest               = latest != nullptr ? latest->Ordinal : 0U;
 		facts.Kept                 = draft.Candidates.size();
 		facts.Ceiling              = core::maximum_local_draft_candidates;
-		facts.Target               = draft.Target.Target.Branch;
 		// The head the author's own Git last read; before it has, the head
 		// the draft's own read of the worktree found.
 		facts.Head    = worktree && local.Status.Head ? local.Status.Head : view.Head;
 		facts.Differs = view.RefreshOffered;
-		facts.Busy    = view.Busy || view.Asking || local.Running != application::local_changes_operation::none || WorktreeShown.Activity != core::worktree_activity::idle;
+		facts.Busy    = view.Busy || view.Asking || local.Running != application::local_changes_operation::none || WorktreeShown.Activity != core::worktree_activity::idle
+			|| application::running(FeedbackFixShown);
+		// The Edit view shows the file on disk: nothing of a captured diff
+		// is said over it.
+		facts.Editing = edit_view_in_front();
 		if (live) {
-			facts.Live     = local.File->Comparison;
-			facts.LiveLeft = local.File->LeftCommit;
+			facts.Live = local.File->Comparison;
 		}
 		if (found != draft.Candidates.end()) {
-			facts.CapturedHead    = found->Head;
-			facts.CapturedBase    = found->Base;
-			facts.CapturedWorking = found->Included.size();
+			facts.CapturedHead = found->Head;
 			// The file in front is changed on disk beyond what was captured.
 			const auto path        = local_file_path();
 			const auto uncommitted = worktree ? core::uncommitted_paths(local.Status) : std::vector<std::string>{ };
 			facts.FileUncommitted  = !live && std::ranges::find(found->Included, path) == found->Included.end() && std::ranges::find(uncommitted, path) != uncommitted.end();
 		}
 		if (worktree) {
-			facts.Hosted        = core::feedback_head_of(local.Status, local.Hosted);
-			facts.HostedMissing = local.Hosted.Observed && !local.Hosted.Tip.has_value();
+			facts.Hosted = core::feedback_head_of(local.Status, local.Hosted);
 		}
 		// Fetch and Update is the report's and This update's same press
-		// ([[BPR-2664]]): offered where the core offered it there.
-		facts.UpdateOffered = FeedbackHeadShown.recovery() && FeedbackRecoveryShown.Offered && static_cast<bool>(WorktreeDispatch.UpdateExisting);
+		// ([[BPR-2664]]): possible where the core names it as the step there.
+		// While something runs the notice keeps its button, which waits.
+		facts.UpdatePossible = FeedbackHeadShown.recovery() && FeedbackUpdatePossible && static_cast<bool>(WorktreeDispatch.UpdateExisting);
 		AuthorSource->present(core::decide_author_source(facts));
-		if (AuthorSource->isHidden()) {
-			AuthorSource->show();
-		}
 	}
 } // namespace bpr::qt

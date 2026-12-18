@@ -2828,6 +2828,8 @@ namespace bpr::qt {
 		FeedbackFixAvailable = FeedbackFixHostAvailable && !FeedbackRecoveryShown.BlocksRun;
 		FeedbackFixWhy       = FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : FeedbackFixHostWhy;
 		const auto step      = FeedbackRecoveryShown.Step == core::feedback_recovery_step::fetch_and_update && possible;
+		// [[BPR-2677]]. The notice over the diff keeps the same press while something runs.
+		FeedbackUpdatePossible = step;
 		FeedbackUpdateButton->setVisible(step || (updating && FeedbackUpdatePressed));
 		FeedbackUpdateButton->setEnabled(FeedbackRecoveryShown.Offered);
 		FeedbackUpdateButton->setText(updating ? tr("Fetching and updating…") : tr("Fetch and Update"));
@@ -2856,7 +2858,7 @@ namespace bpr::qt {
 		if (ChangeSessionChat != nullptr) {
 			ChangeSessionChat->set_standing(FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : QString{ });
 		}
-		// [[BPR-2674]]. The line over Author's diff offers the same press.
+		// [[BPR-2677]]. The notice over Author's diff offers the same press.
 		present_author_source();
 	}
 

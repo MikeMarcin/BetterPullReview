@@ -1,6 +1,7 @@
 #include "../git_contract/windows_system_root.hpp"
 #include "../sqlite_contract/scratch_root.hpp"
 #include "../support/cut_controls.hpp"
+#include "../support/document_tab_stand_in.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
@@ -13,7 +14,7 @@
 #include "bpr/core/author_worktree.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/qt/appearance_profile.hpp"
-#include "bpr/qt/author_source_line.hpp"
+#include "bpr/qt/author_source_notice_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -42,9 +43,10 @@
 #include <string_view>
 
 /// \file
-/// \brief [[BPR-2674]]. Author's diff shows the current source and says what
-/// it compares, through the real workbench window and composition on a real
-/// worktree and a local bare repository standing in for GitHub.
+/// \brief [[BPR-2674]], [[BPR-2677]]. Author's diff shows the current source,
+/// says nothing while it does, and wears one notice when it does not, through
+/// the real workbench window and composition on a real worktree and a local
+/// bare repository standing in for GitHub.
 ///
 /// The owner, 2026-12-18: "In Author mode, I am currently looking at the diff
 /// of a file and it doesn't match what's on GitHub. It matches an earlier
@@ -56,17 +58,25 @@
 /// candidate menu's own Refresh captured another: not the window's Refresh,
 /// not a commit, not a push.
 ///
+/// [[BPR-2677]]. [[BPR-2674]] stood a line over every diff that named both
+/// sides by commit. The owner accepted what it flagged and rejected the line
+/// ("This is garbage ux"): a diff that is current now wears nothing, and one
+/// that is not wears one row with a sentence, no commit in it, and the one
+/// button that mends it.
+///
 /// The courses, each on its own worktree:
 ///   - a pull request's worktree. A commit and a push made in a terminal are
 ///     followed when the author comes back to the application, with no press:
 ///     the open diff, the diff reopened after closing the draft, and the Edit
-///     view show the new contents. The window's Refresh does the same. An
-///     edit not committed is in the diff as it is in Edit. GitHub's head ahead
-///     of the branch is flagged, and Fetch and Update brings the branch up.
+///     view show the new contents, and no notice stands over any of them. The
+///     window's Refresh does the same. An edit not committed is in the diff
+///     as it is in Edit. GitHub's head ahead of the branch is said in one
+///     notice, and its Fetch and Update brings the branch up and takes the
+///     notice away.
 ///   - a local draft with no pull request. It keeps its capture until the
-///     author refreshes (RFC-BPR-0108): the line says the capture is behind
-///     and offers Refresh, and the window's Refresh, lent to the draft,
-///     captures and keeps the file in front.
+///     author refreshes (RFC-BPR-0108): the notice says the diff is behind
+///     the branch and offers Refresh, and the window's Refresh, lent to the
+///     draft, captures and keeps the file in front.
 ///
 /// No agent runs and nothing leaves the machine. `--look NAME` holds one
 /// state for the owner (`current`, `behind`, `github-ahead`).
@@ -101,6 +111,16 @@ namespace {
 
 	void capture(QWidget& aWidget, const QString& aName)
 	{
+		// The window a person looks at is the active one: a default button
+		// wears its accent. The platform never makes a window active that is
+		// kept off screen, so Qt is told it is.
+		if (!aWidget.isActiveWindow()) {
+			QT_WARNING_PUSH
+			QT_WARNING_DISABLE_DEPRECATED
+			QApplication::setActiveWindow(&aWidget);
+			QT_WARNING_POP
+		}
+		QApplication::processEvents();
 		const auto directory = qEnvironmentVariable("BPR_LOCAL_DRAFT_RENDER_DIR");
 		const auto image     = aWidget.grab().toImage();
 		expect(!image.isNull(), "rendered window");
@@ -176,6 +196,9 @@ namespace {
 			Window = std::make_unique<qt::workbench_window>();
 			Window->resize(1280, 800);
 			Window->show();
+			// [[BPR-2642]]. The window's tab host, as the application composes
+			// it: the draft's file wears its tab over the code.
+			tests::stand_in_for_document_tabs(*Window);
 			Drafts                = std::make_unique<app::local_draft_desktop>(*Window, aProfile, aGit, bpr::tests::git_contract::windows_system_root(), Lanes, Lanes, app::local_draft_syntax{ .Definitions = &Definitions, .Effects = &Lanes }, &Lanes);
 			const auto scheme     = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark ? core::os_color_scheme::dark : core::os_color_scheme::light;
 			auto       appearance = qt::appearance_profile{ qt::default_appearance_settings(), { .Scheme = scheme } };
@@ -202,7 +225,10 @@ namespace {
 		auto operator=(session&&) -> session&      = delete;
 
 		[[nodiscard]] auto page() const -> qt::local_draft_parts* { return Window->local_draft(); }
-		[[nodiscard]] auto line() const -> qt::author_source_line* { return Window->author_source_line(); }
+		[[nodiscard]] auto notice() const -> qt::author_source_notice_view* { return Window->author_source_notice(); }
+		[[nodiscard]] auto source() const -> const core::author_source& { return notice()->source(); }
+		/// Nothing stands over the diff: no row, no words, no button.
+		[[nodiscard]] auto silent() const -> bool { return notice()->isHidden() && notice()->text().isEmpty() && !source().attention(); }
 		[[nodiscard]] auto refresh() const -> QAction* { return Window->findChild<QAction*>(QStringLiteral("refreshPullRequestAction")); }
 		/// The after side the diff viewer shows.
 		[[nodiscard]] auto shown() const -> std::string
@@ -221,8 +247,9 @@ namespace {
 		void               say() const
 		{
 			const auto& local = page()->local_projection();
-			std::cerr << "line=" << line()->text().toStdString() << "\nview=" << core::stable_name(line()->source().View) << " capture=" << core::stable_name(line()->source().Capture)
-					  << " offer=" << core::stable_name(line()->source().Offer) << " captures=" << captures() << " front=" << front() << " running=" << application::name(local.Running)
+			std::cerr << "notice=" << notice()->text().toStdString() << "\ndetail=" << notice()->detail().toStdString() << "\nshown=" << !notice()->isHidden() << " kind=" << core::stable_name(source().Notice)
+					  << " view=" << core::stable_name(source().View) << " capture=" << core::stable_name(source().Capture) << " offer=" << core::stable_name(source().Offer) << " enabled="
+					  << source().OfferEnabled << " hosted=" << static_cast<int>(source().Hosted.State) << " captures=" << captures() << " front=" << front() << " running=" << application::name(local.Running)
 					  << " observed=" << local.Observed << " hosted=" << local.Hosted.Observed << " busy=" << page()->projection().Busy << " refreshOffered=" << page()->projection().RefreshOffered
 					  << " liveFile=" << (local.File ? local.File->Path : std::string{ "none" }) << "\nshown:\n"
 					  << shown() << "captured:\n"
@@ -277,7 +304,7 @@ namespace {
 			settle(Lanes);
 			until([&] { return page()->local_projection().Observed && page()->local_projection().Running == application::local_changes_operation::none && !page()->projection().Busy; }, "the worktree is read");
 			expect(Window->open_local_file(QString::fromLatin1(file)), "the changed file is in Files");
-			until([&] { return front() == file && !shown().empty() && line()->isVisibleTo(Window.get()); }, "the file's diff is shown under its line");
+			until([&] { return front() == file && !shown().empty(); }, "the file's diff is shown");
 		}
 	};
 
@@ -311,17 +338,16 @@ namespace {
 		auto       profileRoot = tests::sqlite_contract::scratch_root{ "author-source-profile" };
 		auto       scratchRoot = tests::sqlite_contract::scratch_root{ "author-source-worktrees" };
 		const auto made        = make_worktree(aGit, std::filesystem::canonical(scratchRoot.path()));
-		const auto base        = aGit.output(made.Worktree, { "merge-base", "HEAD", "origin/main" }, made.Scratch);
 		const auto first       = head_of(aGit, made.Worktree, made.Scratch);
 		auto       s           = session{ profileRoot.path(), aGitExecutable, QString::fromStdString(made.Worktree.string()) };
 		auto&      window      = *s.Window;
 		s.open(true);
 
 		// Files, in a pull request's worktree: the file on disk against the
-		// branch's merge base, and the line says so.
-		s.until([&] { return s.line()->source().View == core::author_source_view::whole_pull_request && s.shown() == first_commit; }, "Files shows the file on disk");
-		expect(s.line()->text().startsWith(QStringLiteral("Files on disk, over local branch %1, against its merge base with main, %2.").arg(short_of(first), short_of(base))),
-			   "the line names both sides by commit: " + s.line()->text().toStdString());
+		// branch's merge base, with nothing said over it.
+		s.until([&] { return s.source().View == core::author_source_view::whole_pull_request && s.shown() == first_commit; }, "Files shows the file on disk");
+		expect(s.source().OnDisk && s.source().Right && core::canonical_hex(*s.source().Right).view() == first, "over the branch's own head");
+		expect(s.silent(), "a diff that is current wears no notice: " + s.notice()->text().toStdString());
 		expect(s.captures() == 1U && s.captured() == first_commit, "the draft holds one capture of the same contents");
 
 		// The window's Refresh is the draft's own while no pull request is
@@ -329,9 +355,8 @@ namespace {
 		auto* const refresh = s.refresh();
 		expect(refresh != nullptr && refresh->isEnabled(), "Refresh is offered on a draft with no pull request read");
 		refresh->trigger();
-		s.until([&] { return s.page()->local_projection().Hosted.Observed && s.line()->text().contains(QStringLiteral("GitHub head %1 is the same commit.").arg(short_of(first))); },
-				"Refresh reads GitHub's branch and the line says where it stands");
-		expect(!s.line()->source().Attention && s.line()->offer_button()->isHidden() && s.captures() == 1U, "nothing differs: the line is quiet, with no action, and Refresh captured nothing");
+		s.until([&] { return s.page()->local_projection().Hosted.Observed && s.source().Hosted.State == core::feedback_head_state::same; }, "Refresh reads GitHub's branch, which has the same commit");
+		expect(s.silent() && s.notice()->offer_button()->isHidden() && s.captures() == 1U, "nothing differs: no notice, no action, and Refresh captured nothing");
 		expect(s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")), "and the status line agrees: " + s.page()->status_text(2, 2).toStdString());
 		capture(window, QStringLiteral("author-source-current"));
 		if (aLook == "current") {
@@ -347,7 +372,7 @@ namespace {
 		s.come_back();
 		s.until([&] { return s.shown() == second_commit && s.captures() == 2U && s.captured() == second_commit; }, "the open diff follows the commit without a press");
 		expect(s.front() == file, "the file in front stays in front: " + s.front());
-		expect(s.line()->text().startsWith(QStringLiteral("Files on disk, over local branch %1,").arg(short_of(second))), "the line names the new head: " + s.line()->text().toStdString());
+		expect(s.source().Right && core::canonical_hex(*s.source().Right).view() == second && s.silent(), "the diff stands at the new head, and nothing is said over it: " + s.notice()->text().toStdString());
 		expect(s.edited() == second_commit && s.shown() == second_commit, "the Edit view and the diff show the same after side");
 		const auto* const latest = core::latest_candidate(*s.page()->projection().Draft);
 		expect(latest != nullptr && core::canonical_hex(latest->Head).view() == second && s.page()->projection().Shown == latest->Ordinal && !s.page()->projection().RefreshOffered,
@@ -377,8 +402,8 @@ namespace {
 		expect(s.shown() == second_commit, "nothing has read the worktree yet");
 		s.refresh()->trigger();
 		s.until([&] {
-			return s.shown() == third_commit && s.captures() == 3U && s.captured() == third_commit
-				&& s.line()->text() == QStringLiteral("Files on disk, over local branch %1, against its merge base with main, %2. GitHub head %1 is the same commit.").arg(short_of(third), short_of(base));
+			return s.shown() == third_commit && s.captures() == 3U && s.captured() == third_commit && s.source().Hosted.State == core::feedback_head_state::same && s.source().Hosted.PullRequest
+				&& core::canonical_hex(*s.source().Hosted.PullRequest).view() == third && s.silent();
 		},
 				"Refresh updates the open diff and reads GitHub's head");
 		expect(s.front() == file && s.edited() == third_commit, "the file stays in front and Edit agrees");
@@ -392,12 +417,13 @@ namespace {
 		s.refresh()->trigger();
 		s.until([&] { return s.shown() == not_committed; }, "the diff shows the uncommitted file on disk");
 		expect(s.edited() == not_committed && s.shown() == not_committed, "the Edit view and the diff agree on a file not committed");
-		expect(s.captures() == 3U && s.line()->source().OnDisk, "no capture was needed to show it");
+		expect(s.captures() == 3U && s.source().OnDisk && s.silent(), "no capture was needed to show it, and nothing is said over it");
 		aGit(made.Worktree, { "checkout", "--quiet", "--", file });
 
 		// GitHub's head ahead of the branch: another author pushed. Reading
 		// GitHub's branch fetches nothing, so the commit is one this
-		// worktree does not hold yet, and the line says that.
+		// worktree does not hold yet and cannot count: the notice says
+		// GitHub has commits, with no number and no commit in its words.
 		const auto other = made.Root / "other";
 		aGit(made.Root, { "clone", "--quiet", "--branch", "fix/port-parsing", made.Hosted.string(), other.string() });
 		commit(aGit, other, "docs/ports.md", "# Ports\n\nPorts are parsed strictly: 1 to 65535.\n", "Say the range");
@@ -406,24 +432,26 @@ namespace {
 		s.Drafts->set_pull_request_checkout(pull_request(ahead));
 		s.refresh()->trigger();
 		s.until([&] {
-			return s.shown() == third_commit && s.line()->source().Offer == core::author_source_offer::fetch_and_update && s.line()->offer_button()->isVisibleTo(&window)
-				&& s.page()->local_projection().Running == application::local_changes_operation::none;
+			return s.shown() == third_commit && s.source().Offer == core::author_source_offer::fetch_and_update && s.notice()->offer_button()->isVisibleTo(&window)
+				&& s.notice()->offer_button()->isEnabled() && s.page()->local_projection().Running == application::local_changes_operation::none;
 		},
 				"GitHub ahead of the branch is flagged, with Fetch and Update");
-		expect(s.line()->source().Attention && s.line()->text().endsWith(QStringLiteral("GitHub head %1 is not in this worktree yet.").arg(short_of(ahead))), "the line says how they differ: " + s.line()->text().toStdString());
-		expect(s.line()->offer_button()->text() == QStringLiteral("Fetch and Update") && s.line()->offer_button()->isEnabled(), "and offers the press that mends it");
+		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::github_ahead && s.notice()->text() == QStringLiteral("GitHub has commits your branch does not."),
+			   "one notice says so in a sentence: " + s.notice()->text().toStdString());
+		expect(!s.notice()->text().contains(short_of(ahead)) && !s.notice()->text().contains(short_of(third)), "with no commit in its words");
+		expect(s.notice()->detail() == QStringLiteral("Your branch is at %1. GitHub's is at %2.").arg(short_of(third), short_of(ahead)) && s.notice()->toolTip() == s.notice()->detail(),
+			   "the commits are its tooltip: " + s.notice()->detail().toStdString());
+		expect(s.notice()->offer_button()->text() == QStringLiteral("Fetch and Update") && s.notice()->offer_button()->isDefault(), "and its one button is the press that mends it");
 		expect(!s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")), "the status line does not say Up to date under it: " + s.page()->status_text(2, 2).toStdString());
 		capture(window, QStringLiteral("author-source-github-ahead"));
 		if (aLook == "github-ahead") {
 			return aHold ? hold(s, aLook) : EXIT_SUCCESS;
 		}
-		s.line()->offer_button()->click();
-		s.until([&] {
-			return head_of(aGit, made.Worktree, made.Scratch) == ahead && s.line()->text().contains(QStringLiteral("GitHub head %1 is the same commit.").arg(short_of(ahead)))
-				&& s.line()->offer_button()->isHidden() && s.captures() == 4U;
-		},
-				"Fetch and Update brings the branch up, and the draft follows it");
-		expect(!s.line()->source().Attention && s.line()->text().startsWith(QStringLiteral("Files on disk, over local branch %1,").arg(short_of(ahead))), "nothing is left to flag: " + s.line()->text().toStdString());
+		s.notice()->offer_button()->click();
+		s.until([&] { return head_of(aGit, made.Worktree, made.Scratch) == ahead && s.source().Hosted.State == core::feedback_head_state::same && s.silent() && s.captures() == 4U; },
+				"Fetch and Update brings the branch up, the draft follows it, and the notice is gone");
+		expect(s.source().Right && core::canonical_hex(*s.source().Right).view() == ahead && s.notice()->offer_button()->isHidden(), "nothing is left to say: " + s.notice()->text().toStdString());
+		s.until([&] { return s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")); }, "and the status line says Up to date again");
 		expect(read_file(made.Worktree / "docs/ports.md") == "# Ports\n\nPorts are parsed strictly: 1 to 65535.\n" && aGit.output(made.Worktree, { "stash", "list" }, made.Scratch).empty(),
 			   "the branch was fast-forwarded and nothing was stashed");
 		std::cout << "author-source-pull-request:pass\n";
@@ -437,21 +465,25 @@ namespace {
 		auto       profileRoot = tests::sqlite_contract::scratch_root{ "author-source-local-profile" };
 		auto       scratchRoot = tests::sqlite_contract::scratch_root{ "author-source-local-worktrees" };
 		const auto made        = make_worktree(aGit, std::filesystem::canonical(scratchRoot.path()));
-		const auto base        = aGit.output(made.Worktree, { "merge-base", "HEAD", "origin/main" }, made.Scratch);
 		const auto first       = head_of(aGit, made.Worktree, made.Scratch);
 		auto       s           = session{ profileRoot.path(), aGitExecutable, QString::fromStdString(made.Worktree.string()) };
 		auto&      window      = *s.Window;
 		s.open(false);
-		expect(s.line()->source().View == core::author_source_view::captured && s.shown() == first_commit, "Files shows the draft's capture");
-		expect(s.line()->text().startsWith(QStringLiteral("Local branch at %1 against its merge base with main, %2.").arg(short_of(first), short_of(base))), "the line names the capture: " + s.line()->text().toStdString());
-		expect(!s.line()->source().Attention && s.line()->offer_button()->isHidden(), "a current capture is quiet");
+		expect(s.source().View == core::author_source_view::captured && s.shown() == first_commit, "Files shows the draft's capture");
+		expect(s.source().Right && core::canonical_hex(*s.source().Right).view() == first, "of the branch's head");
+		expect(s.silent() && s.notice()->offer_button()->isHidden(), "a current capture wears no notice: " + s.notice()->text().toStdString());
 
 		commit(aGit, made.Worktree, file, second_commit, "Refuse text that is not a number");
 		const auto second = head_of(aGit, made.Worktree, made.Scratch);
 		s.come_back();
-		s.until([&] { return s.line()->source().Capture == core::author_source_capture::behind && s.line()->offer_button()->isVisibleTo(&window); }, "the capture is said to be behind the branch");
-		expect(s.line()->text().contains(QStringLiteral("The local branch has moved to %1 since this was captured.").arg(short_of(second))), "by the commit it moved to: " + s.line()->text().toStdString());
-		expect(s.line()->source().Attention && s.line()->offer_button()->text() == QStringLiteral("Refresh"), "in the amber, with Refresh");
+		s.until([&] { return s.source().Capture == core::author_source_capture::behind && s.notice()->offer_button()->isVisibleTo(&window) && s.notice()->offer_button()->isEnabled(); },
+				"the diff is said to be behind the branch");
+		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::capture_behind && s.notice()->text() == QStringLiteral("This diff is behind your branch."),
+			   "in one sentence: " + s.notice()->text().toStdString());
+		expect(!s.notice()->text().contains(short_of(first)) && !s.notice()->text().contains(short_of(second)), "with no commit in its words");
+		expect(s.notice()->detail() == QStringLiteral("This diff shows your branch at %1. It is now at %2.").arg(short_of(first), short_of(second)) && s.notice()->toolTip() == s.notice()->detail(),
+			   "the commits are its tooltip: " + s.notice()->detail().toStdString());
+		expect(s.notice()->offer_button()->text() == QStringLiteral("Refresh") && s.notice()->offer_button()->isDefault(), "with Refresh as its one button");
 		expect(s.captures() == 1U && s.shown() == first_commit, "a local draft's capture is not replaced without the author");
 		s.until([&] { return !s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")); }, "the status line does not say Up to date under a capture that is behind");
 		capture(window, QStringLiteral("author-source-behind"));
@@ -463,22 +495,23 @@ namespace {
 		auto* const refresh = s.refresh();
 		expect(refresh != nullptr && refresh->isEnabled() && refresh->toolTip() == QStringLiteral("Read your worktree and GitHub's branch again"), "Refresh is the draft's own: " + refresh->toolTip().toStdString());
 		refresh->trigger();
-		s.until([&] { return s.captures() == 2U && s.shown() == second_commit && s.line()->source().Capture == core::author_source_capture::current; }, "Refresh captures the branch and the open diff shows it");
-		expect(s.front() == file && s.line()->offer_button()->isHidden(), "the file in front stays in front, and nothing is left to offer");
-		expect(s.line()->text().startsWith(QStringLiteral("Local branch at %1 against").arg(short_of(second))), "the line names the new capture: " + s.line()->text().toStdString());
+		s.until([&] { return s.captures() == 2U && s.shown() == second_commit && s.source().Capture == core::author_source_capture::current && s.silent(); },
+				"Refresh captures the branch, the open diff shows it, and the notice is gone");
+		expect(s.front() == file && s.notice()->offer_button()->isHidden(), "the file in front stays in front, and nothing is left to offer");
+		expect(s.source().Right && core::canonical_hex(*s.source().Right).view() == second, "the diff stands at the new head");
 		expect(s.edited() == second_commit, "and Edit shows the same contents");
 
-		// The line's own Refresh does the same.
+		// The notice's own Refresh does the same.
 		commit(aGit, made.Worktree, file, third_commit, "Refuse ports out of range");
 		s.come_back();
-		s.until([&] { return s.line()->offer_button()->isVisibleTo(&window) && s.line()->offer_button()->isEnabled(); }, "the capture is behind again");
-		s.line()->offer_button()->click();
-		s.until([&] { return s.captures() == 3U && s.shown() == third_commit; }, "the line's Refresh captures the branch");
+		s.until([&] { return s.notice()->offer_button()->isVisibleTo(&window) && s.notice()->offer_button()->isEnabled(); }, "the diff is behind again");
+		s.notice()->offer_button()->click();
+		s.until([&] { return s.captures() == 3U && s.shown() == third_commit && s.silent(); }, "the notice's Refresh captures the branch and the notice is gone");
 
 		// Leaving the draft gives Refresh back to the pull request.
 		s.page()->close_button()->click();
 		s.until([&] { return window.showing_home(); }, "the draft closes to Home");
-		expect(!refresh->isEnabled() && s.line()->isHidden(), "with no draft shown Refresh is the pull request's again");
+		expect(!refresh->isEnabled() && s.silent(), "with no draft shown Refresh is the pull request's again");
 		std::cout << "author-source-local-draft:pass\n";
 		return EXIT_SUCCESS;
 	}

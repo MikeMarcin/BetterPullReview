@@ -217,5 +217,19 @@ host on a real worktree (`author_worktree`, `local_changes`), the window
 (`application_author_source_desktop_public_path`,
 `application_author_source_look_current`, `_behind` and `_github-ahead`)
 pass, with the feedback response, update-from-target and local draft desktop
-courses beside them. The owner's look at the line's wording and layout is
-prepared and not yet taken; the card names its session.
+courses beside them. The owner took the look on 2026-12-18: the diff behind
+its branch and GitHub ahead were accepted, and the line itself was rejected
+("This is garbage ux").
+
+## Owner verdict of 2026-12-18: one notice, only when the diff is not current
+
+[[BPR-2677]] replaced the line; its card holds the criteria and the runs. On
+macOS the core's notice and its words (`core_author_source`), the window
+(`qt_local_draft_window`, and `qt_local_draft_window_source_notice_native_look`
+under Cocoa, where the notice's push button is the platform's) and the
+desktop course with its three looks
+(`application_author_source_desktop_public_path`,
+`application_author_source_look_current`, `_behind` and `_github-ahead`)
+pass, with the courses beside them. The owner's choice among the three
+drawn candidates and their look at the built notice are prepared and not yet
+taken; the card names the session.

@@ -352,7 +352,7 @@ namespace bpr::qt {
 			present_local_comparison(draft.File ? draft.File->Presented : nullptr);
 		}
 		sync_local_file_tab();
-		// [[BPR-2674]]. The line over the diff names the comparison now in front.
+		// [[BPR-2677]]. The notice over the diff is decided for the comparison now in front.
 		present_author_source();
 	}
 
@@ -847,7 +847,7 @@ namespace bpr::qt {
 				LocalReveal = local_reveal{ .Path = aPath, .First = aFirst, .Last = std::max(aFirst, aLast) };
 				apply_local_reveal();
 			});
-		// [[BPR-2674]]. What Author's diff compares, over the code.
+		// [[BPR-2677]]. The notice over Author's code.
 		build_author_source();
 	}
 

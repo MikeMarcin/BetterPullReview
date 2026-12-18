@@ -1214,6 +1214,14 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # RFC-BPR-0146 Stage 3 ([[BPR-2578]]).
     "application_discuss_every_filter_public_path_conversations_v1": "qt-dll-initialization",
     "application_discuss_every_filter_public_path_bot_threads_v1": "qt-dll-initialization",
+    # [[BPR-2674]], [[BPR-2677]]. Author's diff and its notice on a real
+    # worktree and a local bare repository. [[BPR-2674]] registered the course
+    # and its three looks without their pins; [[BPR-2677]] found them when it
+    # ran this gate. Not yet measured on the Windows station.
+    "application_author_source_desktop_public_path": "unmeasured (registered on macOS)",
+    "application_author_source_look_current": "unmeasured (registered on macOS)",
+    "application_author_source_look_behind": "unmeasured (registered on macOS)",
+    "application_author_source_look_github-ahead": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

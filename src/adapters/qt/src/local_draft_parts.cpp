@@ -1389,8 +1389,8 @@ namespace bpr::qt {
 				counts << QStringLiteral("%1 to push").arg(ahead);
 			}
 			const auto ink = Owner->palette().color(QPalette::Window).lightness() < 128 ? QStringLiteral("#d29922") : QStringLiteral("#9a6700");
-			// [[BPR-2674]]. "Up to date" is not said under a line that says
-			// the capture is behind its branch or the branch behind GitHub.
+			// [[BPR-2674]]. "Up to date" is not said under a notice that says
+			// the diff is behind its branch or the branch behind GitHub.
 			auto captured = std::optional<core::git_commit_oid>{ };
 			if (Projection.Draft) {
 				if (const auto shown = std::ranges::find(Projection.Draft->Candidates, Projection.Shown, &core::local_draft_candidate::Ordinal); shown != Projection.Draft->Candidates.end()) {

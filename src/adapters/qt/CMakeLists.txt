@@ -150,7 +150,7 @@ add_library(
         src/workbench_strip.cpp
         src/view_picker.cpp
         src/local_changes_panel.cpp
-        src/author_source_line.cpp
+        src/author_source_notice_view.cpp
         src/document_tab_strip.cpp
         src/native_window_chrome.cpp
         src/resize_handle_cursor.cpp

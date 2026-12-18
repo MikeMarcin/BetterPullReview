@@ -2192,8 +2192,8 @@ bpr_enable_hardening(test_better_pull_review_author_mode_core_tests)
 bpr_enable_warnings(test_better_pull_review_author_mode_core_tests)
 bpr_add_network_isolated_test(NAME core_author_mode COMMAND test_better_pull_review_author_mode_core_tests)
 set_tests_properties(core_author_mode PROPERTIES PASS_REGULAR_EXPRESSION "author-mode-tests:pass")
-# [[BPR-2674]]. What Author's diff compares, said over the diff, and whether a
-# draft's captured comparison follows its worktree.
+# [[BPR-2674]], [[BPR-2677]]. Whether a draft's captured comparison follows its
+# worktree, and the one notice over Author's diff when it is not current.
 bpr_add_executable(test_better_pull_review_author_source_core_tests author_source_tests.cpp)
 target_link_libraries(test_better_pull_review_author_source_core_tests PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_better_pull_review_author_source_core_tests)

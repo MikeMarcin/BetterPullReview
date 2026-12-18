@@ -1395,7 +1395,7 @@ def main() -> int:
     frozen.add_argument("--also-branch-history", action="store_true",
                         help="build and check the three branch history reports on disposable local repositories")
     frozen.add_argument("--also-author-source", action="store_true",
-                        help="build and check Author's diff under its source line: current, behind its branch, and GitHub ahead")
+                        help="build and check Author's diff and its notice: current (no notice), behind its branch, and GitHub ahead")
     frozen.add_argument("--also-feedback-response", action="store_true",
                         help="build and check the proposal, result, raised decisions, replies and publication against local Git")
     frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",
