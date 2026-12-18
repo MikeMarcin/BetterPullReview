@@ -150,6 +150,11 @@ course on GitHub itself.
   `test_waits_contract`, `architecture_boundaries`,
   `architecture_boundary_contract` and
   `architecture_boundary_entry_contract`.
+- `main` moved while the card was closed. With `main` at `c7e424201`
+  ([[BPR-2684]] and [[BPR-2688]]) merged into the lane (`738247898`), the
+  production app manifest pin, which [[BPR-2684]] had resealed too, carries
+  both notes and a recomputed digest, and the same 31 rows pass again, as
+  do both ways of the tests-on look run offscreen on that build.
 - `coding-format-check` passes (clang-format 22.1.8) and clang-tidy reports
   nothing on the eleven changed product translation units.
 - The documentation gate passes.
@@ -187,7 +192,7 @@ course on GitHub itself.
   was shared with other builds, so the lane built and ran the focused
   targets above. Tests whose executables were not rebuilt (the tour CLI
   courses, the drafted-tour publication courses, the composition public
-  paths) were not run after the merge of `main`.
+  paths) were not run after the merges of `main`.
 - `application_composition_contract`'s nested Release build was started and
   stopped unfinished; `application_review_round_trip_composition_contract`,
   which holds the resealed digest, passes.
@@ -221,7 +226,9 @@ Prepared and not served. Three questions, each Accept or Reject:
   been asked for or given.
 - Frozen root `/Users/jaeger/bpr-2680-pending-review-v001.amg8aodv`, frozen
   from `7a3bc37b8cff` (this card's closing commit, the lane's HEAD at the
-  freeze) by `scripts/freeze_attended_build.py freeze`; it opens with
+  freeze, before `main` at `c7e424201` was merged; that merge changes
+  nothing of this card's) by `scripts/freeze_attended_build.py freeze`; it
+  opens with
   `python3 /Users/jaeger/bpr-2680-pending-review-v001.amg8aodv/launch.py`. A
   tests-on build on the `tour-moved-v1` fixture with the Fixture agent: on
   opening it writes and accepts a tour of three stops, presses Publish
