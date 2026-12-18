@@ -335,6 +335,9 @@ namespace bpr::app {
 					Host->resume(aDraft);
 				},
 			.Update = [this] { Worktrees->update(); },
+			// [[BPR-2664]]. The same fetch and fast-forward for the worktree
+			// Feedback already answers from, when the pull request moved ahead.
+			.UpdateExisting = [this](const std::string& aLocation) { Worktrees->update_existing(aLocation); },
 		});
 		Window.present_author_worktree(Worktrees->projection());
 		Window.set_local_draft_entry_dispatch(
@@ -683,6 +686,10 @@ namespace bpr::app {
 		facts.CandidateUncommitted   = latest != nullptr && !latest->Included.empty();
 		const auto& status           = Changes->projection().Status;
 		facts.TrackedChanges         = !status.Staged.empty() || std::ranges::any_of(status.Unstaged, [](const core::local_status_entry& aEntry) { return aEntry.Status != core::local_file_status::untracked; });
+		// [[BPR-2664]]. GitHub's branch has commits this one lacks: a feedback
+		// fix made here could not be pushed, so none starts.
+		const auto push        = Changes->projection().Push.State;
+		facts.PullRequestAhead = push == core::local_push_state::behind || push == core::local_push_state::diverged || push == core::local_push_state::unknown_tip;
 		return facts;
 	}
 
@@ -1157,6 +1164,17 @@ namespace bpr::app {
 			// on it with the turns: the next candidate captured holds its result.
 			// RFC-BPR-0123 ([[BPR-2109]]). A feedback fix's report per item, in
 			// the same write; the turn keeps its prose.
+			// [[BPR-2664]]. A run that never started is kept as a turn in
+			// BetterPullReview's own words: no item of it was attempted, so
+			// none is recorded as fixed, unfixed or unreported.
+			if (aTurn.NotStarted) {
+				if (aTurn.Kind == core::change_run_kind::fix_feedback) {
+					FeedbackFixAsked.clear();
+					FeedbackFixWords.reset();
+				}
+				Host->record_change_turns(aTurn.Agent, aTurn.AgentName, aTurn.Question, aTurn.Answer, { }, std::nullopt, 0U, { }, std::nullopt, std::nullopt);
+				return;
+			}
 			if (aTurn.Kind == core::change_run_kind::fix_feedback) {
 				auto read = core::read_feedback_fix(aTurn.Answer, FeedbackFixAsked);
 				FeedbackFixAsked.clear();
@@ -1783,7 +1801,13 @@ namespace bpr::app {
 			if (Changes->projection().Active) {
 				Changes->close();
 			}
-			if (ChangeRuns->projection().Active) {
+			// [[BPR-2664]]. A run in flight on this same draft is not let go
+			// because the draft is being read again or the run itself moved
+			// the branch: it ends, is read and is recorded, and its report
+			// says what it found. Leaving the draft still stops it.
+			const auto& run      = ChangeRuns->projection();
+			const auto  inFlight = run.Stage == application::local_change_stage::recording || run.Stage == application::local_change_stage::running || run.Stage == application::local_change_stage::observing;
+			if (run.Active && !(inFlight && draft != nullptr && run.Subject.Draft == draft->Id.Value)) {
 				ChangeRuns->close();
 			}
 			return;
@@ -1810,8 +1834,35 @@ namespace bpr::app {
 		}
 	}
 
+	void local_draft_desktop::recheck_hosted_branch(std::function<void()> aThen)
+	{
+		// What a recheck waits for is one read of GitHub's branch by the
+		// Changes host; where none can start, the start is decided from what
+		// is already known.
+		if (Closing || !Changes->projection().Active || Changes->projection().Running != application::local_changes_operation::none) {
+			aThen();
+			return;
+		}
+		HostedRecheck = std::move(aThen);
+		Changes->check_again();
+		if (HostedRecheck && Changes->projection().Running == application::local_changes_operation::none) {
+			std::exchange(HostedRecheck, nullptr)();
+		}
+	}
+
 	void local_draft_desktop::publish(const application::local_changes_projection& aProjection)
 	{
+		// [[BPR-2664]]. The read a feedback fix waited for has ended.
+		if (HostedRecheck && aProjection.Running == application::local_changes_operation::none) {
+			std::exchange(HostedRecheck, nullptr)();
+		}
+		// And the worktree row offers Fetch and Update beside Open while
+		// the shown draft's branch is behind its pull request.
+		if (!Closing && Worktrees) {
+			const auto head   = core::feedback_head_of(aProjection.Status, aProjection.Hosted);
+			const auto behind = aProjection.Active && (head.State == core::feedback_head_state::behind || head.State == core::feedback_head_state::head_missing);
+			Worktrees->set_behind(behind ? std::optional{ aProjection.Subject.Worktree } : std::nullopt);
+		}
 		if (!Closing && View != nullptr) {
 			Window.present_local_changes(aProjection);
 			follow_tour_push(aProjection);
@@ -2041,6 +2092,8 @@ namespace bpr::app {
 		View->local_changes()->set_agent_name(QStringLiteral("the agent"));
 		// RFC-BPR-0115. Change runs go to the same runner, on the same lane.
 		ChangeRuns->set_agent(aRunner, aLane, [this] { return change_facts(); });
+		// [[BPR-2664]]. A feedback fix reads GitHub's branch again first.
+		ChangeRuns->set_recheck([this](std::function<void()> aThen) { recheck_hosted_branch(std::move(aThen)); });
 		Host->set_agent(std::move(aRunner), aLane);
 	}
 

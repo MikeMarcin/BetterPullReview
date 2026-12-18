@@ -89,6 +89,10 @@ namespace bpr::application {
 	/// \brief What the composition knows that decides a start: the draft's
 	/// refresh, the editors' unsaved edits, the agent lane, and the worktree.
 	using local_change_facts = std::function<core::change_run_facts()>;
+	/// \brief [[BPR-2664]]. Reads again what the facts are decided from that
+	/// can have gone stale (GitHub's branch), then calls `aThen` on the
+	/// decision lane, once, whatever came of the read.
+	using local_change_recheck = std::function<void(std::function<void()> aThen)>;
 
 	/// \brief Remembers the Edits this worktree answers, per draft and agent.
 	struct local_change_grants
@@ -110,6 +114,10 @@ namespace bpr::application {
 		std::uint64_t                       Note = 0U;
 		std::optional<core::history_result> History;
 		core::feedback_observed_files       FeedbackFiles;
+		/// [[BPR-2664]]. The run was asked and never started: `Answer` is
+		/// BetterPullReview's own reason, not an agent's account, and no item
+		/// of it was attempted.
+		bool NotStarted = false;
 	};
 
 	enum class local_change_stage : std::uint8_t {
@@ -152,6 +160,11 @@ namespace bpr::application {
 		bool Settled = false;
 		/// The run's kind once it ended.
 		std::optional<core::change_run_kind> Ended;
+		/// [[BPR-2664]]. The kind of a run that was asked and did not start;
+		/// `Failure` says why, in BetterPullReview's own words. The owner's
+		/// run ended this way and nothing on screen said so: the failure was
+		/// set, and every surface showed a run only once it ran or ended.
+		std::optional<core::change_run_kind> Refused;
 		/// Why the last press or run did not go as asked.
 		std::string Failure;
 		/// The last Revert refused, and why.
@@ -198,7 +211,13 @@ namespace bpr::application {
 
 		/// \brief Composes the agent runs and what decides a start.
 		void set_agent(local_draft_agent_runner aRunner, effect_executor* aLane, local_change_facts aFacts);
-		/// \brief The draft shown. A different draft drops the last run's changes.
+		/// \brief [[BPR-2664]]. What a feedback fix reads again before the
+		/// worktree is recorded; the start is decided once more after it.
+		void set_recheck(local_change_recheck aRecheck);
+		/// \brief The draft shown. A different draft drops the last run's
+		/// changes. [[BPR-2664]]: a run in flight for the same draft is kept
+		/// until it ends, whatever else of the subject changed; only its
+		/// title follows at once.
 		void open(local_change_subject aSubject);
 		void close();
 		/// \brief Fix or Ask for a change…: asks the grant once, records the

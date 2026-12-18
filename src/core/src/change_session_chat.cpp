@@ -91,6 +91,15 @@ namespace bpr::core {
 			}
 		}
 
+		/// [[BPR-2664]]. The account, then what was found after the run.
+		[[nodiscard]] auto with_product(std::string aAccount, const std::string_view aProduct) -> std::string
+		{
+			if (aProduct.empty()) {
+				return aAccount;
+			}
+			return aAccount.empty() ? std::string{ aProduct } : std::move(aAccount) + "\n\n---\n\n" + std::string{ aProduct };
+		}
+
 		[[nodiscard]] auto kept_turn(const kept_run& aRun, const std::size_t aOrdinal) -> chat_turn
 		{
 			auto turn     = chat_turn{ };
@@ -115,7 +124,7 @@ namespace bpr::core {
 				turn.Running = true;
 				return turn;
 			}
-			turn.Reply        = account_of(aRun.Answer);
+			turn.Reply        = with_product(account_of(aRun.Answer), aRun.Product);
 			turn.Failure      = aRun.Failure;
 			turn.Ending       = chat_ending{ .Agent = aRun.Agent, .Outcome = agent_turn_outcome::answered };
 			turn.Actions.Copy = !turn.Reply.empty();
@@ -156,6 +165,9 @@ namespace bpr::core {
 			// The draft keeps the account and not why the run fell short:
 			// that stands on its turn while the host still holds it.
 			transcript.Turns.back().Failure = aRun.Failure;
+			// [[BPR-2664]]. Nor what was found after it.
+			transcript.Turns.back().Reply        = with_product(std::move(transcript.Turns.back().Reply), aRun.Product);
+			transcript.Turns.back().Actions.Copy = !transcript.Turns.back().Reply.empty();
 		}
 		for (auto& turn : transcript.Turns) {
 			observe(turn, aFacts);

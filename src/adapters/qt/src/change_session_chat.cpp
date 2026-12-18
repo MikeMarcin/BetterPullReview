@@ -105,6 +105,11 @@ namespace bpr::qt {
 		Transcript->lead()->addWidget(Invite);
 		column->addWidget(Transcript, 1);
 
+		// [[BPR-2664]]. Where the branch stands, when that stops a run.
+		Standing = small(words({ }, this));
+		Standing->setObjectName(QStringLiteral("changeSessionChatStanding"));
+		Standing->hide();
+		column->addWidget(Standing);
 		// The session is written from the report, so nothing is typed here:
 		// under the transcript stands Stop alone, while a run goes.
 		auto* const footer = new QHBoxLayout{ };
@@ -218,6 +223,12 @@ namespace bpr::qt {
 		Step->hide();
 		Stop->hide();
 		set_open(false);
+	}
+
+	void change_session_chat::set_standing(const QString& aWords)
+	{
+		Standing->setText(aWords);
+		Standing->setVisible(!aWords.isEmpty());
 	}
 
 	void change_session_chat::set_open(const bool aOpen)

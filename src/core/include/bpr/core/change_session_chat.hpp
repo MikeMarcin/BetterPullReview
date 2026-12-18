@@ -73,6 +73,10 @@ namespace bpr::core {
 		/// Ended: why the run did not go as asked (the worktree could not be
 		/// read after it). Empty for none.
 		std::string Failure;
+		/// [[BPR-2664]]. Ended: what was found after the run, as Markdown
+		/// (`feedback_product_markdown`), read under the agent's account in
+		/// the run's turn while the host holds the run. Empty for none.
+		std::string Product;
 
 		auto operator==(const change_session_run&) const -> bool = default;
 	};

@@ -441,6 +441,8 @@ namespace bpr::core {
 		}
 		if (aFacts.Associated) {
 			offer.Open = true;
+			// [[BPR-2664]]. And brought up to the pull request where it is behind.
+			offer.Update = aFacts.PullRequest && aFacts.GitAvailable && aFacts.Behind;
 			return offer;
 		}
 		offer.ChooseExisting = aFacts.PullRequest;

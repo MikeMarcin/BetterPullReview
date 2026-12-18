@@ -599,7 +599,9 @@ namespace bpr::adapters::git {
 			/// [[BPR-2068]]. Every branch and tag, for a change run's record.
 			auto refs(const std::string& aWorktree, std::stop_token aStop) -> author_git_result<std::vector<core::worktree_ref>> override
 			{
-				auto run = launch(aWorktree, read_flags({ "for-each-ref", "--format=" + std::string{ core::worktree_ref_format }, "refs/heads", "refs/tags" }), { }, 4U * 1024U * 1024U,
+				// [[BPR-2664]]. The stash with them, and room for a repository
+				// with many tags: the record keeps a digest past its own bound.
+				auto run = launch(aWorktree, read_flags({ "for-each-ref", "--format=" + std::string{ core::worktree_ref_format }, "refs/heads", "refs/tags", std::string{ core::stash_ref } }), { }, 32U * 1024U * 1024U,
 								  Deadlines.Read, aStop);
 				if (!run) {
 					return std::unexpected{ run.error() };

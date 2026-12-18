@@ -497,6 +497,8 @@ namespace bpr::application {
 		bool                             Stopped = false;
 		std::stop_source                 Stop;
 		std::atomic_size_t               Outstanding{ 0U };
+		/// [[BPR-2664]]. The associated worktree that is behind, when one is.
+		std::optional<std::string> Behind;
 
 		// Effect lane only.
 		std::mutex                            EffectMutex;
@@ -515,7 +517,8 @@ namespace bpr::application {
 																 .Activity     = Projection.Activity,
 																 .Found        = found,
 																 .FoundOne     = one,
-																 .Updatable    = updatable });
+																 .Updatable    = updatable,
+																 .Behind       = Behind.has_value() });
 			++Projection.Revision;
 			Port.publish(Projection);
 		}
@@ -649,6 +652,30 @@ namespace bpr::application {
 			if (draft) {
 				Port.adopted(*draft, std::move(aObserved));
 			}
+		}
+
+		/// [[BPR-2633]]. Runs `aPlan` on the author-Git lane, then judges the
+		/// folder again; a refusal the author can put right keeps the plan.
+		void run_update(core::worktree_update_plan aPlan)
+		{
+			run(
+				AuthorGitLane,
+				[plan = aPlan](implementation& aSelf, const std::stop_token aStop) { return update_pull_request_worktree(*aSelf.Services.AuthorGit, plan, aStop); },
+				[generation = Generation, again = std::move(aPlan)](implementation& aSelf, author_worktree_outcome aOutcome) {
+					if (generation != aSelf.Generation) {
+						return;
+					}
+					if (aOutcome.Refusal != core::worktree_refusal::none) {
+						// Offered again when the author can put it right and press once more.
+						if (core::worktree_update_mends(aOutcome.Refusal)) {
+							aOutcome.Update = again;
+						}
+						aSelf.finished(generation, std::move(aOutcome));
+						return;
+					}
+					// At the head now, or already there: judged as any chosen folder is.
+					aSelf.begin_adoption(std::move(aOutcome.Location), false);
+				});
 		}
 
 		void begin_adoption(std::string aLocation, const bool aCreated)
@@ -875,31 +902,62 @@ namespace bpr::application {
 	void author_worktree_host::update()
 	{
 		auto& self = *Implementation;
+		// [[BPR-2664]]. Beside Open: the associated worktree that is behind.
+		if (!self.Stopped && self.Projection.Activity == core::worktree_activity::idle && self.Projection.Offer.Update && self.Projection.Offer.Open && self.Behind
+			&& !(self.Projection.Outcome && self.Projection.Outcome->Update)) {
+			update_existing(*self.Behind);
+			return;
+		}
 		if (self.Stopped || self.Projection.Activity != core::worktree_activity::idle || !self.Projection.Offer.Update || !self.Projection.Outcome || !self.Projection.Outcome->Update
 			|| self.Services.AuthorGit == nullptr) {
 			return;
 		}
-		const auto plan          = *self.Projection.Outcome->Update;
+		auto plan                = *self.Projection.Outcome->Update;
 		self.Projection.Activity = core::worktree_activity::updating;
 		self.Projection.Outcome.reset();
 		self.publish();
+		self.run_update(std::move(plan));
+	}
+
+	void author_worktree_host::set_behind(std::optional<std::string> aLocation)
+	{
+		auto& self = *Implementation;
+		if (self.Stopped || self.Behind == aLocation) {
+			return;
+		}
+		self.Behind = std::move(aLocation);
+		self.publish();
+	}
+
+	void author_worktree_host::update_existing(std::string aLocation)
+	{
+		auto& self = *Implementation;
+		if (self.Stopped || aLocation.empty() || self.Projection.Activity != core::worktree_activity::idle || self.Services.AuthorGit == nullptr || !self.Projection.PullRequest
+			|| !core::valid(*self.Projection.PullRequest)) {
+			return;
+		}
+		// One press: the folder is judged, the update its refusal plans runs,
+		// and the folder is judged again. Shown as updating throughout.
+		self.Projection.Activity = core::worktree_activity::updating;
+		self.Projection.Outcome.reset();
+		self.publish();
+		auto id  = self.Services.NewId ? self.Services.NewId() : core::local_draft_id{ };
+		auto now = self.Services.Now ? self.Services.Now() : std::int64_t{ 0 };
 		self.run(
-			self.AuthorGitLane,
-			[plan](implementation& aSelf, const std::stop_token aStop) { return update_pull_request_worktree(*aSelf.Services.AuthorGit, plan, aStop); },
-			[generation = self.Generation, again = plan](implementation& aSelf, author_worktree_outcome aOutcome) {
+			self.Effects,
+			[location = std::move(aLocation), pullRequest = *self.Projection.PullRequest, fresh = std::move(id), now](implementation& aSelf, const std::stop_token aStop) mutable {
+				return aSelf.adopt(location, pullRequest, std::move(fresh), now, aStop);
+			},
+			[generation = self.Generation](implementation& aSelf, std::pair<author_worktree_outcome, std::optional<local_draft_discovery>> aAdopted) {
 				if (generation != aSelf.Generation) {
 					return;
 				}
-				if (aOutcome.Refusal != core::worktree_refusal::none) {
-					// Offered again when the author can put it right and press once more.
-					if (core::worktree_update_mends(aOutcome.Refusal)) {
-						aOutcome.Update = again;
-					}
-					aSelf.finished(generation, std::move(aOutcome));
+				if (aAdopted.first.Update && core::worktree_update_mends(aAdopted.first.Refusal)) {
+					aSelf.run_update(*aAdopted.first.Update);
 					return;
 				}
-				// At the head now, or already there: judged as any chosen folder is.
-				aSelf.begin_adoption(std::move(aOutcome.Location), false);
+				// At the head already, or refused for what no update mends.
+				aSelf.finished(generation, std::move(aAdopted.first), std::move(aAdopted.second));
 			});
 	}
 

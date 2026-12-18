@@ -40,6 +40,10 @@ namespace bpr::qt {
 		std::function<void(const core::local_draft_id& aDraft)> Open;
 		/// [[BPR-2633]]. Fetch and Update: the update the last refusal planned.
 		std::function<void()> Update;
+		/// [[BPR-2664]]. Fetch and Update for the worktree at `aLocation`,
+		/// already this pull request's and behind it: judged, updated and
+		/// judged again on the one press.
+		std::function<void(const std::string& aLocation)> UpdateExisting;
 	};
 
 	/// \brief Asks the person for a folder: the title, and where to start.
@@ -90,7 +94,7 @@ namespace bpr::qt {
 		QString State;
 		QString Detail;
 	};
-	[[nodiscard]] auto feedback_head_words_of(const core::feedback_head& aHead, const QString& aBranch) -> feedback_head_words;
+	[[nodiscard]] auto feedback_head_words_of(const core::feedback_head& aHead, const QString& aBranch, bool aUpdateOffered = false) -> feedback_head_words;
 
 	/// \brief The same words for a drawer's label: a zero-width break after
 	/// each path and name separator and inside any long unbroken run, so a

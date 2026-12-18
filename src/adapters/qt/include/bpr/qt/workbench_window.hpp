@@ -35,6 +35,7 @@
 #include "bpr/core/drawer_tabs.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_fix_product.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
@@ -1902,6 +1903,16 @@ namespace bpr::qt {
 		/// \brief Shows the lines of the candidate a feedback chat's item is on, when they are placed.
 		void               reveal_feedback_chat(const std::string& aKey);
 		[[nodiscard]] auto feedback_head_shown() const noexcept -> const core::feedback_head& { return FeedbackHeadShown; }
+		/// \brief [[BPR-2664]] (owner, 2026-12-17: "I never got to see any
+		/// work product of addressing the feedback to fix"). What a branch its
+		/// pull request is ahead of can do, as the core decided it; the
+		/// report's **Fetch and Update**, shown while that is the step; what
+		/// its last press came to; and the fix run's result, said above its
+		/// changes ("The run changed no file and made no commit.").
+		[[nodiscard]] auto feedback_recovery_shown() const noexcept -> const core::feedback_recovery& { return FeedbackRecoveryShown; }
+		[[nodiscard]] auto feedback_update_button() const noexcept -> QPushButton* { return FeedbackUpdateButton; }
+		[[nodiscard]] auto feedback_update_outcome() const noexcept -> QLabel* { return FeedbackUpdateOutcome; }
+		[[nodiscard]] auto feedback_product_label() const noexcept -> QLabel* { return FeedbackProduct; }
 		/// \brief RFC-BPR-0122 ([[BPR-2106]]). The accepted read of the
 		/// viewer's own pull request, as Feedback needs it, or none. Feedback
 		/// lists its items when the shown draft is associated with that pull
@@ -4339,6 +4350,26 @@ namespace bpr::qt {
 		application::local_change_projection     FeedbackFixShown;
 		bool                                     FeedbackFixAvailable = false;
 		QString                                  FeedbackFixWhy;
+		/// [[BPR-2664]]. What the host says of a fix run's availability,
+		/// before the branch's standing is counted: a branch its pull
+		/// request is ahead of starts no run (`core::decide_feedback_recovery`).
+		bool                    FeedbackFixHostAvailable = false;
+		QString                 FeedbackFixHostWhy;
+		core::feedback_recovery FeedbackRecoveryShown;
+		/// Fetch and Update in the report's head, what its last press came
+		/// to, and the run's result above its changes.
+		QPushButton* FeedbackUpdateButton  = nullptr;
+		QLabel*      FeedbackUpdateOutcome = nullptr;
+		QLabel*      FeedbackProduct       = nullptr;
+		/// A press of Fetch and Update is with the host: when it ends,
+		/// GitHub's branch and the worktree are read again.
+		bool FeedbackUpdatePressed = false;
+		void present_feedback_recovery();
+		void present_feedback_product();
+		void update_feedback_worktree();
+		/// The run's result as the report and its session say it; none
+		/// unless a feedback fix run ended on the draft shown.
+		[[nodiscard]] auto feedback_product_shown() const -> std::optional<core::feedback_run_product>;
 		std::optional<core::feedback_fix_record> FeedbackFixRecordShown;
 		void                                     fix_feedback(std::vector<std::string> aItems);
 		void                                     check_feedback(std::vector<std::string> aItems);

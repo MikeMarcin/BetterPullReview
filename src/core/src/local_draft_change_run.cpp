@@ -1,6 +1,7 @@
 #include "bpr/core/local_draft_change_run.hpp"
 
 #include "bpr/core/local_draft_history.hpp"
+#include "bpr/core/sha256.hpp"
 #include "bpr/core/utf8.hpp"
 
 #include <algorithm>
@@ -32,6 +33,25 @@ namespace bpr::core {
 				return "Tag " + std::string{ aName.substr(tags.size()) };
 			}
 			return std::string{ aName };
+		}
+
+		/// [[BPR-2664]]. One value for a set of refs, sorted by name, without
+		/// `aOwn`: the recorded branch's own head is compared by itself.
+		[[nodiscard]] auto digest_of(const std::span<const worktree_ref> aSorted, const std::string_view aOwn) -> std::array<std::uint8_t, 32>
+		{
+			auto stream = sha256_stream{ };
+			for (const auto& ref : aSorted) {
+				if (ref.Name == aOwn) {
+					continue;
+				}
+				const auto tip = canonical_hex(ref.Tip);
+				auto       row = ref.Name;
+				row.push_back('\0');
+				row.append(tip.view());
+				row.push_back('\n');
+				stream.update(std::span{ reinterpret_cast<const std::uint8_t*>(row.data()), row.size() });
+			}
+			return stream.finish();
 		}
 
 		[[nodiscard]] auto subject_place(const change_run_request_input& aInput) -> std::string
@@ -164,7 +184,7 @@ namespace bpr::core {
 
 	auto update_settled(const change_run_ref_report& aReport, const local_worktree_status& aStatus) noexcept -> bool
 	{
-		if (!aReport.HeadMoved || !aReport.HeadAfter || aReport.BranchSwitched || !aReport.Others.empty() || !aStatus.Staged.empty() || has_unmerged(aStatus)) {
+		if (!aReport.HeadMoved || !aReport.HeadAfter || aReport.BranchSwitched || !aReport.Others.empty() || aReport.UnnamedMoved || !aStatus.Staged.empty() || has_unmerged(aStatus)) {
 			return false;
 		}
 		return std::ranges::all_of(aStatus.Unstaged, [](const local_status_entry& aEntry) { return aEntry.Status == local_file_status::untracked; });
@@ -235,6 +255,7 @@ namespace bpr::core {
 		case change_run_block::tracked_changes:        return "tracked_changes";
 		case change_run_block::head_not_candidate:     return "head_not_candidate";
 		case change_run_block::author_git_unqualified: return "author_git_unqualified";
+		case change_run_block::pull_request_ahead:     return "pull_request_ahead";
 		}
 		return "none";
 	}
@@ -264,6 +285,11 @@ namespace bpr::core {
 		}
 		if (aFacts.UnsavedEdits) {
 			return change_run_block::unsaved_edits;
+		}
+		// [[BPR-2664]]. A fix for review feedback is made to be pushed to the
+		// pull request: on a branch GitHub's is ahead of it could not be.
+		if (aKind == change_run_kind::fix_feedback && aFacts.PullRequestAhead) {
+			return change_run_block::pull_request_ahead;
 		}
 		if (!history_run(aKind)) {
 			return aFacts.RefreshPending ? change_run_block::refresh_pending : change_run_block::none;
@@ -298,6 +324,8 @@ namespace bpr::core {
 		case change_run_block::head_not_candidate:    return "Refresh first: the branch's head is not the candidate's.";
 		case change_run_block::author_git_unqualified:
 			return "An agent cannot change this worktree here: BPR runs your Git only on macOS and Linux.";
+		case change_run_block::pull_request_ahead:
+			return "The pull request on GitHub has commits this branch does not, so a fix made here could not be pushed. Fetch and update first.";
 		}
 		return { };
 	}
@@ -311,12 +339,12 @@ namespace bpr::core {
 				continue;
 			}
 			const auto nul = line.find('\0');
-			if (nul == std::string_view::npos || refs.size() >= maximum_recorded_refs) {
+			if (nul == std::string_view::npos || refs.size() >= maximum_read_refs) {
 				return std::nullopt;
 			}
 			const auto name = line.substr(0U, nul);
 			const auto tip  = parse_git_commit_oid(line.substr(nul + 1U));
-			if (!tip || (!name.starts_with("refs/heads/") && !name.starts_with("refs/tags/")) || !utf8::valid(name)) {
+			if (!tip || (!name.starts_with("refs/heads/") && !name.starts_with("refs/tags/") && name != stash_ref) || !utf8::valid(name)) {
 				return std::nullopt;
 			}
 			refs.push_back({ .Name = std::string{ name }, .Tip = *tip });
@@ -328,13 +356,21 @@ namespace bpr::core {
 	auto record_worktree(std::string aBranch, std::optional<git_commit_oid> aHead, std::vector<worktree_ref> aRefs, std::vector<capture_attempt> aAttempts)
 		-> std::optional<recorded_worktree>
 	{
-		if (aRefs.size() > maximum_recorded_refs) {
+		if (aRefs.size() > maximum_read_refs) {
 			return std::nullopt;
 		}
 		std::ranges::sort(aRefs);
 		const auto [first, last] = std::ranges::unique(aRefs, { }, &worktree_ref::Name);
 		aRefs.erase(first, last);
-		auto record   = recorded_worktree{ .Branch = std::move(aBranch), .Head = aHead, .Refs = std::move(aRefs) };
+		auto record = recorded_worktree{ .Branch = std::move(aBranch), .Head = aHead };
+		if (aRefs.size() > maximum_recorded_refs) {
+			// [[BPR-2664]]. Too many to keep by name: their count and digest.
+			record.RefCount  = aRefs.size();
+			record.RefDigest = digest_of(aRefs, "refs/heads/" + record.Branch);
+		} else {
+			record.RefCount = aRefs.size();
+			record.Refs     = std::move(aRefs);
+		}
 		auto seen     = std::set<std::string>{ };
 		auto total    = std::uint64_t{ 0U };
 		auto uncaught = std::set<std::string>{ };
@@ -527,6 +563,17 @@ namespace bpr::core {
 		auto report           = change_run_ref_report{ .HeadBefore = aRecorded.Head, .HeadAfter = aHeadAfter, .BranchAfter = std::string{ aBranchAfter } };
 		report.HeadMoved      = aRecorded.Head != aHeadAfter;
 		report.BranchSwitched = aBranchAfter != aSourceBranch;
+		if (aRecorded.RefDigest) {
+			// [[BPR-2664]]. Kept as a digest: a move is found, not named.
+			auto after = std::vector<worktree_ref>{ aRefsAfter.begin(), aRefsAfter.end() };
+			std::ranges::sort(after);
+			const auto [first, last] = std::ranges::unique(after, { }, &worktree_ref::Name);
+			after.erase(first, last);
+			// The recorded branch's own head moving is the head moving, said by itself.
+			report.RefCount     = aRecorded.RefCount;
+			report.UnnamedMoved = digest_of(after, "refs/heads/" + aRecorded.Branch) != *aRecorded.RefDigest;
+			return report;
+		}
 		const auto source     = "refs/heads/" + std::string{ aSourceBranch };
 		auto       before     = std::map<std::string, git_commit_oid>{ };
 		auto       after      = std::map<std::string, git_commit_oid>{ };
@@ -560,7 +607,7 @@ namespace bpr::core {
 
 	auto reports_unasked(const change_run_kind aKind, const change_run_ref_report& aReport) noexcept -> bool
 	{
-		return (!history_run(aKind) && aReport.HeadMoved) || aReport.BranchSwitched || !aReport.Others.empty();
+		return (!history_run(aKind) && aReport.HeadMoved) || aReport.BranchSwitched || !aReport.Others.empty() || aReport.UnnamedMoved;
 	}
 
 	auto ref_report_lines(const change_run_kind aKind, const change_run_ref_report& aReport) -> std::vector<std::string>
@@ -573,7 +620,17 @@ namespace bpr::core {
 		if (aReport.HeadMoved && !history_run(aKind)) {
 			lines.push_back("The branch head moved from " + short_commit(aReport.HeadBefore) + " to " + short_commit(aReport.HeadAfter) + ". A fix run was told to make no commit.");
 		}
+		if (aReport.UnnamedMoved) {
+			lines.push_back("A branch, a tag or the stash changed during the run. This worktree has " + std::to_string(aReport.RefCount)
+							+ " of them, more than a run records by name, so which one is not known: git reflog and git stash list show it.");
+		}
 		for (const auto& moved : aReport.Others) {
+			if (moved.Name == stash_ref) {
+				// [[BPR-2664]]. Changes put away leave a clean worktree and no commit.
+				lines.push_back(!moved.After ? std::string{ "The stash was emptied during the run; it was at " } + short_commit(moved.Before) + "."
+											 : "The stash changed during the run (now " + short_commit(moved.After) + "): changes may have been put away there instead of left in your files. git stash list shows them.");
+				continue;
+			}
 			if (!moved.Before) {
 				lines.push_back(ref_words(moved.Name) + " was created at " + short_commit(moved.After) + ".");
 			} else if (!moved.After) {

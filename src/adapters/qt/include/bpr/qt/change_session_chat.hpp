@@ -65,6 +65,11 @@ namespace bpr::qt {
 		void present(const core::local_draft& aDraft, const core::change_session_run& aRun, const std::optional<core::agent_turn_activity>& aDoing, const QString& aBranch);
 		/// \brief No draft is shown: the chat empties and closes.
 		void clear();
+		/// \brief [[BPR-2664]]. Why no run starts on this branch now and
+		/// what to do (the pull request has commits it lacks), said above
+		/// Stop where the run is read; empty says nothing.
+		void               set_standing(const QString& aWords);
+		[[nodiscard]] auto standing_label() const noexcept -> QLabel* { return Standing; }
 
 		/// \brief Opens the chat as the drawer's page, or closes it; closed,
 		/// the session is kept and its row opens it again.
@@ -122,6 +127,7 @@ namespace bpr::qt {
 		chat_transcript_view*                    Transcript = nullptr;
 		QLabel*                                  Invite     = nullptr;
 		QLabel*                                  Step       = nullptr;
+		QLabel*                                  Standing   = nullptr;
 		quiet_push_button*                       Stop       = nullptr;
 	};
 } // namespace bpr::qt

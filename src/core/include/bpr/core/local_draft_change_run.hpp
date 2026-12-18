@@ -5,6 +5,7 @@
 #include "bpr/core/local_changes.hpp"
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -137,6 +138,11 @@ namespace bpr::core {
 		bool                          CandidateUncommitted = false;
 		std::optional<git_commit_oid> Head;
 		std::optional<git_commit_oid> CandidateHead;
+		/// [[BPR-2664]]. GitHub's branch has commits this one lacks, or a tip
+		/// the worktree does not have (`local_push_state` behind, diverged or
+		/// unknown_tip): what a feedback fix changed could not be pushed, so
+		/// none starts until the branch has them.
+		bool PullRequestAhead = false;
 
 		auto operator<=>(const change_run_facts&) const = default;
 	};
@@ -158,6 +164,8 @@ namespace bpr::core {
 		head_not_candidate,
 		/// [[BPR-2588]]. The author's Git is not qualified on this platform.
 		author_git_unqualified,
+		/// [[BPR-2664]]. A feedback fix on a branch GitHub's is ahead of.
+		pull_request_ahead,
 	};
 	[[nodiscard]] auto stable_name(change_run_block aBlock) noexcept -> std::string_view;
 	/// \brief [[BPR-2588]]. Whether the controls that start a change run are
@@ -187,8 +195,17 @@ namespace bpr::core {
 
 	// --- The recorded state -------------------------------------------------------------
 
-	/// \brief The most refs one record keeps; more refuses the run.
+	/// \brief The most refs one record keeps by name. [[BPR-2664]]: a
+	/// worktree with more is recorded by their count and one digest, so a run
+	/// still starts and a moved ref is still found, though not named. The
+	/// owner's fix run never started in a repository with more tags than
+	/// this, and nothing said so.
 	inline constexpr std::size_t maximum_recorded_refs = 4096U;
+	/// \brief The most refs one read gives; a worktree with more is refused, by name.
+	inline constexpr std::size_t maximum_read_refs = 262'144U;
+	/// \brief The stash's ref, recorded with the branches and tags: a run
+	/// that put changes away there leaves a clean worktree and no commit.
+	inline constexpr std::string_view stash_ref = "refs/stash";
 	/// \brief The most bytes of one file, and of all files, a record keeps.
 	/// A file past either is named, and Revert is not offered for it.
 	inline constexpr std::uint64_t maximum_recorded_file_bytes  = 8ULL * 1024ULL * 1024ULL;
@@ -232,8 +249,12 @@ namespace bpr::core {
 	{
 		std::string                   Branch;
 		std::optional<git_commit_oid> Head;
-		/// Sorted by name.
+		/// Sorted by name. Empty when `RefDigest` stands for them.
 		std::vector<worktree_ref> Refs;
+		/// [[BPR-2664]]. More refs than are kept by name: how many, and the
+		/// SHA-256 of their sorted names and tips.
+		std::size_t                                 RefCount = 0U;
+		std::optional<std::array<std::uint8_t, 32>> RefDigest;
 		/// Sorted by path.
 		std::vector<recorded_file> Files;
 		/// Uncommitted paths whose bytes could not be captured within the
@@ -248,13 +269,14 @@ namespace bpr::core {
 	inline constexpr std::string_view worktree_ref_format = "%(refname)%00%(objectname)";
 	/// \brief Reads `git for-each-ref --format=<worktree_ref_format> refs/heads
 	/// refs/tags`. None when a line is malformed or there are more than
-	/// `maximum_recorded_refs`.
+	/// `maximum_read_refs`. `refs/stash` is read with them.
 	[[nodiscard]] auto parse_worktree_refs(std::string_view aOutput) -> std::optional<std::vector<worktree_ref>>;
 
 	/// \brief Records the state from what the host read. Attempts past
 	/// `maximum_recorded_files`, `maximum_recorded_file_bytes` or the total
-	/// are moved to `Uncaptured`; duplicates keep the first. None when there
-	/// are more refs than `maximum_recorded_refs`. Pure.
+	/// are moved to `Uncaptured`; duplicates keep the first. More refs than
+	/// `maximum_recorded_refs` are kept as a count and a digest. None when
+	/// there are more than `maximum_read_refs`. Pure.
 	[[nodiscard]] auto record_worktree(std::string aBranch, std::optional<git_commit_oid> aHead, std::vector<worktree_ref> aRefs, std::vector<capture_attempt> aAttempts)
 		-> std::optional<recorded_worktree>;
 	/// \brief The question asked before a run when files could not be
@@ -398,6 +420,11 @@ namespace bpr::core {
 		std::string BranchAfter;
 		/// Every other branch or tag that changed, by name.
 		std::vector<ref_movement> Others;
+		/// [[BPR-2664]]. The record held a digest, and the refs no longer
+		/// match it: one moved, and which is not known. `RefCount` is how
+		/// many the worktree had.
+		bool        UnnamedMoved = false;
+		std::size_t RefCount     = 0U;
 
 		auto operator<=>(const change_run_ref_report&) const = default;
 	};
