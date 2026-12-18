@@ -247,3 +247,7 @@ Prepared and not served. Three questions, each Accept or Reject:
   notes say so.
 - Remove the root with `scripts/freeze_attended_build.py remove` once the
   verdicts are in.
+
+## Owner verdict
+
+Attended session `14c892b06d1635b4d3c645b3bff95122` (state `~/.mask/attended-review/owner-review-20261218-bpr2680-pending-review-v001`), handed back 2026-12-18. All three candidates accepted: `banner-says-how`, `discard-continues`, `submit-continues`. Host stopped; frozen root removed.
