@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2675"
 title: "Author's Edit view loses syntax colours on lines that are edited"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0113"]
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2675--BPR-2675--3c48e22a9202.json","found_by":"owner, 2026-12-18, accepting BPR-2672's edit-replace look: \"Yes however any change to the file seems to break syntax highlighting for changed lines.\"","related_cards":["BPR-2672","BPR-2063","BPR-1156"]}
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "f68160054", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_local_edit_find_scale_(100|125|200)$'", "detail": "All three pass (edited_lines_keep_their_colours). Through the window that composes the Edit view, with a stand-in classifier answering through adopt_local_syntax: line 6 is coloured as read and its keyword painted; 'unsigned ' typed key by key before 'int' (N included) leaves int a keyword at its new place and 0 a number, before any answer; line 2, not edited, keeps its own; the edited row has pixels in the keyword colour."}}, {"criterion": "AC2", "outcome": "pass", "revision": "f68160054", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_local_edit_find_scale_(100|125|200)$'", "detail": "Once typing pauses the window's syntax dispatch receives the file's path and the edited text, fewer times than keys typed; two edits applied without the event loop between them are asked about once; an answer for the text as read changes nothing; the answer for the text shown colours 'unsigned' as well; undo to the classified text gives its colours, and undo to the text as read gives int and 0 their colours again."}}, {"criterion": "AC3", "outcome": "pass", "revision": "f68160054", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_local_edit_find_scale_(100|125|200)$'", "detail": "Replace of counter by tally on line 6 with Find open keeps int and the moved 0 coloured at once and after its answer, with 51 find marks standing; Replace All keeps line 7's number coloured, moved, before and after its answer; the gutter still has the comparison's added bar on line 2 and the unsaved dashed mark on line 6, and the edited row is painted in the keyword colour."}}, {"criterion": "AC4", "outcome": "pass", "revision": "f68160054", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(qt_suggestion_editor_(1_0|2_0)|qt_local_draft_window|qt_keyboard_shortcuts_scale_(100|125|200)|qt_workbench_window_scale_100|qt_source_find_event_turns|application_local_draft_author_desktop_public_path|application_local_draft_desktop_public_path|application_suggest_change_public_path|application_suggest_change_fixture_public_path|core_suggestion_text_editing|core_suggest_change|application_review_round_trip_composition_contract|test_network_isolation_manifest)$' && PYTHONPATH=/Users/jaeger/Documents/GitHub/BetterPullReview/.agents/skills/implement-rfc/scripts python3 scripts/verify_documentation.py --root .", "detail": "All pass. qt_suggestion_editor asserted the old behaviour ('a changed line drops colours that no longer describe it') and now asserts the colours are carried; it passes at 1.0 and 2.0. The architecture and core gates report 0 violations, run with the main checkout's pinned cpp-architecture-rules engine copied in for the run and removed (this worktree has no MASK deployment). coding-format-check passes with clang-format 22.1.8; clang-tidy passes on the four changed translation units and both test files. src/app is unchanged, so no composition reseal. The documentation gate prints DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2675: Author's Edit view keeps syntax colours on edited lines
@@ -59,6 +60,12 @@ colours. The colours themselves were never asked for again.
   the editor holds at that moment: an answer for an earlier text, edited or
   read, is dropped, and the carried colours stand until the right one comes.
 
+- **Typing N.** Found by the course: typing `n` in the Edit view ran the
+  window's bare-letter **N** (a local comment on the selected lines) and
+  left the letter out of the file. An editable `suggestion_editor` now takes
+  a printable key without Ctrl or Command in `ShortcutOverride`, as Qt's own
+  text boxes do; a read-only one leaves it to the window.
+
 Not changed: the host, its queue and cache, the classifier, the find marks,
 the comparison's marks, the save path.
 
@@ -80,3 +87,11 @@ the comparison's marks, the save path.
   and the author desktop course pass; the documentation gate passes and
   RFC-BPR-0113, its verification record and the product contract say what is
   built.
+
+## Done
+
+Built at `f68160054`. The Suggest change course
+(`tests/adapters_qt/suggestion_editor_tests.cpp`) asserted the defect as
+designed and now asserts the carried colours. Not verified: Windows and
+Linux, the whole suite, and an owner look at a frozen build; the Qt course
+reads colours from the editor and from rendered pixels offscreen.
