@@ -1964,9 +1964,6 @@ auto main(int argc, char** argv) -> int
 			body->insertPlainText(QStringLiteral("First thought.\n\nSecond thought."));
 			saved(editor);
 		}
-		select_range(window, core::diff_side::left, 1, 1);
-		editor.findChild<QPushButton*>(QStringLiteral("tourAddRelated"))->click();
-		expect(editor.selected_stop()->Related.size() == 1 && editor.selected_stop()->Related.front().First.Side == core::diff_side::left, "related base source is retained without new native write authority");
 		select_range(window, core::diff_side::right, 0, 0);
 		window.add_tour_stop_action()->trigger();
 		editor.stop_title()->insertPlainText(QStringLiteral("Why this boundary matters"));
@@ -2151,7 +2148,8 @@ auto main(int argc, char** argv) -> int
 		const auto boundedRevision = editor.shown().Draft->Revision;
 		window.add_tour_stop_action()->trigger();
 		editor.findChild<QAction*>(QStringLiteral("tourInsertAfter"))->trigger();
-		editor.findChild<QPushButton*>(QStringLiteral("tourAddRelated"))->click();
+		// [[BPR-2687]]. Use these lines (the band's and the code menu's) too.
+		editor.trigger(qt::tour_editor_action::retarget_stop);
 		editor.outline()->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
 		expect(editor.shown().Draft->Revision == boundedRevision && editor.selected_stop()->Id == thirdId && editor.stop_body()->toPlainText().size() == static_cast<qsizetype>(core::maximum_tour_field_bytes) + 1, "tour actions and other fields cannot discard a refused editor candidate");
 		editor.stop_body()->undo();

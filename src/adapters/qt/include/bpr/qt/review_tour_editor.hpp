@@ -43,7 +43,6 @@ class QHBoxLayout;
 class QVBoxLayout;
 namespace bpr::qt {
 	class markdown_body_view;
-	class stop_action_row;
 	class tour_agent_panel;
 	class tour_head_bar;
 	class tour_step_list;
@@ -59,10 +58,10 @@ namespace bpr::qt {
 												   use_remote_conflict,
 												   add_stop,
 												   insert_after,
-												   add_related,
+												   /// [[BPR-2679]]. Use these lines: the stop being
+												   /// written takes the lines selected in the code.
 												   retarget_stop,
 												   navigate_stop,
-												   navigate_related,
 												   undo_structure,
 												   redo_structure,
 												   preview_publication,
@@ -419,7 +418,6 @@ namespace bpr::qt {
 		void               set_presented_observer(std::function<void()> aObserver);
 		void               trigger(tour_editor_action aAction);
 		[[nodiscard]] auto selected_stop() const -> const core::tour_stop*;
-		[[nodiscard]] auto selected_related() const -> std::optional<core::tour_source_range>;
 		/// \brief [[BPR-1805]]. The open stop, and whether it is read or written.
 		[[nodiscard]] auto stop_view() const noexcept -> const core::tour_stop_view& { return StopView; }
 		/// \brief [[BPR-1805]]. The pencil: opens the stop's title and source,
@@ -505,27 +503,26 @@ namespace bpr::qt {
 		void                                                   next_changed_stop();
 		/// \brief RFC-BPR-0133. A stop arrived at: beside the follower its code
 		/// shows; in the tour's tab nothing moves.
-		void                  arrive_at_stop();
-		void                  place_stop_card();
-		void                  place_stop_card_now();
-		void                  fit_route();
-		void                  toggle_stop_card();
-		void                  fit_document();
-		void                  clear_stop_cards();
-		void                  place_read_card(int aRow, int aWidth);
-		void                  dress_reader(markdown_body_view& aReader);
-		void                  refresh_stop_reader();
-		void                  refresh_document_head();
-		[[nodiscard]] auto    own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>;
-		[[nodiscard]] auto    readers() const -> std::vector<markdown_body_view*>;
-		void                  refresh_excerpt();
-		void                  refresh_foot();
-		tour_editor_mode      Mode = tour_editor_mode::route;
-		QPointer<QWidget>     RefocusStop;
-		stop_action_row*      StopActions   = nullptr;
-		QPushButton*          AddRelated    = nullptr;
-		QPushButton*          RemoveRelated = nullptr;
-		QWidget*              MoreButton    = nullptr;
+		void               arrive_at_stop();
+		void               place_stop_card();
+		void               place_stop_card_now();
+		void               fit_route();
+		void               toggle_stop_card();
+		void               fit_document();
+		void               clear_stop_cards();
+		void               place_read_card(int aRow, int aWidth);
+		void               dress_reader(markdown_body_view& aReader);
+		void               refresh_stop_reader();
+		void               refresh_document_head();
+		[[nodiscard]] auto own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>;
+		[[nodiscard]] auto readers() const -> std::vector<markdown_body_view*>;
+		void               refresh_excerpt();
+		void               refresh_foot();
+		tour_editor_mode   Mode = tour_editor_mode::route;
+		QPointer<QWidget>  RefocusStop;
+		/// [[BPR-2687]]. Written, Enhance and More, at the end of the foot's row.
+		QWidget*              StopActions = nullptr;
+		QWidget*              MoreButton  = nullptr;
 		std::function<void()> PublicationDispatch;
 		std::function<void()> EditTourDispatch;
 		QPushButton*          EditTour          = nullptr;
@@ -700,7 +697,6 @@ namespace bpr::qt {
 		QComboBox*           Imports            = nullptr;
 		QPushButton*         Import             = nullptr;
 		QListWidget*         Outline            = nullptr;
-		QListWidget*         Related            = nullptr;
 		QPlainTextEdit*      Title              = nullptr;
 		scoped_prose_editor* Body               = nullptr;
 		QLabel*              Source             = nullptr;
@@ -724,10 +720,6 @@ namespace bpr::qt {
 		QToolButton*                           EditStop   = nullptr;
 		QPushButton*                           SaveStop   = nullptr;
 		QPushButton*                           CancelStop = nullptr;
-		/// [[BPR-2686]]. Written, the row's Pick new lines, offered on every
-		/// stop, moved or not; Use selected lines keeps only its key.
-		QPushButton* EditPickLines = nullptr;
-		QAction*     Retarget      = nullptr;
 		/// [[BPR-1936]]. The card's trash, and the stop menu its card and row share.
 		/// [[BPR-2679]]. It asks first, and a Shift-click removes at once; it
 		/// is the first of the stop's actions, written or at rest, so it is
