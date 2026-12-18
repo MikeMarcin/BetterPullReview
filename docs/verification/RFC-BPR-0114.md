@@ -207,3 +207,15 @@ The reviewed revision was `c6c156c0254c682790cb40e01e0218c60a3ec1d1`.
 - Accepted `push-refused` (`b6a0f792-7296-410c-b0cc-33d792add204`).
 
 AC08 now passes under the November 12 amendment. On macOS the desktop course checked declining, the fallback commands and later consent, then Push and remote advancement. The local Git and dependable session courses also passed. The live publication and later explicit Push remain supported by the December 7 record for BPR-Test #194.
+
+## Owner report of 2026-12-18: Author's diff follows its worktree
+
+[[BPR-2674]] built the amendment; its card holds the criteria and the runs.
+On macOS at `64f7b45a5` the core decisions (`core_author_source`), the draft
+host on a real worktree (`author_worktree`, `local_changes`), the window
+(`qt_local_draft_window`) and the desktop course with its three looks
+(`application_author_source_desktop_public_path`,
+`application_author_source_look_current`, `_behind` and `_github-ahead`)
+pass, with the feedback response, update-from-target and local draft desktop
+courses beside them. The owner's look at the line's wording and layout is
+prepared and not yet taken; the card names its session.
