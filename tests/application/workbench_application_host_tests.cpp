@@ -832,8 +832,20 @@ namespace {
 					  }),
 			   "a forty-file review is prepared as a sixteen-file window around the cursor, forward first");
 		expect(value.Host.preparation_window(4U).size() == 4U, "a caller may narrow the window");
+		// [[BPR-2684]]. One file by its presented path, wherever the cursor
+		// is: the request the window holds for a file inside it.
+		const auto inside = value.Host.preparation_request("file-32.cpp");
+		expect(inside.has_value() && inside->File == window[12].File && inside->Diff == window[12].Diff && inside->WorkbenchAuthority == window[12].WorkbenchAuthority
+				   && inside->Filter == window[12].Filter && inside->Context.Request.value() != 0U && inside->Context.Generation == window[12].Context.Generation,
+			   "a file is requested by its path exactly as the window requests it");
+		const auto outside = value.Host.preparation_request("file-40.cpp");
+		expect(outside.has_value() && outside->File.File == file(40U) && outside->Diff == *value.SelectedDiffs.Context && outside->WorkbenchAuthority == authority(),
+			   "and a file the cursor's window does not reach is requested the same way");
+		expect(!value.Host.preparation_request("no/such/file.cpp").has_value(), "a path no file has is not requested");
+		expect(!value.Host.preparation_request("file-3.cpp").has_value(), "a binary file has no comparison to request");
 		value.SelectedDiffs.Context.reset();
 		expect(value.Host.preparation_window().empty(), "without an available comparison nothing is prepared");
+		expect(!value.Host.preparation_request("file-32.cpp").has_value(), "nor requested by path");
 	}
 
 	void test_selected_diff_lifecycle_is_exactly_once_and_typed()

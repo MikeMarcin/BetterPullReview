@@ -28,6 +28,31 @@ namespace bpr::qt {
 		setToolTip(QStringLiteral("This pull request is a draft: GitHub does not ask anyone to review it until it is marked ready for review."));
 	}
 
+	void draft_state_chip::set_kind(const core::title_chip aKind)
+	{
+		// `none` is the owner's to hide; the chip keeps the words it had.
+		if (aKind == Kind || aKind == core::title_chip::none) {
+			return;
+		}
+		Kind = aKind;
+		if (aKind == core::title_chip::local) {
+			setText(QStringLiteral("Local"));
+			setAccessibleName(QStringLiteral("Local draft, not on GitHub"));
+			setToolTip(QStringLiteral("This draft is only on this computer. It has no pull request on GitHub until you create one."));
+		} else {
+			setText(QStringLiteral("Draft"));
+			setAccessibleName(QStringLiteral("Draft pull request"));
+			setToolTip(QStringLiteral("This pull request is a draft: GitHub does not ask anyone to review it until it is marked ready for review."));
+		}
+		updateGeometry();
+		update();
+	}
+
+	auto draft_state_chip::kind() const noexcept -> core::title_chip
+	{
+		return Kind;
+	}
+
 	auto draft_state_chip::sizeHint() const -> QSize
 	{
 		const auto metrics = QFontMetrics{ font() };

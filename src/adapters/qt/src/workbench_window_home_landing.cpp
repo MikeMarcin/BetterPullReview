@@ -345,6 +345,8 @@ namespace bpr::qt {
 	{
 		if (Behaviour.MarkRead != application::review_mark_read_behaviour::when_fully_seen
 			|| (TourEditor != nullptr && TourEditor->isVisible())
+			// [[BPR-2684]]. A worktree's comparison is not the pull request's.
+			|| LocalDraftShown
 			|| !ReceiptDispatch || !Receipt.has_value() || ComparisonSurface == nullptr
 			|| ComparisonSurface->current_result() == nullptr) {
 			return;
@@ -1437,13 +1439,15 @@ namespace bpr::qt {
 		const auto margins = IdentityLabel->contentsMargins();
 		const auto room    = std::max(strip_identity_budget() - margins.left() - margins.right(), 0);
 		auto       text    = QString{ };
-		if (LocalDraftShown && !showing_home()) {
-			// [[BPR-1157]]. A local draft is named by its title and badged as
-			// local: no repository, number or account.
-			const auto badge = QStringLiteral("  ·  Local draft");
-			text             = metrics.elidedText(LocalPageTitle, Qt::ElideRight, std::max(room - metrics.horizontalAdvance(badge), identity_fragment_width)) + badge;
+		if (LocalDraftShown && !showing_home() && !titled_as_pull_request()) {
+			// [[BPR-1157]]. A local draft is named by its title.
+			// [[BPR-2684]]. That it is local is the chip beside it, which the
+			// core decides (`title_identity`), not words trailing the title;
+			// a pull request's worktree whose pull request the window has
+			// read is named below, exactly as that pull request is.
+			text = metrics.elidedText(LocalPageTitle, Qt::ElideRight, std::max(room, identity_fragment_width));
 			IdentityLabel->setText(text);
-			IdentityLabel->setToolTip(LocalPageTitle + badge);
+			IdentityLabel->setToolTip(LocalPageTitle);
 			return;
 		}
 		// [[BPR-1842]]. While nothing is accepted, the name GitHub's first
@@ -1504,13 +1508,13 @@ namespace bpr::qt {
 		}
 		const auto  margins = IdentityLabel->contentsMargins().left() + IdentityLabel->contentsMargins().right();
 		const auto& metrics = IdentityLabel->fontMetrics();
-		if (LocalDraftShown && !showing_home()) {
-			const auto badge = metrics.horizontalAdvance(QStringLiteral("  ·  Local draft"));
+		if (LocalDraftShown && !showing_home() && !titled_as_pull_request()) {
+			// [[BPR-2684]]. The title alone: the chip is its own item of the row.
 			const auto title = metrics.horizontalAdvance(LocalPageTitle);
 			return {
-				.Whole  = title + badge + margins,
-				.Shared = std::min(title, identity_title_share) + badge + margins,
-				.Titled = std::min(title, identity_title_minimum) + badge + margins,
+				.Whole  = title + margins,
+				.Shared = std::min(title, identity_title_share) + margins,
+				.Titled = std::min(title, identity_title_minimum) + margins,
 			};
 		}
 		const auto  loading = IdentityText.isEmpty() && LoadingIdentity.has_value();

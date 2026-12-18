@@ -255,6 +255,15 @@ namespace bpr::app {
 #endif
 				dispatch_receipt(std::move(aCommand));
 			});
+		// [[BPR-2684]]. A pull request's worktree keeps its files' progress.
+		Window->set_worktree_progress_dispatch([this](const std::string& aPath) {
+#if defined(BPR_BUILD_TESTING)
+			if (DisableReviewLedgerGestureWire) {
+				return;
+			}
+#endif
+			observe_worktree_progress(aPath);
+		});
 #if defined(BPR_BUILD_TESTING)
 		ReviewSubmissionDecisionGate = std::make_unique<gated_review_mutation_decision_executor>(DecisionLane);
 		auto& reviewDecisions        = *ReviewSubmissionDecisionGate;

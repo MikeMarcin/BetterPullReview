@@ -878,6 +878,37 @@ namespace bpr::application {
 			return result;
 		}
 
+		[[nodiscard]] auto preparation_request(const std::string_view aPresentationPath) const -> std::optional<workbench_selected_diff_request>
+		{
+			if (Closing || SelectedDiffs == nullptr || !Authority.has_value()) {
+				return std::nullopt;
+			}
+			const auto file = std::ranges::find(Files, aPresentationPath, &workbench_file_observation_entry::PresentationPath);
+			if (file == Files.end() || file->ContentKind == workbench_file_content_kind::binary) {
+				return std::nullopt;
+			}
+			auto context = std::optional<workbench_selected_diff_context>{ };
+			try {
+				context = SelectedDiffs->context(*Authority);
+			} catch (...) {
+				return std::nullopt;
+			}
+			if (!context.has_value()) {
+				return std::nullopt;
+			}
+			// As `preparation_window`: not a request this host tracks.
+			auto identity        = local_context();
+			identity.Request     = core::request_id{ 1U };
+			auto [entry, filter] = segment_request(*file, 0U);
+			return workbench_selected_diff_request{
+				.Context            = identity,
+				.WorkbenchAuthority = *Authority,
+				.Diff               = *context,
+				.File               = std::move(entry),
+				.Filter             = filter,
+			};
+		}
+
 		void submit_selected_diff()
 		{
 			clear_change_navigation();
@@ -2687,6 +2718,11 @@ namespace bpr::application {
 		-> std::vector<workbench_selected_diff_request>
 	{
 		return Implementation->preparation_window(aWindow);
+	}
+
+	auto workbench_application_host::preparation_request(const std::string_view aPresentationPath) const -> std::optional<workbench_selected_diff_request>
+	{
+		return Implementation->preparation_request(aPresentationPath);
 	}
 
 	auto selected_diff_key(const workbench_selected_diff_observation& aObservation)

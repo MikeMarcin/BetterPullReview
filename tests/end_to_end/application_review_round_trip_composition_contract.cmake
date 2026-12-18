@@ -5033,8 +5033,31 @@ function(bpr_verify_app_source_tree app_source_root)
     # the staged publication's requests, order, journal, grant, provider,
     # credential and transport are unchanged; the other two digests are
     # unchanged.
+    # [[BPR-2684]] reseal over BPR-2676. A pull request's worktree keeps the
+    # pull request's file progress: window_construction.cpp wires the
+    # window's set_worktree_progress_dispatch to observe_worktree_progress
+    # (window_review_ledger.cpp), which resolves the material of the pull
+    # request's file at the worktree path in front through the workbench
+    # host's preparation_request and the epoch host's prepare, as
+    # start_preparation does for a file about to be opened, and has the
+    # review ledger retain and publish that file's receipt
+    # (observe_material, exactly the observation opening the file makes). An
+    # ask that finds no comparison yet is kept and asked again from
+    # start_preparation (window_workbench.cpp) and a bounded timer;
+    # leaving the worktree observes the selected file's receipt again
+    # (observe_selected_receipt, split out of observe_selected_material);
+    # window_shutdown.cpp stops the read. main.cpp's tests-on author-worktree
+    # look gains --author-worktree-open (the fixture's pull request is read
+    # open, not as a draft) and --author-worktree-progress (one file opened,
+    # Accept pressed through the bar, ATTENDED_AUTHOR_WORKTREE_PROGRESS and
+    # ATTENDED_AUTHOR_WORKTREE_ACCEPTED printed), and saves the look's last
+    # frame offscreen where BPR_ATTENDED_SAMPLE_RENDERS names a folder, as
+    # the other looks do. Receipts are the private
+    # ledger's on this computer: no GitHub request, grant, provider,
+    # credential, transport, mutation or publication path changes; the other
+    # two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "1e1eedda8ac4665f8f039c25b118e3a7d8beaecdd7efe4e88e78837bbe453246"
+        "343b9c442596b9747ed7312d16434d8a5a16441dcaad33892d8c95b2e3c98a8c"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

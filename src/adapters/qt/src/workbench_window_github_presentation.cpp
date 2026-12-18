@@ -417,6 +417,8 @@ namespace bpr::qt {
 		}
 		// [[BPR-2652]]. A local draft's Discuss waits for this conversation.
 		apply_discuss_offer();
+		// [[BPR-2684]]. And a worktree's name, marks and track for this read.
+		apply_worktree_standing();
 		update_pull_request_queue_actions();
 		// [[BPR-0651]]. A pull request chosen from the repositories tree
 		// opens on its overview, as the design says it does.
@@ -1095,6 +1097,8 @@ namespace bpr::qt {
 		}
 		// [[BPR-2652]]. A local draft's Discuss had this conversation.
 		apply_discuss_offer();
+		// [[BPR-2684]]. And a worktree had its name, marks and track from it.
+		apply_worktree_standing();
 	}
 
 	void workbench_window::publish(
