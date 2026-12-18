@@ -807,8 +807,16 @@ from Home, the pull request's header or Pull Request › Address Feedback is
 decided the same way once the items are read; Pull Request › Address Feedback
 Without an Agent never starts one. An evaluation prepared beforehand is
 current, so the press opens on the proposal. The proposal's only stage
-buttons are **Implement** and **Iterate…**. An item proposed Needs your answer
-has a one-line place to answer, kept with the evaluation. Iterate… opens a
+buttons are **Implement** and **Iterate…**. Whether Implement can be pressed
+is the core's decision (`core::decide_feedback_implement`, [[BPR-2683]]):
+whenever it cannot, a line over its row says why and what to do, names the
+items in the way and offers the one action that mends it (**Go to the
+first**, or **Fetch and Update**); a reason is never left in a tooltip alone.
+With nothing to fix, Implement drafts the replies, and a capture that is
+behind the worktree does not hold a feedback fix. An item proposed Needs your
+answer has a one-line place to answer, kept with the evaluation: Return keeps
+the answer, and the report stays where it was read with the keyboard in the
+field. Iterate… opens a
 one-line field under the strip, never a dialog; clicking an item's card (or
 Space on it) makes the words about the selected items. Return sends them as a
 further read-only turn of the evaluation's conversation: my words are the

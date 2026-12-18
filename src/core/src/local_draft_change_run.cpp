@@ -292,7 +292,12 @@ namespace bpr::core {
 			return change_run_block::pull_request_ahead;
 		}
 		if (!history_run(aKind)) {
-			return aFacts.RefreshPending ? change_run_block::refresh_pending : change_run_block::none;
+			// [[BPR-2683]]. A feedback fix is briefed from the reviewers' words,
+			// not from the capture, and its run records the worktree as it is
+			// when it starts. The Feedback report offers no Refresh, so a
+			// capture that is behind only held Implement there, with nothing
+			// to do about it: it holds no feedback fix.
+			return aFacts.RefreshPending && aKind != change_run_kind::fix_feedback ? change_run_block::refresh_pending : change_run_block::none;
 		}
 		if (aFacts.CandidateUncommitted) {
 			return change_run_block::candidate_uncommitted;

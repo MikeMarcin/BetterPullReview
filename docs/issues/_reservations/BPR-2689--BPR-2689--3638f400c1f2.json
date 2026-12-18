@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2689"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Stop auto-switching to Author mode on PR load",
+  "created": "2026-12-18T21:25:26.673468+00:00",
+  "base": "d321369100aa3e6529ba13671abb7f95fa63c983"
+}

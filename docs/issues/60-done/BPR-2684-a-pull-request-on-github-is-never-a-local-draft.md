@@ -147,6 +147,11 @@ gates pass. The architecture gate's engine is not deployed in a worktree; it
 was linked from the main checkout's pinned copy for the run and the link
 removed afterwards.
 
+Main moved while the look was frozen (BPR-2683 and BPR-2686 merged). It was
+merged into the lane a second time with no conflict and no change under
+`src/app`: the same 24 tests and both gates pass again there, and the frozen
+build stays the build of `e8948e994`.
+
 The production manifest digest in
 `tests/end_to_end/application_review_round_trip_composition_contract.cmake`
 is resealed with a [[BPR-2684]] note, recomputed after the merge; BPR-2679's

@@ -444,7 +444,7 @@ namespace {
 		session.Focus.clear();
 		context.Attention.Source = tour.Stops.front().Original;
 		context.SelectedSource   = context.Attention.Source;
-		expect(snapshot() != initial && contains(snapshot(), "Use selected lines"), "current selected source participates in freshness and actions");
+		expect(snapshot() != initial && contains(snapshot(), "Use these lines"), "current selected source participates in freshness and actions");
 		context.Attention.Source.reset();
 		context.SelectedSource.reset();
 		session.ProposalRecords.push_back(core::tour_proposal_record{ .Run = core::tour_agent_run_id{ 4 }, .Conversation = "original-generation", .Scope = "origin-thread", .Outcome = "discarded", .Part = "stop_text" });
@@ -463,7 +463,7 @@ namespace {
 			expect(encoded && contains(*encoded, "\"ready_eligible\":false") && contains(*encoded, "explanation_not_reaffirmed") && !contains(*encoded, "Ready, next"), "imported/remapped context agrees with core Ready refusal and offers reaffirmation separately from confirmed lines");
 		}
 		const auto prompt = application::build_tour_ask_prompt("t", "b", { }, tour, { }, { }, std::nullopt, "Why the source warning?", false, std::nullopt, { }, { }, context);
-		expect(prompt && contains(*prompt, "bpr.tour-guide.v3") && contains(*prompt, "bpr.tour-context.v2") && contains(*prompt, "Show in code") && contains(*prompt, "Ready, next") && contains(*prompt, "full_each_explicit_turn"), "every explicit native or replay turn has the current bootstrap and real corrective actions");
+		expect(prompt && contains(*prompt, "bpr.tour-guide.v3") && contains(*prompt, "bpr.tour-context.v2") && contains(*prompt, "Pick new lines") && contains(*prompt, "Ready, next") && contains(*prompt, "full_each_explicit_turn"), "every explicit native or replay turn has the current bootstrap and real corrective actions");
 		expect(application::build_tour_ask_prompt("t", "b", { }, tour, { }, { }, std::nullopt, std::string(16U * 1024U, 'x')).has_value(), "16 KiB typed question remains admitted");
 		expect(!application::build_tour_ask_prompt("t", "b", { }, tour, { }, { }, std::nullopt, std::string(16U * 1024U + 1U, 'x')), "typed question above 16 KiB is refused before send");
 		tour.Stops.front().Body = std::string(64U * 1024U, 'x');

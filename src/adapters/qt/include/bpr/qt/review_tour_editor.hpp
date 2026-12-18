@@ -724,8 +724,10 @@ namespace bpr::qt {
 		QToolButton*                           EditStop   = nullptr;
 		QPushButton*                           SaveStop   = nullptr;
 		QPushButton*                           CancelStop = nullptr;
-		QPushButton*                           UseLines   = nullptr;
-		QAction*                               Retarget   = nullptr;
+		/// [[BPR-2686]]. Written, the row's Pick new lines, offered on every
+		/// stop, moved or not; Use selected lines keeps only its key.
+		QPushButton* EditPickLines = nullptr;
+		QAction*     Retarget      = nullptr;
 		/// [[BPR-1936]]. The card's trash, and the stop menu its card and row share.
 		/// [[BPR-2679]]. It asks first, and a Shift-click removes at once; it
 		/// is the first of the stop's actions, written or at rest, so it is
@@ -793,6 +795,9 @@ namespace bpr::qt {
 			std::string        Body;
 		};
 		std::optional<stop_edit_origin> EditOrigin;
+		/// [[BPR-2686]]. What Cancel puts back on the stop written when the
+		/// tab was left for the code (Pick new lines), kept for its return.
+		std::optional<stop_edit_origin> OriginWhenLeft;
 		/// [[BPR-1936]]. The stop whose card is collapsed on the route.
 		core::tour_stop_id CollapsedStop;
 		QWidget*           StopMagic        = nullptr;

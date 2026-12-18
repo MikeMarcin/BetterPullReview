@@ -207,9 +207,11 @@ auto main(int argc, char** argv) -> int
 		settle();
 	}
 
-	// AC4. Use selected lines only while the stop is written.
-	auto* const useLines = editor->findChild<QPushButton*>(QStringLiteral("tourUseSelectedLines"));
-	expect(useLines != nullptr && !useLines->isVisible() && !editor->findChild<QAction*>(QStringLiteral("tourRetarget"))->isVisible(), "Use selected lines is not offered on a read stop, nor in its menus");
+	// AC4. Pick new lines ([[BPR-2686]]) only while the stop is written; Use
+	// selected lines keeps only its key, and that only while written.
+	auto* const useLines = editor->findChild<QPushButton*>(QStringLiteral("tourEditPickLines"));
+	expect(useLines != nullptr && !useLines->isVisible() && !editor->findChild<QAction*>(QStringLiteral("tourRetarget"))->isVisible(), "Pick new lines is not offered on a read stop, nor Use selected lines's key");
+	expect(editor->findChild<QPushButton*>(QStringLiteral("tourUseSelectedLines")) == nullptr, "no Use selected lines link");
 
 	// AC5. Editing: the pencil goes, the title stays wrapped and whole, no mode
 	// label, Cancel and Save at the foot.
@@ -233,10 +235,10 @@ auto main(int argc, char** argv) -> int
 		}
 	}
 	expect(save->isVisible() && cancel->isVisible() && save->isDefault() && cancel->x() < save->x() && save->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "Cancel and Save at the card's foot, Save the default");
-	expect(useLines->isVisible() && useLines->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "written, Use selected lines is a quiet link under the explanation");
+	expect(useLines->isVisible() && useLines->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "written, Pick new lines is a quiet link under the explanation");
 	{
 		auto* const retarget = editor->findChild<QAction*>(QStringLiteral("tourRetarget"));
-		expect(retarget != nullptr && retarget->isVisible(), "and the menus offer it while written");
+		expect(retarget != nullptr && retarget->isVisible(), "and Use selected lines's key works while written");
 	}
 	expect(!complete->isVisible(), "and no Accept while written");
 	if (!prefix.isEmpty()) {
