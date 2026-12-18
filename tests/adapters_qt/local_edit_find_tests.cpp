@@ -32,6 +32,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QFontMetrics>
 #include <QImage>
 #include <QKeyEvent>
@@ -115,7 +116,7 @@ namespace {
 	[[nodiscard]] auto bytes_of(const std::string& aText) -> std::vector<std::uint8_t> { return { aText.begin(), aText.end() }; }
 
 	/// \brief A draft on `feature/search`, opened in the author's own worktree.
-	[[nodiscard]] auto draft_projection() -> application::local_draft_workbench_projection
+	[[nodiscard]] auto draft_projection(const std::string& aPath) -> application::local_draft_workbench_projection
 	{
 		auto first                     = core::local_draft_candidate{ };
 		first.Head                     = commit_oid('a');
@@ -141,12 +142,12 @@ namespace {
 		projected.Branch   = made->Branch;
 		projected.Source   = core::source_state::branch;
 		projected.Draft    = std::move(*made);
-		projected.File     = application::local_draft_file_view{ .Path = "src/ranking.cpp" };
+		projected.File     = application::local_draft_file_view{ .Path = aPath };
 		return projected;
 	}
 
 	/// \brief The author's own worktree with `aText` as the file on disk.
-	[[nodiscard]] auto worktree_changes(const std::string& aText, std::optional<core::local_edit_refusal> aRefusal = std::nullopt) -> application::local_changes_projection
+	[[nodiscard]] auto worktree_changes(const std::string& aText, const std::string& aPath = "src/ranking.cpp") -> application::local_changes_projection
 	{
 		auto local             = application::local_changes_projection{ };
 		local.Active           = true;
@@ -156,11 +157,13 @@ namespace {
 		local.Hosted.Observed  = true;
 		local.Push.State       = core::local_push_state::up_to_date;
 		auto file              = application::local_changes_file{ };
-		file.Path              = "src/ranking.cpp";
+		file.Path              = aPath;
 		file.Disk              = bytes_of(aText);
-		file.EditRefusal       = aRefusal;
-		file.Marks             = { core::local_line_mark{ .Line = 2U, .Kind = core::local_line_mark_kind::added } };
-		local.File             = std::move(file);
+		// The course's own file has one line the comparison marks as added.
+		if (aPath == "src/ranking.cpp") {
+			file.Marks = { core::local_line_mark{ .Line = 2U, .Kind = core::local_line_mark_kind::added } };
+		}
+		local.File = std::move(file);
 		return local;
 	}
 
@@ -171,7 +174,8 @@ namespace {
 		std::unique_ptr<qt::workbench_window>         Window;
 		std::shared_ptr<core::document_tabs_state>    Tabs;
 		application::local_draft_workbench_projection Projected;
-		std::string                                   Text = ranking_source();
+		std::string                                   Text;
+		std::string                                   Path;
 
 		[[nodiscard]] auto parts() const -> qt::local_draft_parts* { return Window->local_draft(); }
 		[[nodiscard]] auto editor() const -> qt::suggestion_editor* { return parts()->editor(); }
@@ -185,7 +189,8 @@ namespace {
 		}
 	};
 
-	[[nodiscard]] auto open_edit_view(const core::appearance_mode aMode = core::appearance_mode::light) -> std::unique_ptr<edit_view>
+	[[nodiscard]] auto open_edit_view(const core::appearance_mode aMode = core::appearance_mode::light, std::string aText = ranking_source(), std::string aPath = "src/ranking.cpp")
+		-> std::unique_ptr<edit_view>
 	{
 		auto view = std::make_unique<edit_view>();
 		expect(view->Profile.select_mode(aMode), "the built-in theme is selected");
@@ -196,16 +201,18 @@ namespace {
 		window.show();
 		settle();
 		view->Tabs        = tests::stand_in_for_document_tabs(window);
-		view->Projected   = draft_projection();
+		view->Text        = std::move(aText);
+		view->Path        = std::move(aPath);
+		view->Projected   = draft_projection(view->Path);
 		auto dispatch     = qt::local_draft_dispatch{ };
-		dispatch.OpenFile = [raw = view.get()](const std::string& aPath) {
-			raw->Projected.File = application::local_draft_file_view{ .Path = aPath };
+		dispatch.OpenFile = [raw = view.get()](const std::string& aOpened) {
+			raw->Projected.File = application::local_draft_file_view{ .Path = aOpened };
 			raw->Window->present_local_draft(raw->Projected);
 		};
 		window.local_draft()->set_dispatch(dispatch);
 		window.show_local_draft(QStringLiteral("Search ranking"));
 		window.present_local_draft(view->Projected);
-		window.present_local_changes(worktree_changes(view->Text));
+		window.present_local_changes(worktree_changes(view->Text, view->Path));
 		window.local_draft()->adopt_appearance(view->Profile);
 		settle();
 		window.choose_modality(qt::review_modality::author);
@@ -767,11 +774,40 @@ namespace {
 		}
 		std::cout << "narrow:pass\n";
 	}
+	/// Not a check: the Edit view holding a file of the caller's, drawn for an
+	/// attended look's pictures (its gutter in a light and a dark theme, Find
+	/// on \p aQuery, and the replace row) into `BPR_LOCAL_EDIT_FIND_RENDER_DIR`.
+	void render_look(const QString& aFile, const QString& aName, const QString& aQuery, const QString& aReplacement)
+	{
+		auto file = QFile{ aFile };
+		expect(file.open(QIODevice::ReadOnly), "the look's file opens");
+		const auto text = file.readAll().toStdString();
+		{
+			const auto view = open_edit_view(core::appearance_mode::light, text, aName.toStdString());
+			save_render(*view, "look-gutter");
+			platform_key(*view->Window, first_key(qt::shortcut_command::find));
+			type_query(*view, aQuery);
+			save_render(*view, "look-find");
+			view->find()->close();
+			platform_key(*view->Window, first_key(qt::shortcut_command::find_replace));
+			type_query(*view, aQuery);
+			view->bar()->replacement_editor()->setPlainText(aReplacement);
+			save_render(*view, "look-replace");
+		}
+		QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Dark);
+		const auto dark = open_edit_view(core::appearance_mode::dark, text, aName.toStdString());
+		save_render(*dark, "look-gutter-dark");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
 {
 	auto application = QApplication{ argc, argv };
+	if (const auto arguments = QCoreApplication::arguments(); arguments.size() == 6 && arguments[1] == QStringLiteral("--render-look")) {
+		render_look(arguments[2], arguments[3], arguments[4], arguments[5]);
+		std::cout << "local-edit-find-look:rendered\n";
+		return EXIT_SUCCESS;
+	}
 	the_gutter_numbers_every_line();
 	the_gutter_follows_the_theme();
 	find_counts_marks_and_steps();
