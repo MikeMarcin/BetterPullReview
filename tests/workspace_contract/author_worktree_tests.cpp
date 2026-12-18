@@ -575,21 +575,24 @@ namespace {
 		auto decisions  = queue{ };
 		auto port       = recorder{ };
 		auto ids        = std::uint64_t{ 700U };
-		auto services   = application::author_worktree_services{ };
-		services.Store  = [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); };
-		services.Source = aFixture.Source.get();
-		services.Reader = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
-			auto made = adapters::git::make_installed_git_local_draft_reader(
-				{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
-			if (!made) {
-				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
-			}
-			return std::move(*made);
+		const auto make_services = [&] {
+			auto services   = application::author_worktree_services{ };
+			services.Store  = [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); };
+			services.Source = aFixture.Source.get();
+			services.Reader = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+				auto made = adapters::git::make_installed_git_local_draft_reader(
+					{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+				if (!made) {
+					return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
+				}
+				return std::move(*made);
+			};
+			services.AuthorGit = aFixture.Author.get();
+			services.NewId     = [&ids] { return core::local_draft_id{ std::string(29U, '0') + std::to_string(ids++) }; };
+			services.Now       = [] { return std::int64_t{ 4'000 }; };
+			return services;
 		};
-		services.AuthorGit = aFixture.Author.get();
-		services.NewId     = [&ids] { return core::local_draft_id{ std::string(29U, '0') + std::to_string(ids++) }; };
-		services.Now       = [] { return std::int64_t{ 4'000 }; };
-		auto       host    = application::author_worktree_host{ std::move(services), effects, authorLane, decisions, port };
+		auto       host    = application::author_worktree_host{ make_services(), effects, authorLane, decisions, port };
 		const auto drain   = [&] {
 			while (!effects.Tasks.empty() || !authorLane.Tasks.empty() || !decisions.Tasks.empty()) {
 				for (auto* const lane : { &effects, &authorLane, &decisions }) {
@@ -637,6 +640,74 @@ namespace {
 		expect(apart.Refusal == core::worktree_refusal::diverged && apart.Relation == core::head_relation::diverged && !core::worktree_update_mends(apart.Refusal),
 			   "diverged history is refused, and not offered again");
 		expect(at() == mine && aFixture.out(worktree, { "status", "--porcelain" }).empty(), "the author's commit stays, nothing merged, reset or left behind");
+
+		// [[BPR-2664]]. A worktree already the pull request's, which GitHub
+		// moved ahead of: one press judges it, fetches, fast-forwards and
+		// judges it again; the row offers it beside Open; and every refusal
+		// is by name with the worktree as it was.
+		{
+			const auto behindBranch = std::string{ "agent/behind" };
+			const auto start        = aFixture.agent_commit(behindBranch, "src/behind.cpp", "int behind = 1;\n");
+			const auto bound        = aFixture.Root / "update-clone-pr-132";
+			aFixture.Git(clone, { "fetch", "--quiet", "origin", "+refs/heads/" + behindBranch + ":refs/remotes/origin/" + behindBranch });
+			aFixture.Git(clone, { "worktree", "add", "--quiet", "-b", behindBranch, bound.string(), "origin/" + behindBranch });
+			aFixture.Git(clone, { "branch", "--quiet", "--set-upstream-to=origin/" + behindBranch, behindBranch });
+			const auto here  = [&aFixture, &bound] { return aFixture.out(bound, { "rev-parse", "HEAD" }); };
+			const auto moved = aFixture.agent_commit(behindBranch, "src/behind.cpp", "int behind = 2;\n");
+			expect(here() == hex(start), "the bound worktree is at the pull request's earlier head");
+			auto port2 = recorder{ };
+			auto host2 = application::author_worktree_host{ make_services(), effects, authorLane, decisions, port2 };
+			host2.set_pull_request(pull_request(132U, behindBranch, moved));
+			drain();
+			host2.update_existing(bound.string());
+			expect(port2.Last.Activity == core::worktree_activity::updating, "shown as updating from the press");
+			drain();
+			expect(port2.Last.Activity == core::worktree_activity::idle && port2.Last.Outcome && port2.Last.Outcome->accepted() && port2.Last.Outcome->Relation == core::head_relation::same,
+				   "judged, fetched, fast-forwarded and judged again: " + (port2.Last.Outcome ? std::string{ core::stable_name(port2.Last.Outcome->Refusal) } + " " + port2.Last.Outcome->Message : std::string{ }));
+			expect(here() == hex(moved) && port2.Adopted.size() == 1U && aFixture.out(bound, { "rev-list", "--count", hex(moved) + "..HEAD" }) == "0", "the worktree is at GitHub's head by a fast-forward, and its draft is handed back");
+			// Already at the head: nothing to do, and it is handed back as it is.
+			host2.update_existing(bound.string());
+			drain();
+			expect(port2.Last.Outcome && port2.Last.Outcome->accepted() && here() == hex(moved), "a worktree at the head needs nothing");
+			// Beside Open, once it is behind again.
+			host2.set_associated({ { .Draft = port2.Adopted.front(), .Location = bound.string(), .Branch = behindBranch } });
+			drain();
+			expect(port2.Last.Offer.Open && !port2.Last.Offer.Update, "a bound worktree at the head offers Open alone");
+			const auto further = aFixture.agent_commit(behindBranch, "src/behind.cpp", "int behind = 3;\n");
+			host2.set_pull_request(pull_request(132U, behindBranch, further));
+			host2.set_associated({ { .Draft = port2.Adopted.front(), .Location = bound.string(), .Branch = behindBranch } });
+			host2.set_behind(bound.string());
+			drain();
+			expect(port2.Last.Offer.Open && port2.Last.Offer.Update, "behind its pull request, it offers Fetch and Update beside Open");
+			// Uncommitted changes: refused by name, nothing moved, nothing stashed.
+			write_file(bound / "src" / "behind.cpp", "int behind = 2; // mine\n");
+			host2.update();
+			drain();
+			expect(port2.Last.Outcome && port2.Last.Outcome->Refusal == core::worktree_refusal::uncommitted_changes && here() == hex(moved)
+					   && read_file(bound / "src" / "behind.cpp") == "int behind = 2; // mine\n" && aFixture.out(bound, { "stash", "list" }).empty(),
+				   "uncommitted changes are refused by name and kept: " + (port2.Last.Outcome ? std::string{ core::stable_name(port2.Last.Outcome->Refusal) } : std::string{ "no outcome" }));
+			aFixture.Git(bound, { "checkout", "--quiet", "--", "src/behind.cpp" });
+			host2.update();
+			drain();
+			expect(here() == hex(further) && port2.Last.Outcome && port2.Last.Outcome->accepted(), "the press beside Open brings the clean worktree up to the pull request");
+			host2.set_behind(std::nullopt);
+			drain();
+			expect(!port2.Last.Offer.Update, "and no update is offered once it is not behind");
+			// Diverged: the author's own commit, and GitHub's branch moved again.
+			write_file(bound / "src" / "own.cpp", "int own = 1;\n");
+			aFixture.Git(bound, { "add", "src/own.cpp" });
+			aFixture.Git(bound, { "commit", "--quiet", "-m", "Own" });
+			const auto own   = here();
+			const auto apart2 = aFixture.agent_commit(behindBranch, "src/behind.cpp", "int behind = 4;\n");
+			host2.set_pull_request(pull_request(132U, behindBranch, apart2));
+			drain();
+			host2.update_existing(bound.string());
+			drain();
+			expect(port2.Last.Outcome && port2.Last.Outcome->Refusal == core::worktree_refusal::diverged && here() == own && aFixture.out(bound, { "status", "--porcelain" }).empty(),
+				   "diverged history is refused by name, with the author's commit as it was: " + (port2.Last.Outcome ? std::string{ core::stable_name(port2.Last.Outcome->Refusal) } : std::string{ "no outcome" }));
+			expect(host2.is_quiescent(), "nothing is left running");
+			host2.shutdown();
+		}
 		std::cout << "fetch-and-update:pass\n";
 	}
 

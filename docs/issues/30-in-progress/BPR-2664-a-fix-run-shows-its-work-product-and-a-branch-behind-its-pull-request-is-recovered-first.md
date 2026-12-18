@@ -54,12 +54,12 @@ lost or sent elsewhere:
   directory are the draft's own worktree (`local_change_subject::Worktree`),
   the folder the Feedback report names.
 
-So with no change and no commit left, the run changed nothing: case (a),
-with the correction that the flow did not go on to push. What the run itself
-said (the report's "The run changed no file" card and each item's line) was
-above a page that had moved on to drafting replies, and the only thing in
-view was the unrelated banner. Why that agent changed nothing cannot be read
-from the code; its own words were the card's "The agent says" line.
+So no edit was lost or sent elsewhere, and no push was tried. With no change
+and no commit left, one of two things happened, and the code cannot say which
+on the owner's machine: the run never started (below, the nearest match), or
+the agent ran and changed nothing. A third was possible and unreported: an
+agent that put its edits away with `git stash` leaves the same clean
+worktree. In every case the one prominent line was the unrelated banner.
 
 Two real defects sit under that:
 
@@ -67,53 +67,108 @@ Two real defects sit under that:
    whatever it did could not be pushed, and nothing offered to bring the
    branch up first. The head only said "pull in your worktree".
 2. The run's outcome was not said as an outcome: no line said the run
-   changed nothing, item by item, and the one prominent line was about a
+   changed nothing or did not start, and the one prominent line was about a
    push.
+
+## Reproduced with the Fixture agent
+
+A separate diagnostic pass ran the real composition with the Fixture agent on
+a worktree whose hosted branch was ahead, and found the nearest match to the
+owner's case: **the fix run never started, and nothing said so.** A failure
+before the agent is launched (the worktree could not be recorded: more than
+4,096 branches and tags, or Git not answering within its deadline) set
+`Failure` on the projection without `Ended`, and the report's card showed a
+run only while it ran or once it ended. Draft replies then stayed disabled
+behind Implement's pending flag. The run's kept turn went to the `changes`
+thread, which no surface read before [[BPR-2663]].
 
 ## Change
 
-- **Core** (`bpr/core/feedback_fix_product.hpp`). `feedback_run_product_of`
-  says what a fix run left: the files changed and not reverted, a branch or
-  tag that moved, each item of the run with what came of it, and
-  `no_change` when nothing did. `feedback_product_headline` says it in one
-  sentence ("The run changed no file and made no commit.").
-  `decide_feedback_recovery` says what a branch its pull request is ahead of
-  can do: Fetch and Update where it only lacks commits, a merge by hand where
-  each has commits the other lacks, and in both no fix run until then.
-- **Host**. `author_worktree_host::update_existing` judges the associated
-  worktree, runs BPR-2633's fetch and fast-forward when the core plans it,
-  and judges it again; every refusal is BPR-2633's, by name.
-- **Qt**. The Feedback report's head offers **Fetch and Update** while the
-  core does, and says what it will do; Implement, Fix accepted items, an
-  item's Fix and Iterate… wait for it and say why. After a run the report
-  says the result above the changes, item by item, and the run's session
-  turn says the same under the agent's account. This update's standing line
-  says the branch's standing and its recovery, and "Push refused" only when
-  a push was pressed.
+1. **A branch its pull request is ahead of starts no fix.**
+   `core::change_run_facts::PullRequestAhead` and
+   `change_run_block::pull_request_ahead` block `fix_feedback` (other runs
+   are unaffected). The change host reads GitHub's branch again before it
+   records the worktree (`set_recheck`, composed to the Changes host's Check
+   Again) and decides once more. Implement, Fix accepted items, an item's
+   Fix and Iterate… are unavailable and say why
+   (`core::decide_feedback_recovery`).
+2. **Fetch and Update first.** `author_worktree_host::update_existing`
+   judges the associated worktree, runs [[BPR-2633]]'s fetch and
+   fast-forward where the core plans it, and judges it again.
+   `decide_worktree_offer` offers Update beside Open for a bound worktree
+   that is behind (`worktree_row_facts::Behind`, `set_behind`). The button is
+   in the report's head and in This update's push box; the head's words say
+   what the press does instead of "fetches nothing for you". The shown draft
+   is read again in place afterwards, so the report stays in front.
+3. **The banner.** "Push refused" is said only of a push that was pressed
+   and refused. The standing state reads "#N has commits this branch does
+   not, so Push is not offered until they are in it…". A commit's own
+   failure message was already preferred over the standing line and still is.
+4. **A run that does not start is visible.** The host's `refuse` sets
+   `local_change_projection::Refused` with the reason, records a turn
+   (`local_change_turn::NotStarted`, "BetterPullReview did not start this
+   run. …") and publishes; the card shows "The run did not start" and names
+   the words as BetterPullReview's; Implement's and Iterate's pending flags
+   are let go; no item of such a run is recorded.
+5. **The run's product.** `core::feedback_run_product_of` and
+   `feedback_product_headline` say what the run left ("The run changed no
+   file and made no commit."), with the agent's own reason and each item it
+   was asked; the report shows it above the changed files and the run's turn
+   in the Changes session carries it under the agent's account
+   (`change_session_run::Product`). When the host no longer holds the run,
+   the report says it from what the draft keeps
+   (`feedback_kept_product_of`).
+6. **Many refs.** Past `maximum_recorded_refs` the record keeps a count and
+   one SHA-256 (`recorded_worktree::RefDigest`); a moved ref is found and
+   said, not named. Reads fail by name with Git's own reason.
+7. **A run in flight is kept** when its own draft is read again (a title
+   edited, the branch moved by the run): `local_draft_change_host::open`
+   keeps it, and the composition does not close the host under it.
+8. **The stash** (`refs/stash`) is recorded before and after: a run that
+   puts its edits away leaves no file changed and no commit, and the report
+   now says "The stash changed during the run…".
 
-## Not done here
+## Not done here, and why
 
-Diverged history (the branch and the pull request each have commits the
-other lacks) is refused by name with what to do, not merged. A merge commit
-in the author's worktree is what `arch.author-worktree-commands` forbids
-today ("merge other than by fast-forward") and BPR-2633 chose; lifting that
-is a decision for the owner, not a side effect of this card.
+- **Diverged history is refused by name, not merged.** A merge commit in the
+  author's worktree is what `arch.author-worktree-commands` forbids
+  ("merge other than by fast-forward") and [[BPR-2633]] chose. Lifting that
+  rule is the owner's decision.
+- **Diagnostic log lines** for a change run's start, refusal and end and for
+  a refused push. The log is a typed port with its own schema and tests, and
+  the local-draft composition holds none for these hosts. It needs its own
+  card.
+- **Leaving the draft while a run is in flight** (another draft opened, the
+  window closed to Home) still stops the run without a kept turn: the turn
+  could only be written to a draft that is no longer open. Asking before
+  leaving needs its own card.
+- **Refresh after Fetch and Update.** The draft's candidate is behind the
+  worktree after the fast-forward, so the standing rule asks for Refresh
+  before a run, and Implement says so. Whether the update should refresh the
+  draft itself is a question for the owner's look.
 
 ## Acceptance
 
 - **AC1** Core: the product (no change, files, a moved branch, each item,
-  the reverted), its headline and Markdown; the recovery step for every head
-  state; a response with nothing to send plans no push
-  (`core_feedback_fix_product`).
-- **AC2** Host, on real repositories with the hosted branch ahead:
-  `update_existing` fetches and fast-forwards the associated worktree and
-  hands it back; uncommitted changes and diverged history are refused by
-  name with the worktree as it was (`author_worktree`).
-- **AC3** Through the real composition with the Fixture agent and a worktree
-  whose remote head is ahead: the report offers Fetch and Update and starts
-  no run until the branch is at the head; a run that changes nothing says so
-  in the report and in its session, item by item, with no push refusal shown
-  (`application_feedback_fix_behind_desktop_public_path`).
-- **AC4** The report with Fetch and Update and a result fits at every width
-  and scale (`qt_drawer_surfaces_fit_scale_100`, `_125`, `_200`).
-- **AC5** Format, tidy, the composition digest and the documentation gate.
+  the reverted, the kept), its headline and Markdown; the recovery step for
+  every head state; a response with nothing to send plans no push; the
+  feedback-fix block; refs past the bound by digest; the stash; Update
+  beside Open (`core_feedback_fix_product`, `core_local_draft_change_run`,
+  `core_author_worktree`, `core_change_session_chat`).
+- **AC2** Host, on real repositories: a refused start is the projection's
+  and a kept turn; GitHub's branch is read again before recording; a stash
+  made by the run is reported; more than 4,096 tags still run; a run is kept
+  across a reopen (`local_draft_change_run`). `update_existing` fetches and
+  fast-forwards the bound worktree, is offered beside Open, and refuses
+  uncommitted changes and diverged history by name with the worktree as it
+  was (`author_worktree`).
+- **AC3** Through the real composition with a hosted branch that is ahead:
+  the standing is not said as a refused push; no run starts; Fetch and
+  Update is offered in the report and This update, refuses uncommitted
+  changes by name, then fast-forwards with nothing pushed and the report
+  still in front; a run that changes nothing says so in the report and in
+  its session, item by item, with the agent's reason
+  (`application_feedback_response_desktop_public_path`, scenario `behind`).
+- **AC4** This update with Fetch and Update fits at every width and scale
+  (`qt_drawer_surfaces_fit_scale_100`, `_125`, `_200`).
+- **AC5** Format, tidy, the architecture gates and the documentation gate.

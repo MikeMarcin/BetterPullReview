@@ -656,12 +656,12 @@ namespace bpr::application {
 
 		/// [[BPR-2633]]. Runs `aPlan` on the author-Git lane, then judges the
 		/// folder again; a refusal the author can put right keeps the plan.
-		void run_update(core::worktree_update_plan aPlan)
+		void run_update(const core::worktree_update_plan& aPlan)
 		{
 			run(
 				AuthorGitLane,
 				[plan = aPlan](implementation& aSelf, const std::stop_token aStop) { return update_pull_request_worktree(*aSelf.Services.AuthorGit, plan, aStop); },
-				[generation = Generation, again = std::move(aPlan)](implementation& aSelf, author_worktree_outcome aOutcome) {
+				[generation = Generation, again = aPlan](implementation& aSelf, author_worktree_outcome aOutcome) {
 					if (generation != aSelf.Generation) {
 						return;
 					}
@@ -912,11 +912,11 @@ namespace bpr::application {
 			|| self.Services.AuthorGit == nullptr) {
 			return;
 		}
-		auto plan                = *self.Projection.Outcome->Update;
+		const auto plan          = *self.Projection.Outcome->Update;
 		self.Projection.Activity = core::worktree_activity::updating;
 		self.Projection.Outcome.reset();
 		self.publish();
-		self.run_update(std::move(plan));
+		self.run_update(plan);
 	}
 
 	void author_worktree_host::set_behind(std::optional<std::string> aLocation)

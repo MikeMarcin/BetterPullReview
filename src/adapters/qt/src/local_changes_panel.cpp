@@ -359,8 +359,8 @@ namespace bpr::qt {
 		// [[BPR-2664]]. What brings GitHub's commits in, beside the push they stop.
 		Update = new QPushButton{ QStringLiteral("Fetch and Update"), pushBox };
 		Update->setObjectName(QStringLiteral("localChangesUpdate"));
-		Update->setToolTip(QStringLiteral("Fetch the pull request's head and fast-forward your branch to it. It needs a clean tree; nothing is merged, reset, stashed or forced."));
-		Update->setAccessibleDescription(Update->toolTip());
+		Update->setToolTip(QStringLiteral("Fetch the pull request's head and fast-forward your branch."));
+		Update->setAccessibleDescription(QStringLiteral("Fetch the pull request's head and fast-forward your branch to it. It needs a clean tree. Nothing is merged, reset, stashed or forced."));
 		Update->hide();
 		connect(Update, &QPushButton::clicked, this, [this] {
 			if (UpdatePress) {
