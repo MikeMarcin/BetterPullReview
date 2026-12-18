@@ -12,66 +12,45 @@ namespace bpr::core {
 			return std::to_string(aCount) + " " + std::string{ aCount == 1U ? aOne : aMany };
 		}
 
-		[[nodiscard]] auto target_named(const std::string& aTarget) -> std::string
+		/// The branch's head is another commit than the capture's.
+		[[nodiscard]] auto head_moved(const author_source& aSource) noexcept -> bool
 		{
-			return aTarget.empty() ? std::string{ "the target" } : aTarget;
+			return aSource.Head && aSource.Right && *aSource.Head != *aSource.Right;
 		}
 
-		[[nodiscard]] auto compares_words(const author_source& aSource) -> std::string
+		/// "your branch" where a commit moved it, "your worktree" where the
+		/// target, the merge base or a selected working file did.
+		[[nodiscard]] auto behind_words(const author_source& aSource) -> std::string
 		{
-			switch (aSource.View) {
-			case author_source_view::captured: {
-				auto right = "Local branch at " + named(aSource.Right);
-				if (aSource.Working > 0U) {
-					right += " with " + counted(aSource.Working, "uncommitted file", "uncommitted files");
-				}
-				return right + " against its merge base with " + target_named(aSource.Target) + ", " + named(aSource.Left) + ".";
-			}
-			case author_source_view::uncommitted: return "Files on disk against the last commit, " + named(aSource.Left) + ".";
-			case author_source_view::not_pushed:  return "Files on disk against GitHub head " + named(aSource.Left) + ".";
-			case author_source_view::whole_pull_request:
-				return "Files on disk, over local branch " + named(aSource.Right) + ", against its merge base with " + target_named(aSource.Target) + ", " + named(aSource.Left) + ".";
+			return head_moved(aSource) ? "This diff is behind your branch." : "This diff is behind your worktree.";
+		}
+
+		[[nodiscard]] auto notice_words(const author_source& aSource) -> std::string
+		{
+			switch (aSource.Notice) {
+			case author_source_notice::none:           return { };
+			case author_source_notice::capture_behind: return behind_words(aSource);
+			case author_source_notice::github_ahead:
+				return aSource.Hosted.Behind > 0U ? "GitHub has " + counted(aSource.Hosted.Behind, "commit", "commits") + " your branch does not." : "GitHub has commits your branch does not.";
+			case author_source_notice::diverged: return "Your branch and GitHub each have commits the other lacks. Merge GitHub's branch into yours in your worktree.";
+			case author_source_notice::capture_full:
+				return behind_words(aSource) + " This draft keeps " + counted(aSource.Ceiling, "capture", "captures") + " at most, so it cannot be refreshed.";
+			case author_source_notice::file_uncommitted: return "This file has uncommitted changes that this diff does not show. Edit shows them.";
 			}
 			return { };
 		}
 
-		[[nodiscard]] auto capture_words(const author_source& aSource) -> std::string
+		[[nodiscard]] auto detail_words(const author_source& aSource) -> std::string
 		{
-			switch (aSource.Capture) {
-			case author_source_capture::current: return { };
-			case author_source_capture::earlier:
-				return "This is capture " + std::to_string(aSource.Shown) + " of " + std::to_string(aSource.Kept) + ", not the latest.";
-			case author_source_capture::behind:
-				if (aSource.Head && aSource.Right && *aSource.Head != *aSource.Right) {
-					return "The local branch has moved to " + short_commit_name(*aSource.Head) + " since this was captured.";
-				}
-				return "The worktree has changed since this was captured.";
-			case author_source_capture::full:
-				return "The worktree has changed since this was captured, and this draft already keeps " + counted(aSource.Ceiling, "capture", "captures")
-					+ ", the most it holds, so it cannot take another.";
-			}
-			return { };
-		}
-
-		[[nodiscard]] auto hosted_words(const author_source& aSource) -> std::string
-		{
-			const auto& hosted = aSource.Hosted;
-			if (aSource.HostedMissing) {
-				return "The branch is not on GitHub.";
-			}
-			if (!hosted.PullRequest) {
-				return { };
-			}
-			const auto head = "GitHub head " + short_commit_name(*hosted.PullRequest);
-			switch (hosted.State) {
-			case feedback_head_state::unobserved: return { };
-			case feedback_head_state::same:       return head + " is the same commit.";
-			case feedback_head_state::ahead:
-				return hosted.Ahead > 0U ? head + " lacks " + counted(hosted.Ahead, "commit", "commits") + " of this branch: not pushed yet." : head + " lacks commits of this branch: not pushed yet.";
-			case feedback_head_state::behind:
-				return hosted.Behind > 0U ? head + " has " + counted(hosted.Behind, "commit", "commits") + " this branch lacks." : head + " has commits this branch lacks.";
-			case feedback_head_state::diverged:     return head + " and this branch each have commits the other lacks.";
-			case feedback_head_state::head_missing: return head + " is not in this worktree yet.";
+			switch (aSource.Notice) {
+			case author_source_notice::none: return { };
+			case author_source_notice::capture_behind:
+			case author_source_notice::capture_full:
+				return "This diff shows your branch at " + named(aSource.Right) + "."
+					+ (head_moved(aSource) ? " It is now at " + short_commit_name(*aSource.Head) + "." : " Your worktree has changed since it was captured.");
+			case author_source_notice::github_ahead:
+			case author_source_notice::diverged:         return "Your branch is at " + named(aSource.Hosted.Local) + ". GitHub's is at " + named(aSource.Hosted.PullRequest) + ".";
+			case author_source_notice::file_uncommitted: return "This diff shows your branch at " + named(aSource.Right) + ", as it was captured.";
 			}
 			return { };
 		}
@@ -163,6 +142,19 @@ namespace bpr::core {
 		return "current";
 	}
 
+	auto stable_name(const author_source_notice aNotice) noexcept -> std::string_view
+	{
+		switch (aNotice) {
+		case author_source_notice::none:             return "none";
+		case author_source_notice::capture_behind:   return "capture_behind";
+		case author_source_notice::github_ahead:     return "github_ahead";
+		case author_source_notice::diverged:         return "diverged";
+		case author_source_notice::capture_full:     return "capture_full";
+		case author_source_notice::file_uncommitted: return "file_uncommitted";
+		}
+		return "none";
+	}
+
 	auto stable_name(const author_source_offer aOffer) noexcept -> std::string_view
 	{
 		switch (aOffer) {
@@ -175,18 +167,15 @@ namespace bpr::core {
 
 	auto decide_author_source(const author_source_facts& aFacts) -> author_source
 	{
-		auto source          = author_source{ };
-		source.Target        = aFacts.Target;
-		source.Hosted        = aFacts.Hosted;
-		source.HostedMissing = aFacts.HostedMissing;
-		source.Shown         = aFacts.Shown;
-		source.Kept          = aFacts.Kept;
-		source.Ceiling       = aFacts.Ceiling;
+		auto source      = author_source{ };
+		source.Hosted    = aFacts.Hosted;
+		source.Head      = aFacts.Head;
+		source.Ceiling   = aFacts.Ceiling;
+		auto uncommitted = false;
 		if (aFacts.Live) {
 			// This update's comparisons read the files on disk every time
 			// they are shown: nothing of them is behind the worktree.
 			source.OnDisk = true;
-			source.Left   = aFacts.LiveLeft;
 			source.Right  = aFacts.Head;
 			switch (*aFacts.Live) {
 			case local_comparison::uncommitted:        source.View = author_source_view::uncommitted; break;
@@ -194,41 +183,46 @@ namespace bpr::core {
 			case local_comparison::whole_pull_request: source.View = author_source_view::whole_pull_request; break;
 			}
 		} else {
-			source.View            = author_source_view::captured;
-			source.Left            = aFacts.CapturedBase;
-			source.Right           = aFacts.CapturedHead;
-			source.Working         = aFacts.CapturedWorking;
-			source.FileUncommitted = aFacts.FileUncommitted;
-			const auto moved       = aFacts.Head && aFacts.CapturedHead && *aFacts.Head != *aFacts.CapturedHead;
+			source.View      = author_source_view::captured;
+			source.Right     = aFacts.CapturedHead;
+			uncommitted      = aFacts.FileUncommitted;
+			const auto moved = aFacts.Head && aFacts.CapturedHead && *aFacts.Head != *aFacts.CapturedHead;
 			if (aFacts.Shown != aFacts.Latest) {
+				// The author's own choice in the menu, which names it.
 				source.Capture = author_source_capture::earlier;
 			} else if (aFacts.Differs || moved) {
 				source.Capture = aFacts.Ceiling != 0U && aFacts.Kept >= aFacts.Ceiling ? author_source_capture::full : author_source_capture::behind;
-				source.Head    = aFacts.Head;
 			}
 		}
+		// One notice, the one the author can act on first. The diff's own
+		// truth leads: a capture behind its worktree is refreshed before
+		// anything is fetched over it. A full draft has no action, so what
+		// GitHub has is said before it.
 		const auto hostedAhead = aFacts.Hosted.State == feedback_head_state::behind || aFacts.Hosted.State == feedback_head_state::head_missing;
-		// The diff's own truth first: a capture behind its worktree is
-		// refreshed before anything is fetched over it.
-		if (source.Capture == author_source_capture::behind && !aFacts.Busy) {
-			source.Offer = author_source_offer::refresh;
-		} else if (hostedAhead && aFacts.UpdateOffered && !aFacts.Busy) {
-			source.Offer = author_source_offer::fetch_and_update;
+		// The Edit view shows the file on disk: a captured diff is not in
+		// front, so nothing is said of it there.
+		const auto diff = !aFacts.Editing;
+		if (diff && source.Capture == author_source_capture::behind) {
+			source.Notice = author_source_notice::capture_behind;
+			source.Offer  = author_source_offer::refresh;
+		} else if (hostedAhead) {
+			source.Notice = author_source_notice::github_ahead;
+			source.Offer  = aFacts.UpdatePossible ? author_source_offer::fetch_and_update : author_source_offer::none;
+		} else if (aFacts.Hosted.State == feedback_head_state::diverged) {
+			source.Notice = author_source_notice::diverged;
+		} else if (diff && source.Capture == author_source_capture::full) {
+			source.Notice = author_source_notice::capture_full;
+		} else if (diff && uncommitted) {
+			source.Notice = author_source_notice::file_uncommitted;
 		}
-		source.Attention = source.Capture == author_source_capture::behind || source.Capture == author_source_capture::full || source.FileUncommitted || aFacts.Hosted.recovery();
+		// The action stays where it is while something runs, and waits.
+		source.OfferEnabled = source.Offer != author_source_offer::none && !aFacts.Busy;
 		return source;
 	}
 
 	auto author_source_words_of(const author_source& aSource) -> author_source_words
 	{
-		auto words     = author_source_words{ .Compares = compares_words(aSource) };
-		words.Standing = capture_words(aSource);
-		if (aSource.FileUncommitted) {
-			words.Standing += std::string{ words.Standing.empty() ? "" : " " } + "This file has uncommitted changes on disk that this comparison does not show; Edit shows them.";
-		}
-		if (const auto hosted = hosted_words(aSource); !hosted.empty()) {
-			words.Standing += (words.Standing.empty() ? "" : " ") + hosted;
-		}
+		auto words = author_source_words{ .Notice = notice_words(aSource), .Detail = detail_words(aSource) };
 		switch (aSource.Offer) {
 		case author_source_offer::none:             break;
 		case author_source_offer::refresh:          words.Offer = "Refresh"; break;

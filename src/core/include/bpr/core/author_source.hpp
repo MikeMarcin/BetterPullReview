@@ -2,8 +2,9 @@
 #define BPR_SRC_CORE_INCLUDE_BPR_CORE_AUTHOR_SOURCE_HPP
 
 /// \file
-/// \brief [[BPR-2674]]. What Author's diff compares, said over the diff, and
-/// whether a draft's captured comparison follows its worktree.
+/// \brief [[BPR-2674]], [[BPR-2677]]. Whether a draft's captured comparison
+/// follows its worktree, which comparison Author's diff shows, and the one
+/// notice over the diff when it is not current.
 /// \details The owner, 2026-12-18, in Author on their own pull request's
 /// worktree: "I am currently looking at the diff of a file and it doesn't
 /// match what's on GitHub. It matches an earlier commit and refreshing
@@ -11,16 +12,21 @@
 /// showed the commit they had just pushed from that worktree. The diff was
 /// the draft's captured candidate (RFC-BPR-0108): a comparison kept in the
 /// profile's store, which only the candidate menu's Refresh replaced. The
-/// window's Refresh read GitHub and never the worktree, a commit captured
-/// nothing, and nothing on the diff said which commit it showed.
+/// window's Refresh read GitHub and never the worktree, and a commit captured
+/// nothing.
 ///
-/// Two decisions answer it. `decide_candidate_follow`: a read of the worktree
-/// captures a successor without a press where the draft is a pull request's
-/// worktree (RFC-BPR-0113's amendment: "In a pull request opened by its
-/// author there is no candidate, and a save is simply a worktree change"),
-/// and on the author's Refresh anywhere. `decide_author_source`: the line
-/// over the diff names both sides by commit, says where GitHub's head is, and
-/// offers Refresh or Fetch and Update when they differ.
+/// `decide_candidate_follow`: a read of the worktree captures a successor
+/// without a press where the draft is a pull request's worktree (RFC-BPR-0113's
+/// amendment: "In a pull request opened by its author there is no candidate,
+/// and a save is simply a worktree change"), and on the author's Refresh
+/// anywhere.
+///
+/// `decide_author_source` ([[BPR-2677]]). [[BPR-2674]] stood a line over
+/// every diff that named both sides by commit; the owner accepted what it
+/// flagged and rejected the line ("This is garbage ux"). A diff that is
+/// current now says nothing. When it is behind its branch, or GitHub has
+/// commits the branch lacks, one notice says so in a sentence with no commit
+/// in it and offers the one action that mends it; the commits are its detail.
 ///
 /// Everything here is a decision over observations the host supplies. Nothing
 /// runs Git, reads a file or talks to GitHub.
@@ -119,7 +125,7 @@ namespace bpr::core {
 	/// not what the author is shown.
 	[[nodiscard]] auto decide_author_diff(const author_diff_facts& aFacts) noexcept -> author_diff_source;
 
-	// --- What the diff compares ---------------------------------------------------
+	// --- What needs the author over the diff ---------------------------------------
 
 	/// \brief Which comparison is in front in Author.
 	enum class author_source_view : std::uint8_t {
@@ -148,7 +154,28 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(author_source_capture aCapture) noexcept -> std::string_view;
 
-	/// \brief The one action the line offers.
+	/// \brief [[BPR-2677]]. The one thing the notice over the diff says. A diff
+	/// that is current says nothing: `none` shows no notice at all.
+	enum class author_source_notice : std::uint8_t {
+		none,
+		/// The captured diff is behind the branch or the worktree; Refresh
+		/// captures it.
+		capture_behind,
+		/// GitHub's branch has commits this one lacks; Fetch and Update
+		/// brings them in where it can run.
+		github_ahead,
+		/// The branch and GitHub's each have commits the other lacks: the
+		/// author merges by hand, and nothing is offered.
+		diverged,
+		/// The captured diff is behind and the draft cannot keep another.
+		capture_full,
+		/// The file in front has uncommitted changes the captured diff does
+		/// not show.
+		file_uncommitted,
+	};
+	[[nodiscard]] auto stable_name(author_source_notice aNotice) noexcept -> std::string_view;
+
+	/// \brief The one action the notice offers.
 	enum class author_source_offer : std::uint8_t {
 		none,
 		/// Read the worktree again and capture what it proposes.
@@ -159,88 +186,77 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(author_source_offer aOffer) noexcept -> std::string_view;
 
-	/// \brief What the window knows when it words the line.
+	/// \brief What the window knows when the notice is decided.
 	struct author_source_facts
 	{
 		/// This update's comparison when its file is in front; none when the
 		/// draft's captured comparison is.
 		std::optional<local_comparison> Live;
-		/// The commit on the left of This update's file; none for a side that
-		/// could not be read.
-		std::optional<git_commit_oid> LiveLeft;
-		/// The capture shown and the latest, by ordinal, and how many are kept.
+		/// The capture shown and the latest, by ordinal, how many are kept
+		/// and how many a draft keeps at most.
 		std::uint64_t Shown   = 0U;
 		std::uint64_t Latest  = 0U;
 		std::size_t   Kept    = 0U;
 		std::size_t   Ceiling = 0U;
-		/// The shown capture's head and merge base, and its working files.
+		/// The shown capture's head.
 		std::optional<git_commit_oid> CapturedHead;
-		std::optional<git_commit_oid> CapturedBase;
-		std::size_t                   CapturedWorking = 0U;
-		/// The target branch's name ("main").
-		std::string Target;
 		/// The branch's head as the worktree was last read.
 		std::optional<git_commit_oid> Head;
 		/// The worktree proposes something other than the latest capture.
 		bool Differs = false;
-		/// A read, a capture or a question is under way: nothing is offered.
+		/// A read, a capture or a question is under way: the offered action
+		/// waits for it.
 		bool Busy = false;
 		/// The branch against the pull request's head, or GitHub's branch.
 		feedback_head Hosted;
-		/// GitHub was asked and has no such branch.
-		bool HostedMissing = false;
-		/// Fetch and Update can run here now.
-		bool UpdateOffered = false;
+		/// Fetch and Update can run in this worktree once nothing else does.
+		bool UpdatePossible = false;
 		/// The captured view only: the file in front has changes on disk that
 		/// are not committed and that the capture does not hold, so the Edit
 		/// view shows contents the diff does not.
 		bool FileUncommitted = false;
+		/// The Edit view is in front. It shows the file on disk, so nothing
+		/// about a captured diff is said over it; what GitHub has still is.
+		bool Editing = false;
 	};
 
-	/// \brief The line's decision: both sides by commit, where GitHub is, and
-	/// what is offered.
+	/// \brief The decision: which comparison is in front, whether anything
+	/// needs the author, and the one action that mends it.
 	struct author_source
 	{
 		author_source_view View = author_source_view::captured;
-		/// The left side's commit: the merge base, the last commit or
-		/// GitHub's head.
-		std::optional<git_commit_oid> Left;
 		/// The branch head the right side stands at: the capture's, or the
 		/// head the files on disk are over.
 		std::optional<git_commit_oid> Right;
 		/// The right side is the files on disk, not a capture.
-		bool OnDisk = false;
-		/// Working files a capture holds beside its head.
-		std::size_t           Working = 0U;
-		std::string           Target;
+		bool                  OnDisk  = false;
 		author_source_capture Capture = author_source_capture::current;
-		/// The branch's head now, when the capture is not at it.
+		/// The branch's head as the worktree was last read.
 		std::optional<git_commit_oid> Head;
-		std::uint64_t                 Shown   = 0U;
-		std::size_t                   Kept    = 0U;
-		std::size_t                   Ceiling = 0U;
-		feedback_head                 Hosted;
-		bool                          HostedMissing = false;
-		author_source_offer           Offer         = author_source_offer::none;
-		/// The captured view: the file in front has uncommitted changes on
-		/// disk that this comparison does not show.
-		bool FileUncommitted = false;
-		/// Something differs that the author acts on: the line is not quiet.
-		bool Attention = false;
+		/// How many captures a draft keeps, for the notice that it is full.
+		std::size_t   Ceiling = 0U;
+		feedback_head Hosted;
+		/// What the notice says; `none` shows nothing.
+		author_source_notice Notice = author_source_notice::none;
+		author_source_offer  Offer  = author_source_offer::none;
+		/// The offered action can be pressed now: nothing else is running.
+		bool OfferEnabled = false;
 
-		auto operator==(const author_source&) const -> bool = default;
+		/// \brief Something needs the author: the notice is shown.
+		[[nodiscard]] auto attention() const noexcept -> bool { return Notice != author_source_notice::none; }
+		auto               operator==(const author_source&) const -> bool = default;
 	};
 	[[nodiscard]] auto decide_author_source(const author_source_facts& aFacts) -> author_source;
 
-	/// \brief The line's sentences.
+	/// \brief The notice's words. All empty when nothing needs the author.
 	struct author_source_words
 	{
-		/// What the diff compares: "Local branch at abc1234 against its merge
-		/// base with main, 9f8e7d6."
-		std::string Compares;
-		/// Where the capture and GitHub stand: "GitHub head def5678 has 2
-		/// commits this branch lacks." Empty when nothing is known.
-		std::string Standing;
+		/// What is wrong, as a person would say it: "This diff is behind
+		/// your branch." No commit is named here.
+		std::string Notice;
+		/// The commits behind that sentence, for whoever asks (a tooltip):
+		/// "This diff shows your branch at abc1234. It is now at def5678."
+		std::string Detail;
 		/// The offered action's name; empty for none.
 		std::string Offer;
 
@@ -248,7 +264,8 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto author_source_words_of(const author_source& aSource) -> author_source_words;
 
-	/// \brief A commit as the line names it: its first seven hex digits.
+	/// \brief A commit as the notice's detail names it: its first seven hex
+	/// digits.
 	[[nodiscard]] auto short_commit_name(const git_commit_oid& aCommit) -> std::string;
 
 	/// What the status line under Author's code may say of the worktree.
@@ -257,7 +274,7 @@ namespace bpr::core {
 		counts,
 		/// Nothing is left to commit, push, capture or fetch.
 		up_to_date,
-		/// The capture or GitHub's head differs, which the line over the code
+		/// The capture or GitHub's head differs, which the notice over the code
 		/// says; the status line claims nothing.
 		silent,
 	};

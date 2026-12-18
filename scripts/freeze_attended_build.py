@@ -1077,10 +1077,11 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
         return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
                 "argument": "--prompt-check", "opens": "on the import preview with two changes and five refusals"}
     if preparation == "source":
-        # [[BPR-2674]]. Author on a changed file, under the line that names
-        # what the diff compares. The course starts no agent.
+        # [[BPR-2674]], [[BPR-2677]]. Author on a changed file, with the
+        # notice over its diff when it is not current. The course starts no
+        # agent.
         return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
-                "argument": "--look", "opens": "in Author on a changed file, under the line that names what the diff compares"}
+                "argument": "--look", "opens": "in Author on a changed file, with the notice over its diff when it is not current"}
     return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
             "argument": "--attended-preparation" if preparation in ("preparation", "feedback", "reviewed") else "--attended-history" if history else "--attended-response",
             "opens": "on the reviewed pull request" if preparation == "reviewed" else "on the prepared answer" if preparation == "preparation" else "on the branch history report" if history else "in Author on Feedback"}
@@ -1395,7 +1396,7 @@ def main() -> int:
     frozen.add_argument("--also-branch-history", action="store_true",
                         help="build and check the three branch history reports on disposable local repositories")
     frozen.add_argument("--also-author-source", action="store_true",
-                        help="build and check Author's diff under its source line: current, behind its branch, and GitHub ahead")
+                        help="build and check Author's diff and its notice: current (no notice), behind its branch, and GitHub ahead")
     frozen.add_argument("--also-feedback-response", action="store_true",
                         help="build and check the proposal, result, raised decisions, replies and publication against local Git")
     frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",

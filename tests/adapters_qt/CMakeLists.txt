@@ -3542,6 +3542,12 @@ if(APPLE)
     set_tests_properties(qt_local_draft_window_native_look PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
         PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
+    # [[BPR-2677]]. The notice over Author's diff under the platform's own
+    # style, where its push button is laid out by less than it paints.
+    bpr_add_network_isolated_test(NAME qt_local_draft_window_source_notice_native_look COMMAND test_local_draft_window --source-notice)
+    set_tests_properties(qt_local_draft_window_source_notice_native_look PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
+        PASS_REGULAR_EXPRESSION "source-notice:pass" TIMEOUT 120)
 endif()
 # [[BPR-2672]]. Author's Edit view numbers its lines and finds and replaces in
 # its file: the gutter's place, measure, font and colours, Find's count, marks

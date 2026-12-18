@@ -369,7 +369,7 @@ namespace bpr::qt {
 		if (ComparisonSurface->isVisibleTo(DocumentColumn) == (document || editing)) {
 			ComparisonSurface->setVisible(!document && !editing);
 		}
-		// [[BPR-2674]]. The line over the code stands aside for a document.
+		// [[BPR-2677]]. The notice over the code stands aside for a document.
 		present_author_source();
 		// [[BPR-2672]]. The Edit view's Find closes with the view, and Find's
 		// actions follow the page in front.
@@ -1018,7 +1018,7 @@ namespace bpr::qt {
 			OverviewPage->status_drawer()->set_status_tabs_shown(!unlinked);
 		}
 		present_author_mode();
-		// [[BPR-2674]]. And the line over Author's code.
+		// [[BPR-2677]]. And the notice over Author's code.
 		present_author_source();
 	}
 } // namespace bpr::qt

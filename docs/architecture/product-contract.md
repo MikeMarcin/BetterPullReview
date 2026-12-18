@@ -614,7 +614,7 @@ replaced in. Regular expressions are not offered there. Syntax colours
 follow edits ([[BPR-2675]]): a line typed in or replaced keeps its colours at
 once, and the edited text is classified again once typing pauses.
 
-Author's diff follows its worktree and says what it compares
+Author's diff follows its worktree and says when it is not current
 ([[BPR-2674]]; the owner, 2026-12-18: "I am currently looking at the diff of
 a file and it doesn't match what's on GitHub. It matches an earlier commit
 and refreshing doesn't seem to update what I'm seeing in the app."). In a
@@ -623,11 +623,21 @@ merge base with the file on disk on the right, the bytes the Edit view
 reads, and the draft captures its branch again when the branch's head moves.
 A local draft with no pull request keeps its capture until the author's
 Refresh. The window's **Refresh** reads the draft's worktree and GitHub's
-branch, and coming back to the application reads the worktree. One line
-over the code names both sides by commit and where GitHub's head stands; it
-turns amber and offers **Refresh** or **Fetch and Update** when the capture
-is behind its branch or the branch lacks GitHub's head. The status line
-says "Up to date" only when neither is so.
+branch, and coming back to the application reads the worktree.
+
+A diff that is current has nothing over it ([[BPR-2677]]; the owner,
+2026-12-18, of the line [[BPR-2674]] stood over every diff to name both
+sides by commit: "This is garbage ux"). When the captured diff is behind its
+branch, or GitHub has commits the branch lacks, one row stands between the
+document tabs and the code: the warning mark, one sentence with no commit in
+it ("This diff is behind your branch.", "GitHub has 3 commits your branch
+does not."), and one push button, **Refresh** or **Fetch and Update**, which
+is greyed while something runs. The commits are the row's tooltip. Diverged
+history, a draft that keeps as many captures as it may, and a file with
+uncommitted changes a captured diff does not show are said the same way with
+no button. Over the Edit view, which shows the file on disk, only what GitHub
+has is said. The status line says "Up to date" only when nothing is left to
+commit, push, capture or fetch.
 
 The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
 the first look on 2026-12-15: "And why does this feedback document table

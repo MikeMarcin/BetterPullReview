@@ -1,6 +1,7 @@
 /// \file
-/// \brief [[BPR-2674]]. What Author's diff compares, and whether a draft's
-/// captured comparison follows its worktree, without Qt, Git or a provider.
+/// \brief [[BPR-2674]], [[BPR-2677]]. Whether a draft's captured comparison
+/// follows its worktree, which comparison Author's diff shows, and the one
+/// notice over it when it is not current, without Qt, Git or a provider.
 
 #include "bpr/core/author_source.hpp"
 
@@ -12,6 +13,7 @@
 namespace {
 	using namespace bpr;
 	using core::author_source_capture;
+	using core::author_source_notice;
 	using core::author_source_offer;
 	using core::author_source_view;
 	using core::candidate_follow;
@@ -61,16 +63,25 @@ namespace {
 			   "the follow decisions keep their names");
 	}
 
+	/// The notice is one sentence a person would say, with no commit in it.
+	void expect_plain(const core::author_source_words& aWords, const std::string_view aWhat)
+	{
+		for (const auto digits : { "aaaaaaa", "ccccccc", "ddddddd", "eeeeeee" }) {
+			expect(aWords.Notice.find(digits) == std::string::npos, std::string{ aWhat } + " names no commit in its sentence: " + aWords.Notice);
+		}
+	}
+
 	void captured()
 	{
-		// The capture is the branch, and GitHub has the same commit: quiet.
-		auto facts  = core::author_source_facts{ .Shown = 2U, .Latest = 2U, .Kept = 2U, .Ceiling = 32U, .CapturedHead = commit('a'), .CapturedBase = commit('c'), .Target = "main", .Head = commit('a'), .Hosted = hosted(feedback_head_state::same, 'a', 'a') };
+		// [[BPR-2677]]. The capture is the branch, and GitHub has the same
+		// commit: nothing is shown, not a word.
+		auto facts  = core::author_source_facts{ .Shown = 2U, .Latest = 2U, .Kept = 2U, .Ceiling = 32U, .CapturedHead = commit('a'), .Head = commit('a'), .Hosted = hosted(feedback_head_state::same, 'a', 'a') };
 		auto source = core::decide_author_source(facts);
 		auto words  = core::author_source_words_of(source);
-		expect(source.View == author_source_view::captured && source.Capture == author_source_capture::current && source.Offer == author_source_offer::none && !source.Attention && !source.OnDisk,
+		expect(source.View == author_source_view::captured && source.Capture == author_source_capture::current && source.Notice == author_source_notice::none && source.Offer == author_source_offer::none
+				   && !source.OfferEnabled && !source.attention() && !source.OnDisk && source.Right == commit('a'),
 			   "a capture at the branch's head, with GitHub at the same commit, asks for nothing");
-		expect(words.Compares == "Local branch at aaaaaaa against its merge base with main, ccccccc." && words.Standing == "GitHub head aaaaaaa is the same commit." && words.Offer.empty(),
-			   "the line names the branch's commit, the merge base and GitHub's head: " + words.Compares + " " + words.Standing);
+		expect(words == core::author_source_words{ }, "and says nothing: " + words.Notice + words.Detail + words.Offer);
 
 		// The owner's report: the capture is of an earlier commit.
 		facts.Head    = commit('d');
@@ -78,134 +89,158 @@ namespace {
 		facts.Hosted  = hosted(feedback_head_state::same, 'd', 'd');
 		source        = core::decide_author_source(facts);
 		words         = core::author_source_words_of(source);
-		expect(source.Capture == author_source_capture::behind && source.Offer == author_source_offer::refresh && source.Attention && source.Head == commit('d'),
+		expect(source.Capture == author_source_capture::behind && source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && source.OfferEnabled
+				   && source.attention() && source.Head == commit('d'),
 			   "a capture behind its branch is flagged and offers Refresh");
-		expect(words.Compares == "Local branch at aaaaaaa against its merge base with main, ccccccc."
-				   && words.Standing == "The local branch has moved to ddddddd since this was captured. GitHub head ddddddd is the same commit." && words.Offer == "Refresh",
-			   "it says which commit is shown and where the branch is now: " + words.Standing);
+		expect(words.Notice == "This diff is behind your branch." && words.Offer == "Refresh", "it says so in one sentence, with the one action: " + words.Notice);
+		expect(words.Detail == "This diff shows your branch at aaaaaaa. It is now at ddddddd.", "the commits are its detail: " + words.Detail);
+		expect_plain(words, "a diff behind its branch");
 		// The head alone says so, before the draft's own read of the worktree does.
 		facts.Differs = false;
-		expect(core::decide_author_source(facts).Capture == author_source_capture::behind, "a head the capture is not at is behind, whoever read it");
-		// While a read or a capture is under way nothing is offered twice.
+		expect(core::decide_author_source(facts).Notice == author_source_notice::capture_behind, "a head the capture is not at is behind, whoever read it");
+		// While a read or a capture is under way the action stays and waits.
 		facts.Busy = true;
-		expect(core::decide_author_source(facts).Offer == author_source_offer::none && core::decide_author_source(facts).Attention, "nothing is offered while a read is under way");
+		source     = core::decide_author_source(facts);
+		expect(source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && !source.OfferEnabled,
+			   "while a read is under way the notice keeps its action, which cannot be pressed");
 		facts.Busy = false;
+		// The Edit view shows the file on disk: nothing is said of the diff there.
+		facts.Editing = true;
+		source        = core::decide_author_source(facts);
+		expect(source.Capture == author_source_capture::behind && source.Notice == author_source_notice::none && source.Offer == author_source_offer::none,
+			   "over the Edit view a diff behind its branch is not said");
+		facts.Editing = false;
 
 		// The target moved, not the head: the worktree still proposes something else.
 		facts.Head    = commit('a');
 		facts.Differs = true;
 		source        = core::decide_author_source(facts);
-		expect(source.Capture == author_source_capture::behind && core::author_source_words_of(source).Standing.starts_with("The worktree has changed since this was captured."),
-			   "a moved target or merge base is said as a changed worktree");
+		words         = core::author_source_words_of(source);
+		expect(source.Notice == author_source_notice::capture_behind && words.Notice == "This diff is behind your worktree."
+				   && words.Detail == "This diff shows your branch at aaaaaaa. Your worktree has changed since it was captured.",
+			   "a moved target or merge base is said as a worktree the diff is behind: " + words.Notice + " " + words.Detail);
 
 		// A draft that holds as many captures as it keeps cannot take another.
 		facts.Kept = 32U;
 		source     = core::decide_author_source(facts);
 		words      = core::author_source_words_of(source);
-		expect(source.Capture == author_source_capture::full && source.Offer == author_source_offer::none && source.Attention, "a full draft is flagged and offers no Refresh that would do nothing");
-		expect(words.Standing.starts_with("The worktree has changed since this was captured, and this draft already keeps 32 captures, the most it holds, so it cannot take another."),
-			   "it says why the diff stays: " + words.Standing);
-		facts.Kept = 2U;
+		expect(source.Capture == author_source_capture::full && source.Notice == author_source_notice::capture_full && source.Offer == author_source_offer::none && !source.OfferEnabled,
+			   "a full draft is flagged and offers no Refresh that would do nothing");
+		expect(words.Notice == "This diff is behind your worktree. This draft keeps 32 captures at most, so it cannot be refreshed." && words.Offer.empty(), "it says why the diff stays: " + words.Notice);
+		facts.Head = commit('d');
+		expect(core::author_source_words_of(core::decide_author_source(facts)).Notice == "This diff is behind your branch. This draft keeps 32 captures at most, so it cannot be refreshed.",
+			   "and names the branch where a commit moved it");
+		facts.Editing = true;
+		expect(core::decide_author_source(facts).Notice == author_source_notice::none, "nor is a full draft said over the Edit view");
+		facts.Editing = false;
+		facts.Head    = commit('a');
+		facts.Kept    = 2U;
 
-		// An earlier capture chosen in the menu is the author's own choice.
+		// An earlier capture chosen in the menu is the author's own choice,
+		// and the menu names it: no notice.
 		facts.Differs = false;
 		facts.Shown   = 1U;
 		source        = core::decide_author_source(facts);
-		expect(source.Capture == author_source_capture::earlier && source.Offer == author_source_offer::none && !source.Attention
-				   && core::author_source_words_of(source).Standing.starts_with("This is capture 1 of 2, not the latest."),
-			   "an earlier capture says it is not the latest");
-		facts.Shown = 2U;
-
-		// Working files a capture holds are named beside its head.
-		facts.CapturedWorking = 1U;
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Compares == "Local branch at aaaaaaa with 1 uncommitted file against its merge base with main, ccccccc.",
-			   "one uncommitted file in the capture is said");
-		facts.CapturedWorking = 3U;
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Compares == "Local branch at aaaaaaa with 3 uncommitted files against its merge base with main, ccccccc.",
-			   "several are counted");
+		expect(source.Capture == author_source_capture::earlier && source.Notice == author_source_notice::none && core::author_source_words_of(source) == core::author_source_words{ },
+			   "an earlier capture the author chose is not flagged");
 	}
 
 	void github()
 	{
-		auto facts = core::author_source_facts{ .Shown = 1U, .Latest = 1U, .Kept = 1U, .Ceiling = 32U, .CapturedHead = commit('a'), .CapturedBase = commit('c'), .Target = "main", .Head = commit('a') };
+		auto facts = core::author_source_facts{ .Shown = 1U, .Latest = 1U, .Kept = 1U, .Ceiling = 32U, .CapturedHead = commit('a'), .Head = commit('a') };
 		// Not read yet: nothing is claimed about GitHub.
-		auto words = core::author_source_words_of(core::decide_author_source(facts));
-		expect(words.Standing.empty() && words.Offer.empty(), "an unread GitHub is not described");
-		// GitHub was asked and has no such branch.
-		facts.HostedMissing = true;
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Standing == "The branch is not on GitHub.", "a branch GitHub lacks is said");
-		facts.HostedMissing = false;
-		// Commits not pushed are ordinary in Author: said, not flagged.
+		expect(core::author_source_words_of(core::decide_author_source(facts)) == core::author_source_words{ }, "an unread GitHub is not described");
+		// Commits not pushed are ordinary in Author, and the status line
+		// counts them: no notice.
 		facts.Hosted = hosted(feedback_head_state::ahead, 'a', 'e', 2U, 0U);
 		auto source  = core::decide_author_source(facts);
-		expect(!source.Attention && source.Offer == author_source_offer::none && core::author_source_words_of(source).Standing == "GitHub head eeeeeee lacks 2 commits of this branch: not pushed yet.",
-			   "unpushed commits are said without alarm");
-		facts.Hosted = hosted(feedback_head_state::ahead, 'a', 'e', 1U, 0U);
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Standing == "GitHub head eeeeeee lacks 1 commit of this branch: not pushed yet.", "one commit is singular");
+		expect(source.Notice == author_source_notice::none && core::author_source_words_of(source) == core::author_source_words{ }, "unpushed commits are not a notice");
 		// The owner's other case: main merged into the pull request on GitHub.
-		facts.Hosted        = hosted(feedback_head_state::behind, 'a', 'e', 0U, 3U);
-		facts.UpdateOffered = true;
-		source              = core::decide_author_source(facts);
-		words               = core::author_source_words_of(source);
-		expect(source.Attention && source.Offer == author_source_offer::fetch_and_update && words.Standing == "GitHub head eeeeeee has 3 commits this branch lacks." && words.Offer == "Fetch and Update",
-			   "a branch behind its pull request is flagged and offers Fetch and Update: " + words.Standing);
-		facts.UpdateOffered = false;
-		source              = core::decide_author_source(facts);
-		expect(source.Attention && source.Offer == author_source_offer::none, "where Fetch and Update cannot run it is flagged and not offered");
-		facts.UpdateOffered = true;
-		facts.Busy          = true;
-		expect(core::decide_author_source(facts).Offer == author_source_offer::none, "nor while something runs");
+		facts.Hosted         = hosted(feedback_head_state::behind, 'a', 'e', 0U, 3U);
+		facts.UpdatePossible = true;
+		source               = core::decide_author_source(facts);
+		auto words           = core::author_source_words_of(source);
+		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && source.OfferEnabled && source.attention(),
+			   "a branch behind its pull request is flagged and offers Fetch and Update");
+		expect(words.Notice == "GitHub has 3 commits your branch does not." && words.Offer == "Fetch and Update", "in one sentence, with the one action: " + words.Notice);
+		expect(words.Detail == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.", "the commits are its detail: " + words.Detail);
+		expect_plain(words, "GitHub ahead");
+		facts.Hosted = hosted(feedback_head_state::behind, 'a', 'e', 0U, 1U);
+		expect(core::author_source_words_of(core::decide_author_source(facts)).Notice == "GitHub has 1 commit your branch does not.", "one commit is singular");
+		facts.UpdatePossible = false;
+		source               = core::decide_author_source(facts);
+		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::none && !source.OfferEnabled, "where Fetch and Update cannot run it is said and not offered");
+		facts.UpdatePossible = true;
+		facts.Busy           = true;
+		source               = core::decide_author_source(facts);
+		expect(source.Offer == author_source_offer::fetch_and_update && !source.OfferEnabled, "while something runs the action stays and cannot be pressed");
 		facts.Busy = false;
-		// A head the worktree does not have.
+		// It is the branch that is behind, not the diff: said over the Edit view too.
+		facts.Editing = true;
+		expect(core::decide_author_source(facts).Notice == author_source_notice::github_ahead && core::decide_author_source(facts).Offer == author_source_offer::fetch_and_update,
+			   "GitHub ahead is said over the Edit view as over the diff");
+		facts.Editing = false;
+		// A head the worktree does not have cannot be counted.
 		facts.Hosted = hosted(feedback_head_state::head_missing, 'a', 'e');
 		source       = core::decide_author_source(facts);
-		expect(source.Offer == author_source_offer::fetch_and_update && core::author_source_words_of(source).Standing == "GitHub head eeeeeee is not in this worktree yet.",
-			   "a head the worktree lacks offers Fetch and Update");
+		words        = core::author_source_words_of(source);
+		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && words.Notice == "GitHub has commits your branch does not."
+				   && words.Detail == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.",
+			   "a head the worktree lacks offers Fetch and Update, with no count: " + words.Notice);
 		// Diverged: nothing here forces or merges.
 		facts.Hosted = hosted(feedback_head_state::diverged, 'a', 'e', 1U, 1U);
 		source       = core::decide_author_source(facts);
-		expect(source.Attention && source.Offer == author_source_offer::none && core::author_source_words_of(source).Standing == "GitHub head eeeeeee and this branch each have commits the other lacks.",
-			   "diverged history is flagged and offers nothing");
+		words        = core::author_source_words_of(source);
+		expect(source.Notice == author_source_notice::diverged && source.Offer == author_source_offer::none
+				   && words.Notice == "Your branch and GitHub each have commits the other lacks. Merge GitHub's branch into yours in your worktree." && words.Offer.empty(),
+			   "diverged history is said, with what to do and no action: " + words.Notice);
 		// A capture behind its worktree is refreshed before anything is fetched over it.
 		facts.Hosted  = hosted(feedback_head_state::behind, 'd', 'e', 0U, 1U);
 		facts.Head    = commit('d');
 		facts.Differs = true;
 		source        = core::decide_author_source(facts);
 		words         = core::author_source_words_of(source);
-		expect(source.Offer == author_source_offer::refresh && words.Standing == "The local branch has moved to ddddddd since this was captured. GitHub head eeeeeee has 1 commit this branch lacks.",
-			   "the capture is refreshed first: " + words.Standing);
+		expect(source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && words.Notice == "This diff is behind your branch.",
+			   "one notice at a time, the capture first: " + words.Notice);
+		// A full draft has no action: what GitHub has is said before it.
+		facts.Kept = 32U;
+		source     = core::decide_author_source(facts);
+		expect(source.Capture == author_source_capture::full && source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update,
+			   "a full draft with GitHub ahead offers the action there is");
 	}
 
 	void on_disk()
 	{
 		// This update's comparisons read the files on disk: never behind.
-		auto facts  = core::author_source_facts{ .Live = core::local_comparison::uncommitted, .LiveLeft = commit('d'), .Shown = 1U, .Latest = 1U, .Kept = 1U, .Ceiling = 32U, .CapturedHead = commit('a'), .CapturedBase = commit('c'), .Target = "main", .Head = commit('d'), .Differs = true };
+		auto facts  = core::author_source_facts{ .Live = core::local_comparison::uncommitted, .Shown = 1U, .Latest = 1U, .Kept = 1U, .Ceiling = 32U, .CapturedHead = commit('a'), .Head = commit('d'), .Differs = true };
 		auto source = core::decide_author_source(facts);
-		expect(source.View == author_source_view::uncommitted && source.OnDisk && source.Capture == author_source_capture::current && source.Offer == author_source_offer::none && !source.Attention,
+		expect(source.View == author_source_view::uncommitted && source.OnDisk && source.Right == commit('d') && source.Capture == author_source_capture::current
+				   && source.Notice == author_source_notice::none && source.Offer == author_source_offer::none,
 			   "files on disk are never behind the worktree, whatever the capture is");
-		expect(core::author_source_words_of(source).Compares == "Files on disk against the last commit, ddddddd.", "Uncommitted names the last commit");
-		facts.Live     = core::local_comparison::not_pushed;
-		facts.LiveLeft = commit('e');
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Compares == "Files on disk against GitHub head eeeeeee.", "Not pushed names GitHub's head");
-		facts.Live     = core::local_comparison::whole_pull_request;
-		facts.LiveLeft = commit('c');
-		source         = core::decide_author_source(facts);
-		expect(source.View == author_source_view::whole_pull_request
-				   && core::author_source_words_of(source).Compares == "Files on disk, over local branch ddddddd, against its merge base with main, ccccccc.",
-			   "Whole PR names the branch's head and the merge base");
-		facts.LiveLeft.reset();
-		facts.Target.clear();
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Compares == "Files on disk, over local branch ddddddd, against its merge base with the target, a commit not read.",
-			   "a side that was not read is said so, never invented");
+		facts.Live = core::local_comparison::not_pushed;
+		expect(core::decide_author_source(facts).View == author_source_view::not_pushed, "Not pushed is its own view");
+		facts.Live = core::local_comparison::whole_pull_request;
+		source     = core::decide_author_source(facts);
+		expect(source.View == author_source_view::whole_pull_request && source.OnDisk && core::author_source_words_of(source) == core::author_source_words{ },
+			   "Whole PR over the files on disk says nothing while GitHub agrees");
 		// GitHub ahead is flagged over the files on disk as over a capture.
-		facts.Hosted        = hosted(feedback_head_state::behind, 'd', 'e', 0U, 2U);
-		facts.UpdateOffered = true;
-		source              = core::decide_author_source(facts);
-		expect(source.Attention && source.Offer == author_source_offer::fetch_and_update, "Fetch and Update is offered over This update's comparisons too");
+		facts.Hosted         = hosted(feedback_head_state::behind, 'd', 'e', 0U, 2U);
+		facts.UpdatePossible = true;
+		source               = core::decide_author_source(facts);
+		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update
+				   && core::author_source_words_of(source).Notice == "GitHub has 2 commits your branch does not.",
+			   "Fetch and Update is offered over This update's comparisons too");
+		// A side that was not read is said so in the detail, never invented.
+		facts.Hosted.Local.reset();
+		expect(core::author_source_words_of(core::decide_author_source(facts)).Detail == "Your branch is at a commit not read. GitHub's is at eeeeeee.", "a commit that was not read is said so");
 		expect(core::short_commit_name(commit('f')) == "fffffff", "a commit is named by seven digits");
 		expect(core::stable_name(author_source_view::not_pushed) == "not_pushed" && core::stable_name(author_source_capture::full) == "full"
 				   && core::stable_name(author_source_offer::fetch_and_update) == "fetch_and_update",
-			   "the line's states keep their names");
+			   "the views, captures and offers keep their names");
+		expect(core::stable_name(author_source_notice::none) == "none" && core::stable_name(author_source_notice::capture_behind) == "capture_behind"
+				   && core::stable_name(author_source_notice::github_ahead) == "github_ahead" && core::stable_name(author_source_notice::diverged) == "diverged"
+				   && core::stable_name(author_source_notice::capture_full) == "capture_full" && core::stable_name(author_source_notice::file_uncommitted) == "file_uncommitted",
+			   "the notices keep their names");
 	}
 
 	void standing()
@@ -254,18 +289,21 @@ namespace {
 		facts.Kept            = 1U;
 		facts.Ceiling         = 32U;
 		facts.CapturedHead    = commit('a');
-		facts.CapturedBase    = commit('c');
 		facts.Head            = commit('a');
-		facts.Target          = "main";
 		facts.FileUncommitted = true;
 		const auto source     = core::decide_author_source(facts);
 		const auto words      = core::author_source_words_of(source);
-		expect(source.Capture == author_source_capture::current && source.FileUncommitted && source.Attention && source.Offer == author_source_offer::none, "an uncommitted file under a current capture is flagged");
-		expect(words.Standing == "This file has uncommitted changes on disk that this comparison does not show; Edit shows them.", "and said: " + words.Standing);
+		expect(source.Capture == author_source_capture::current && source.Notice == author_source_notice::file_uncommitted && source.attention() && source.Offer == author_source_offer::none,
+			   "an uncommitted file under a current capture is flagged");
+		expect(words.Notice == "This file has uncommitted changes that this diff does not show. Edit shows them." && words.Detail == "This diff shows your branch at aaaaaaa, as it was captured.",
+			   "and said: " + words.Notice + " " + words.Detail);
+		// The Edit view is where they show: nothing is said over it.
+		facts.Editing = true;
+		expect(core::decide_author_source(facts).Notice == author_source_notice::none, "the Edit view shows them, so nothing is said there");
+		facts.Editing = false;
 		// The worktree's own comparisons read the disk: nothing to flag.
-		facts.Live     = core::local_comparison::whole_pull_request;
-		facts.LiveLeft = commit('c');
-		expect(!core::decide_author_source(facts).FileUncommitted && !core::decide_author_source(facts).Attention, "a comparison of the files on disk is not flagged");
+		facts.Live = core::local_comparison::whole_pull_request;
+		expect(!core::decide_author_source(facts).attention(), "a comparison of the files on disk is not flagged");
 	}
 }
 

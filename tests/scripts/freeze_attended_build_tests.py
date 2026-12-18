@@ -428,7 +428,7 @@ echo "ATTENDED_RESPONSE_$6"
             result = launch(response, "--check")
             expect(result.returncode == 0 and "ATTENDED_HISTORY_" + step in result.stdout,
                    f"the frozen sample verifies the requested operation: {result.stdout!r} {result.stderr!r}")
-        # [[BPR-2674]]. Author's diff under its source line: the course takes
+        # [[BPR-2674]], [[BPR-2677]]. Author's diff and its notice: the course takes
         # the look by name and starts no agent.
         source = program.with_name("author_source_desktop_public_path")
         source.write_text(program.read_text().replace("--attended-response", "--look").replace("ATTENDED_RESPONSE_", "ATTENDED_SOURCE_"))
