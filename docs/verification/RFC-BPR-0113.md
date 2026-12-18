@@ -125,3 +125,35 @@ The reviewed revision was `c6c156c0254c682790cb40e01e0218c60a3ec1d1`.
 - Accepted `edit-changed-on-disk` (`ddf52ec3-959f-4d3c-8431-59fb58b063a8`).
 
 AC07 now passes. The earlier acceptance of Edit and the view picker stands. The desktop test, profile Close and Quit, both suggestion editor scales, local changes, core decisions and architecture boundaries passed again on macOS.
+
+## Owner amendment of 2026-12-18: line numbers, Find, Find and Replace
+
+[[BPR-2672]] built the amendment; its card holds the criteria and the runs.
+
+- **Gutter.** `suggestion_editor::set_line_numbers` numbers every line with a
+  review pane's measure (the code font's widest digit for every digit of the
+  last line's number, the panes' padding) on the theme's
+  `code_gutter_background` in `code_line_number_text`. The comparison's marks
+  of the amendment of 2026-11-12 were computed before and never painted: the
+  Edit view's editor had no gutter widget. They are painted now.
+- **Find.** `editor_find` presents the pane's `source_find_bar` over the
+  file; the core decides the matches and steps (`find_in_text`,
+  `first_match_from`, `step_text_find`, over `compile_source_match` and
+  `scan_source_match`, always literal). `core::decide_find_key` names the
+  editor while the Edit view stands, so View > Find, Next and Previous are
+  the file's there and nowhere else.
+- **Replace.** A replacement is the core edit `replace_ranges`, applied by
+  the editing model: one undo step, the file's line endings kept, and unsaved
+  until Save. Qt writes nothing.
+- **Look scaffolding.** `--attended-local-draft-edit PATH` makes the tests-on
+  author look open PATH in the Edit view and print
+  `ATTENDED_LOCAL_DRAFT_EDIT_SHOWN`; `tests/fixtures/local-draft/make_edit_find_look.sh`
+  grows `src/endpoint.cpp` past a hundred lines for it. The app source pin is
+  resealed with that note.
+
+Runs (dev Debug, macOS): `qt_local_edit_find_scale_100`, `_125` and `_200`,
+`core_text_find`, `core_suggestion_text_editing`, `core_discuss_layout`, the
+pane's and the report's Find courses, the author desktop course, the shortcut
+catalogue's check, the composition contract's source inventory, the
+architecture gate and the documentation gate. Not run: the whole suite,
+Windows and Linux. The owner's look is prepared and not yet answered.

@@ -80,6 +80,7 @@ add_library(
         src/review_cycle_publication.cpp
         src/git_objects.cpp
         src/suggestion_text_editing.cpp
+        src/text_find.cpp
         src/git_config.cpp
         src/review_cycle_git.cpp
         src/review_cycle_ignore.cpp

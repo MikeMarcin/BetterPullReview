@@ -314,6 +314,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-local-draft-tour" },
 		bpr::app::command_line_option{ .Name = "attended-local-draft-author" },
 		bpr::app::command_line_option{ .Name = "attended-local-draft-check" },
+		bpr::app::command_line_option{ .Name = "attended-local-draft-edit", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-local-draft-workflow", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-local-draft-pull-request", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-tour-look" },
@@ -5741,7 +5742,9 @@ namespace {
 	bool AttendedLocalDraftAuthor = false;
 	/// RFC-BPR-0120. The look plans and runs checks with the Fixture agent.
 	bool AttendedLocalDraftCheck = false;
-	void prepare_attended_local_draft_check(bpr::app::github_application& aApplication, QTimer* aTimer);
+	/// [[BPR-2672]]. The file the author look opens in the Edit view, unchanged.
+	std::string AttendedLocalDraftEdit;
+	void        prepare_attended_local_draft_check(bpr::app::github_application& aApplication, QTimer* aTimer);
 	/// RFC-BPR-0112. A workflow file the look imports and selects on the draft.
 	std::string   AttendedLocalDraftWorkflow;
 	std::uint64_t AttendedLocalDraftPullRequest = 0U;
@@ -7948,6 +7951,24 @@ namespace {
 						QTextStream{ stdout }.flush();
 					}
 					if (local.Running != bpr::application::local_changes_operation::none || (!local.Hosted.Observed && !local.Failure)) {
+						return;
+					}
+					// [[BPR-2672]]. The Edit view's look: the file opens in the
+					// Edit view as it is on disk, for its line numbers, Find and
+					// Find and Replace. Nothing is typed, found or written.
+					if (!AttendedLocalDraftEdit.empty()) {
+						if (stage == 2) {
+							stage = 3;
+							static_cast<void>(window.open_local_file(QString::fromStdString(AttendedLocalDraftEdit)));
+							if (auto* const edit = window.review_view_picker() != nullptr ? window.review_view_picker()->segment(bpr::qt::review_view::edit) : nullptr; edit != nullptr) {
+								edit->click();
+							}
+							return;
+						}
+						if (page->edit_path() != AttendedLocalDraftEdit || page->edit_document().empty() || !page->edit_page()->isVisibleTo(&window)) {
+							return;
+						}
+						finish(QStringLiteral("ATTENDED_LOCAL_DRAFT_EDIT_SHOWN:%1:%2").arg(QString::fromStdString(AttendedLocalDraftPath), QString::fromStdString(AttendedLocalDraftEdit)));
 						return;
 					}
 					// RFC-BPR-0113 AC07. The changed-on-disk look: the file
@@ -15685,6 +15706,9 @@ auto main(int argc, char** argv) -> int
 						AttendedLocalDraftTour   = launch.has("--attended-local-draft-tour");
 						AttendedLocalDraftAuthor = launch.has("--attended-local-draft-author");
 						AttendedLocalDraftCheck  = launch.has("--attended-local-draft-check");
+						if (const auto edit = launch.value("--attended-local-draft-edit"); edit.has_value()) {
+							AttendedLocalDraftEdit = std::string{ *edit };
+						}
 						if (const auto workflow = launch.value("--attended-local-draft-workflow"); workflow.has_value()) {
 							AttendedLocalDraftWorkflow = std::string{ *workflow };
 						}

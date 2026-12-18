@@ -1,5 +1,7 @@
 #include "bpr/qt/source_find_bar.hpp"
 #include "bpr/qt/appearance_profile.hpp"
+#include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "find_button.hpp"
 #include <QAccessible>
 #include <QApplication>
@@ -23,6 +25,9 @@ namespace bpr::qt {
 		constexpr qreal field_radius = 4.0;
 		/// The query field grows with a multi-line query up to this many lines.
 		constexpr int maximum_query_lines = 4;
+		/// [[BPR-2672]]. The panel's margin, and the gap between the query's row and the replace row.
+		constexpr int panel_margin = 5;
+		constexpr int replace_gap  = 3;
 
 		/// \brief The query box: a rounded input whose border states focus and error.
 		class find_field final : public QWidget
@@ -73,7 +78,7 @@ namespace bpr::qt {
 		setObjectName(QStringLiteral("sourceFindBar"));
 		setAccessibleName(QStringLiteral("Find in source"));
 		auto* row = new QHBoxLayout{ this };
-		row->setContentsMargins(Files ? QMargins{ 0, 0, 0, 0 } : QMargins{ 5, 5, 5, 5 });
+		row->setContentsMargins(Files ? QMargins{ 0, 0, 0, 0 } : QMargins{ panel_margin, panel_margin, panel_margin, panel_margin });
 		row->setSpacing(2);
 
 		Field        = new find_field{ this };
@@ -175,7 +180,12 @@ namespace bpr::qt {
 			}
 		});
 		// The field's border follows keyboard focus into and out of the query.
-		connect(qApp, &QApplication::focusChanged, Field, [this] { Field->update(); });
+		connect(qApp, &QApplication::focusChanged, Field, [this] {
+			Field->update();
+			if (ReplaceField != nullptr) {
+				ReplaceField->update();
+			}
+		});
 		if (Files) {
 			setObjectName(QStringLiteral("sourceFilesBar"));
 			Query->setObjectName(QStringLiteral("sourceFilesQuery"));
@@ -221,20 +231,30 @@ namespace bpr::qt {
 		}
 		return measured + 7;
 	}
+	auto source_find_bar::fit_field_height(QPlainTextEdit& aField) -> bool
+	{
+		const auto lines   = std::clamp(aField.document()->blockCount(), 1, maximum_query_lines);
+		const auto spacing = aField.fontMetrics().lineSpacing();
+		const auto margin  = static_cast<int>(std::ceil(aField.document()->documentMargin()));
+		const auto height  = std::max(find_control_side(fontMetrics()), lines * spacing + 2 * margin + 2);
+		aField.setVerticalScrollBarPolicy(aField.document()->blockCount() > maximum_query_lines ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+		if (aField.height() == height && aField.minimumHeight() == height) {
+			return false;
+		}
+		aField.setFixedHeight(height);
+		return true;
+	}
 	void source_find_bar::fit_query_height()
 	{
-		const auto lines   = std::clamp(Query->document()->blockCount(), 1, maximum_query_lines);
-		const auto spacing = Query->fontMetrics().lineSpacing();
-		const auto margin  = static_cast<int>(std::ceil(Query->document()->documentMargin()));
-		const auto height  = std::max(find_control_side(fontMetrics()), lines * spacing + 2 * margin + 2);
-		Query->setVerticalScrollBarPolicy(Query->document()->blockCount() > maximum_query_lines ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
-		if (Query->height() != height || Query->minimumHeight() != height) {
-			Query->setFixedHeight(height);
-			if (!Files && layout() != nullptr) {
-				// Its owner places it; a taller query only makes it taller.
-				layout()->activate();
-				resize(width(), sizeHint().height());
-			}
+		auto changed = fit_field_height(*Query);
+		if (Replacement != nullptr) {
+			changed = fit_field_height(*Replacement) || changed;
+		}
+		if (changed && !Files && layout() != nullptr) {
+			// Its owner places it; a taller query only makes it taller.
+			place_replace_row();
+			layout()->activate();
+			resize(width(), sizeHint().height());
 		}
 	}
 	auto source_find_bar::preferred_width() const -> int
@@ -242,7 +262,13 @@ namespace bpr::qt {
 		const auto metrics = fontMetrics();
 		const auto side    = find_control_side(metrics);
 		const auto field   = metrics.averageCharWidth() * 22 + 3 * side + 12;
-		return field + Count->minimumWidth() + 4 + 4 * side + 4 * 2 + 10;
+		const auto base    = field + Count->minimumWidth() + 4 + 4 * side + 4 * 2 + 10 + (ReplaceOffered ? side + 2 : 0);
+		if (ReplaceRow == nullptr || !replacing()) {
+			return base;
+		}
+		// [[BPR-2672]]. With the replace row: room for its two actions in
+		// their own words beside a replacement as wide as the query.
+		return std::max(base, 2 * panel_margin + side + 2 + field + ReplaceOne->sizeHint().width() + ReplaceAll->sizeHint().width() + 2 * 4);
 	}
 	auto source_find_bar::fit_to(const int aAvailable) -> int
 	{
@@ -268,6 +294,66 @@ namespace bpr::qt {
 		}
 		Selection->setVisible(false);
 		return measure();
+	}
+	void source_find_bar::resizeEvent(QResizeEvent* const aEvent)
+	{
+		QWidget::resizeEvent(aEvent);
+		place_replace_row();
+	}
+	auto source_find_bar::replace_row_width() const -> int
+	{
+		// What the row needs past the bar's own margins: the chevron's
+		// inset, a field as narrow as the query can be, and its two actions.
+		if (ReplaceRow == nullptr || !replacing()) {
+			return 0;
+		}
+		const auto inset = ReplaceToggle->sizeHint().width() + layout()->spacing();
+		return 2 * panel_margin + inset + Field->minimumSizeHint().width() + ReplaceOne->minimumSizeHint().width() + ReplaceAll->minimumSizeHint().width() + 2 * 4;
+	}
+	auto source_find_bar::sizeHint() const -> QSize
+	{
+		const auto hint = QWidget::sizeHint();
+		return { std::max(hint.width(), replace_row_width()), hint.height() };
+	}
+	auto source_find_bar::minimumSizeHint() const -> QSize
+	{
+		const auto hint = QWidget::minimumSizeHint();
+		return { std::max(hint.width(), replace_row_width()), hint.height() };
+	}
+	void source_find_bar::place_replace_row()
+	{
+		if (ReplaceRow == nullptr || layout() == nullptr) {
+			return;
+		}
+		// Room for the row under the query's row, inside the panel's margin.
+		const auto shown  = replacing();
+		const auto height = ReplaceRow->sizeHint().height();
+		const auto bottom = panel_margin + (shown ? height + replace_gap : 0);
+		if (auto margins = layout()->contentsMargins(); margins.bottom() != bottom) {
+			margins.setBottom(bottom);
+			layout()->setContentsMargins(margins);
+		}
+		if (!shown) {
+			return;
+		}
+		// Under the query's field: the same left edge, and the same width
+		// while the two actions leave it that.
+		layout()->activate();
+		const auto left  = Field->x();
+		const auto width = std::max(0, this->width() - panel_margin - left);
+		// The two actions keep their own words while the replacement keeps
+		// its least width; a narrower bar shortens Replace All first.
+		const auto whole   = ReplaceOne->sizeHint().width() + ReplaceAll->sizeHint().width() + 2 * 4;
+		const auto least   = ReplaceOne->minimumSizeHint().width() + ReplaceAll->minimumSizeHint().width() + 2 * 4;
+		const auto minimum = Field->minimumSizeHint().width();
+		auto       wanted  = std::min(Field->width(), width - whole);
+		if (wanted < minimum) {
+			wanted = std::max(minimum, std::min(Field->width(), width - least));
+		}
+		if (ReplaceField->width() != wanted || ReplaceField->minimumWidth() != wanted) {
+			ReplaceField->setFixedWidth(wanted);
+		}
+		ReplaceRow->setGeometry(left, this->height() - panel_margin - height, width, height);
 	}
 	void source_find_bar::changeEvent(QEvent* const aEvent)
 	{
@@ -304,6 +390,9 @@ namespace bpr::qt {
 		ErrorColor                                  = aProfile.color(core::appearance_role::state_defect);
 		static_cast<find_field*>(Field)->ErrorColor = ErrorColor;
 		Field->update();
+		if (ReplaceField != nullptr) {
+			static_cast<find_field*>(ReplaceField)->ErrorColor = ErrorColor;
+		}
 	}
 	void source_find_bar::schedule()
 	{
@@ -380,7 +469,7 @@ namespace bpr::qt {
 				return true;
 			}
 		}
-		if (aWatched != Query && keyed && static_cast<QKeyEvent*>(aEvent)->key() == Qt::Key_Escape) {
+		if (aWatched != Query && aWatched != Replacement && keyed && static_cast<QKeyEvent*>(aEvent)->key() == Qt::Key_Escape) {
 			aEvent->accept();
 			if (aEvent->type() == QEvent::KeyPress) {
 				if (!Files) {
@@ -391,6 +480,35 @@ namespace bpr::qt {
 				}
 			}
 			return true;
+		}
+		// [[BPR-2672]]. In the replacement: Return replaces the match in
+		// front, and the newline and Escape are the query's.
+		if (aWatched == Replacement && Replacement != nullptr && keyed) {
+			auto* key = static_cast<QKeyEvent*>(aEvent);
+			if (key->key() == Qt::Key_Escape || key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+				aEvent->accept();
+				if (aEvent->type() == QEvent::ShortcutOverride) {
+					return true;
+				}
+				if (key->key() == Qt::Key_Escape) {
+					Debounce->stop();
+					if (Dispatch) {
+						Dispatch(source_find_gesture::close);
+					}
+				} else if ((key->modifiers().testFlag(Qt::ControlModifier)
+#if defined(Q_OS_MACOS)
+							|| key->modifiers().testFlag(Qt::MetaModifier)
+#endif
+								)) {
+					Replacement->insertPlainText(QStringLiteral("\n"));
+				} else {
+					flush();
+					if (ReplaceOne->isEnabled() && Replace) {
+						Replace(source_replace_gesture::replace);
+					}
+				}
+				return true;
+			}
 		}
 		if (aWatched == Query && keyed) {
 			auto* key = static_cast<QKeyEvent*>(aEvent);
@@ -475,6 +593,147 @@ namespace bpr::qt {
 		Regex->hide();
 		Selection->hide();
 		Selection->setEnabled(false);
+	}
+	void source_find_bar::set_replace_scope(const QString& aName)
+	{
+		set_page_scope(aName);
+		if (ReplaceRow != nullptr) {
+			return;
+		}
+		ReplaceOffered = true;
+		// The replace row's chevron, before the query's field. Made here, so
+		// a bar that replaces nothing (a pane's, a page's) has no such control.
+		ReplaceToggle = new find_button{ this, find_glyph::disclosure };
+		ReplaceToggle->setObjectName(QStringLiteral("sourceFindReplaceToggle"));
+		ReplaceToggle->setCheckable(true);
+		ReplaceToggle->installEventFilter(this);
+		static_cast<QBoxLayout*>(layout())->insertWidget(0, ReplaceToggle, 0, Qt::AlignTop);
+		connect(ReplaceToggle, &QToolButton::toggled, this, [this](const bool aShown) { set_replacing(aShown); });
+		ReplaceToggle->setAccessibleName(tr("Replace"));
+		ReplaceToggle->setToolTip(tr("Replace (%1)").arg(shortcut_key(shortcut_command::find_replace).toString(QKeySequence::NativeText)));
+		Query->setAccessibleDescription(tr("Find text in the %1. Enter next match; Shift+Enter previous; Ctrl+Enter newline; Option+W toggles Whole Word; Escape closes Find.").arg(aName));
+		ReplaceRow = new QWidget{ this };
+		ReplaceRow->setObjectName(QStringLiteral("sourceFindReplaceRow"));
+		auto* const line = new QHBoxLayout{ ReplaceRow };
+		line->setContentsMargins(0, 0, 0, 0);
+		line->setSpacing(4);
+		ReplaceField       = new find_field{ ReplaceRow };
+		auto* const inside = new QHBoxLayout{ ReplaceField };
+		inside->setContentsMargins(6, 2, 2, 2);
+		inside->setSpacing(1);
+		Replacement = new QPlainTextEdit{ ReplaceField };
+		Replacement->setObjectName(QStringLiteral("sourceFindReplacement"));
+		Replacement->setAccessibleName(tr("Replacement"));
+		Replacement->setAccessibleDescription(tr("What a match becomes. Enter replaces the match in front; Ctrl+Enter newline; Escape closes Find."));
+		Replacement->setPlaceholderText(tr("Replace"));
+		Replacement->setTabChangesFocus(true);
+		Replacement->setFrameShape(QFrame::NoFrame);
+		Replacement->setLineWrapMode(QPlainTextEdit::NoWrap);
+		Replacement->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		Replacement->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		Replacement->document()->setDocumentMargin(2);
+		Replacement->setMinimumWidth(48);
+		Replacement->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		Replacement->installEventFilter(this);
+		Replacement->viewport()->setAutoFillBackground(false);
+		inside->addWidget(Replacement, 1, Qt::AlignTop);
+		static_cast<find_field*>(ReplaceField)->ErrorColor = ErrorColor;
+		line->addWidget(ReplaceField, 0, Qt::AlignTop);
+		ReplaceOne = new quiet_push_button{ tr("Replace"), ReplaceRow };
+		ReplaceOne->setObjectName(QStringLiteral("sourceFindReplaceOne"));
+		ReplaceAll = new quiet_push_button{ tr("Replace All"), ReplaceRow };
+		ReplaceAll->setObjectName(QStringLiteral("sourceFindReplaceAll"));
+		static_cast<quiet_push_button*>(ReplaceAll)->set_short_text(tr("All"));
+		for (auto* const action : { ReplaceOne, ReplaceAll }) {
+			action->setFocusPolicy(Qt::TabFocus);
+			action->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			action->installEventFilter(this);
+			line->addWidget(action, 0, Qt::AlignVCenter);
+		}
+		line->addStretch(1);
+		connect(Replacement, &QPlainTextEdit::textChanged, this, [this] { fit_query_height(); });
+		connect(ReplaceOne, &QPushButton::clicked, this, [this] {
+			flush();
+			if (Replace) {
+				Replace(source_replace_gesture::replace);
+			}
+		});
+		connect(ReplaceAll, &QPushButton::clicked, this, [this] {
+			flush();
+			if (Replace) {
+				Replace(source_replace_gesture::replace_all);
+			}
+		});
+		// Tab goes from the query to its replacement, then to the two actions.
+		QWidget::setTabOrder(Query, Replacement);
+		QWidget::setTabOrder(Replacement, ReplaceOne);
+		QWidget::setTabOrder(ReplaceOne, ReplaceAll);
+		ReplaceRow->hide();
+		set_replace_available(false, false);
+		fit_query_height();
+	}
+	void source_find_bar::set_replacing(const bool aReplacing)
+	{
+		if (ReplaceRow == nullptr || !ReplaceToggle->isEnabled()) {
+			return;
+		}
+		if (ReplaceToggle->isChecked() != aReplacing) {
+			// Its toggle comes back here.
+			ReplaceToggle->setChecked(aReplacing);
+			return;
+		}
+		if (ReplaceRow->isHidden() != aReplacing) {
+			return;
+		}
+		ReplaceRow->setVisible(aReplacing);
+		ReplaceToggle->setToolTip((aReplacing ? tr("Hide Replace (%1)") : tr("Replace (%1)")).arg(shortcut_key(shortcut_command::find_replace).toString(QKeySequence::NativeText)));
+		fit_field_height(*Replacement);
+		place_replace_row();
+		layout()->activate();
+		updateGeometry();
+		resize(std::max(width(), minimumSizeHint().width()), sizeHint().height());
+		place_replace_row();
+		if (!aReplacing && Replacement->hasFocus()) {
+			Query->setFocus(Qt::OtherFocusReason);
+		}
+		if (Replace) {
+			Replace(source_replace_gesture::toggled);
+		}
+	}
+	auto source_find_bar::replacing() const -> bool { return ReplaceRow != nullptr && !ReplaceRow->isHidden(); }
+	void source_find_bar::set_replace_available(const bool aOne, const bool aAll, const QString& aReason)
+	{
+		if (ReplaceRow == nullptr) {
+			return;
+		}
+		ReplaceOne->setEnabled(aOne);
+		ReplaceAll->setEnabled(aAll);
+		ReplaceOne->setToolTip(aReason.isEmpty() ? tr("Replace the match in front (Enter)") : aReason);
+		ReplaceAll->setToolTip(aReason.isEmpty() ? tr("Replace every match") : aReason);
+		// A text that cannot be edited has no replace row to open.
+		const auto usable = aReason.isEmpty();
+		if (!usable && replacing()) {
+			set_replacing(false);
+		}
+		ReplaceToggle->setEnabled(usable);
+		if (!usable) {
+			ReplaceToggle->setToolTip(aReason);
+		} else if (!replacing()) {
+			ReplaceToggle->setToolTip(tr("Replace (%1)").arg(shortcut_key(shortcut_command::find_replace).toString(QKeySequence::NativeText)));
+		}
+	}
+	auto source_find_bar::replacement() const -> std::string { return Replacement == nullptr ? std::string{ } : Replacement->toPlainText().toUtf8().toStdString(); }
+	auto source_find_bar::replacement_editor() const -> QPlainTextEdit* { return Replacement; }
+	auto source_find_bar::replace_toggle() const -> QToolButton* { return ReplaceToggle; }
+	auto source_find_bar::replace_button() const -> QPushButton* { return ReplaceOne; }
+	auto source_find_bar::replace_all_button() const -> QPushButton* { return ReplaceAll; }
+	void source_find_bar::say(const QString& aWords, const QString& aShort)
+	{
+		set_status(aWords, aShort, false);
+		Count->setAccessibleDescription(ScopeText + QStringLiteral(". ") + aWords);
+		auto announcement = QAccessibleAnnouncementEvent{ Count, Count->accessibleDescription() };
+		announcement.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+		QAccessible::updateAccessibility(&announcement);
 	}
 	auto source_find_bar::query() const -> std::string
 	{

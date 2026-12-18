@@ -19,7 +19,10 @@ namespace bpr::qt {
 										   selection,
 										   previous,
 										   next,
-										   close };
+										   close,
+										   /// [[BPR-2672]]. A chevron that shows and hides a row: it points
+										   /// right while the row is hidden and down while it shows.
+										   disclosure };
 
 	/// \brief The side of every square control, from the UI font.
 	[[nodiscard]] inline auto find_control_side(const QFontMetrics& aMetrics) -> int
@@ -65,7 +68,9 @@ namespace bpr::qt {
 			const auto accent  = palette().color(QPalette::Active, QPalette::Highlight);
 			const auto ground  = parentWidget() == nullptr ? QPalette::Window : parentWidget()->backgroundRole();
 			const auto outline = focus_ring_colour(palette(), ground);
-			if (isChecked()) {
+			// A disclosure's check is its row showing, said by the chevron's
+			// turn; the accent tint is an option's "on".
+			if (isChecked() && Glyph != find_glyph::disclosure) {
 				auto tint = accent;
 				tint.setAlpha(isDown() ? 96 : 56);
 				painter.setPen(QPen{ outline, 1.0 });
@@ -110,6 +115,15 @@ namespace bpr::qt {
 			case find_glyph::close:
 				painter.drawLine(QPointF{ c.x() - 4.5 * unit, c.y() - 4.5 * unit }, QPointF{ c.x() + 4.5 * unit, c.y() + 4.5 * unit });
 				painter.drawLine(QPointF{ c.x() + 4.5 * unit, c.y() - 4.5 * unit }, QPointF{ c.x() - 4.5 * unit, c.y() + 4.5 * unit });
+				break;
+			case find_glyph::disclosure:
+				if (isChecked()) {
+					painter.drawLine(QPointF{ c.x() - 4.0 * unit, c.y() - 2.0 * unit }, QPointF{ c.x(), c.y() + 2.0 * unit });
+					painter.drawLine(QPointF{ c.x(), c.y() + 2.0 * unit }, QPointF{ c.x() + 4.0 * unit, c.y() - 2.0 * unit });
+				} else {
+					painter.drawLine(QPointF{ c.x() - 2.0 * unit, c.y() - 4.0 * unit }, QPointF{ c.x() + 2.0 * unit, c.y() });
+					painter.drawLine(QPointF{ c.x() + 2.0 * unit, c.y() }, QPointF{ c.x() - 2.0 * unit, c.y() + 4.0 * unit });
+				}
 				break;
 			}
 		}

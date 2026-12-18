@@ -155,6 +155,35 @@ the authoring pack does not build it twice.
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8: the draft's notes read Local comments; record and storage unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
 
+### Owner amendment, 2026-12-18: line numbers, Find, and Find and Replace
+
+The owner, of the Edit view as built:
+
+> In Author mode, edit file on disk doesn't have line numbers. Doesn't have
+> find and replace or just find in file.
+
+Added requirements; everything not named here stands, and no acceptance
+criterion is rewritten. Built and verified under
+[[BPR-2672]].
+
+- **Line numbers.** The Edit view's gutter numbers every line as a review
+  pane's does: the code font, the theme's gutter ground and line-number ink,
+  the panes' measure. It keeps the comparison's marks of the amendment of
+  2026-11-12 at its trailing edge.
+- **Find in the file.** Command-F (Ctrl+F) opens the pane's Find bar over the
+  file while the Edit view stands: a count such as "3 of 12", every match
+  marked, the one in front selected, Next and Previous (Command-G and
+  Shift-Command-G, F3 and Shift+F3, Return and Shift+Return) wrapping, Match
+  Case and Whole Word, Escape to close. Matching is literal.
+- **Find and Replace.** Option-Command-F (Ctrl+H on Windows and Linux), or
+  the chevron on the bar, adds a replacement with **Replace** and **Replace
+  All**. A replacement is an edit like any other: one step of the editor's
+  undo, unsaved until Save (AC01, AC02 and AC05 apply to it unchanged), and
+  not offered for a file that cannot be edited.
+- **Whose key.** The window's Find commands are the file's only while the
+  Edit view is in front; over the comparison, a report or a tour, and in
+  every other mode, they are what they were.
+
 ## Acceptance criteria
 
 - **AC01:** In a local draft, Edit on a listed file opens the whole file in the existing code editor with several carets, box selection, virtual space and undo, and a saved edit is on disk byte for byte as edited, including CRLF and LF endings, tabs and a missing final newline, with the file's mode unchanged and nothing staged or committed.

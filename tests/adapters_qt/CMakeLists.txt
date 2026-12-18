@@ -3532,6 +3532,29 @@ if(APPLE)
         ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
         PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
 endif()
+# [[BPR-2672]]. Author's Edit view numbers its lines and finds and replaces in
+# its file: the gutter's place, measure, font and colours, Find's count, marks
+# and stepping, Replace and Replace All through the editor's undo, and whose
+# Find the window's key is, at 100, 125 and 200%.
+bpr_add_executable(test_local_edit_find local_edit_find_tests.cpp)
+target_link_libraries(test_local_edit_find PRIVATE BetterPullReview::AdapterQt)
+# Keys go in through QWindowSystemInterface, as the workbench course's do.
+target_include_directories(test_local_edit_find SYSTEM PRIVATE
+    "${bpr_qtgui_private_headers}" "${bpr_qtgui_private_headers}/QtGui")
+bpr_enable_hardening(test_local_edit_find)
+bpr_enable_warnings(test_local_edit_find)
+foreach(bpr_local_edit_find_scale IN ITEMS 100 125 200)
+    math(EXPR bpr_local_edit_find_whole "${bpr_local_edit_find_scale} / 100")
+    math(EXPR bpr_local_edit_find_fraction "${bpr_local_edit_find_scale} % 100")
+    bpr_add_network_isolated_test(NAME qt_local_edit_find_scale_${bpr_local_edit_find_scale} COMMAND test_local_edit_find)
+    set_tests_properties(
+        qt_local_edit_find_scale_${bpr_local_edit_find_scale}
+        PROPERTIES
+            ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_local_edit_find_whole}.${bpr_local_edit_find_fraction}"
+            PASS_REGULAR_EXPRESSION "local-edit-find:pass"
+            TIMEOUT 180
+    )
+endforeach()
 # [[BPR-2645]]. Command-B hides and shows the drawers on the real core in
 # Review and Author, of a pull request and of a local draft, with the code, an
 # agent's report or Feedback's report in front and the keyboard in it.
