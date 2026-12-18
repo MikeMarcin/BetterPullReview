@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/local_draft_change_run.hpp"
@@ -400,6 +401,7 @@ try {
 				auto dispatch = QTimer{ };
 				QObject::connect(&dispatch, &QTimer::timeout, [&] { lanes.drain(); });
 				dispatch.start(30);
+				e2e::let_the_look_quit(*window);
 				app.exec();
 			}
 			window->set_document_tab_dispatch({ });
@@ -445,6 +447,7 @@ try {
 			QObject::connect(&dispatch, &QTimer::timeout, [&] { lanes.drain(); });
 			dispatch.start(30);
 			std::cout << "ATTENDED_HISTORY_" << mode.toStdString() << std::endl;
+			e2e::let_the_look_quit(*window);
 			app.exec();
 		} else {
 			page->refresh_button()->click();

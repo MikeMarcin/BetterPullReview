@@ -5053,7 +5053,31 @@ function(bpr_verify_app_source_tree app_source_root)
     # and the staged publication's requests, order, journal, grant, provider,
     # credential and transport are unchanged; the other two digests are
     # unchanged.
-    # [[BPR-2680]] reseal over BPR-2679. This one adds a write, reviewed here.
+    # [[BPR-2684]] reseal over BPR-2679 (main at a194a6ecb merged into the lane). A pull request's worktree keeps the
+    # pull request's file progress: window_construction.cpp wires the
+    # window's set_worktree_progress_dispatch to observe_worktree_progress
+    # (window_review_ledger.cpp), which resolves the material of the pull
+    # request's file at the worktree path in front through the workbench
+    # host's preparation_request and the epoch host's prepare, as
+    # start_preparation does for a file about to be opened, and has the
+    # review ledger retain and publish that file's receipt
+    # (observe_material, exactly the observation opening the file makes). An
+    # ask that finds no comparison yet is kept and asked again from
+    # start_preparation (window_workbench.cpp) and a bounded timer;
+    # leaving the worktree observes the selected file's receipt again
+    # (observe_selected_receipt, split out of observe_selected_material);
+    # window_shutdown.cpp stops the read. main.cpp's tests-on author-worktree
+    # look gains --author-worktree-open (the fixture's pull request is read
+    # open, not as a draft) and --author-worktree-progress (one file opened,
+    # Accept pressed through the bar, ATTENDED_AUTHOR_WORKTREE_PROGRESS and
+    # ATTENDED_AUTHOR_WORKTREE_ACCEPTED printed), and saves the look's last
+    # frame offscreen where BPR_ATTENDED_SAMPLE_RENDERS names a folder, as
+    # the other looks do. Receipts are the private
+    # ledger's on this computer: no GitHub request, grant, provider,
+    # credential, transport, mutation or publication path changes; the other
+    # two digests are unchanged.
+    # [[BPR-2680]] reseal over BPR-2684 (main at 5e95c552b and then at c7e424201
+    # merged into the lane). This one adds a write, reviewed here.
     # review_submission_workflow.cpp keeps the account's own pending review
     # that the staged session's first read reported, with what it holds
     # (staged_publication_result::Leftover), and builds its banner and
@@ -5079,7 +5103,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # discard or submit a check takes that way through the banner's buttons).
     # The other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "25fd53b04ff5becf9d165c592ffca80602449133a81ccabef4cec6ff469aca4d"
+        "89cab976aa08569fd12192897d7e73ed5f18acd49cde19974714bf1ad74d35de"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -2,6 +2,7 @@
 #include "bpr/core/overview_tour.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -1086,10 +1087,16 @@ namespace bpr::qt {
 		};
 		showPage();
 		// [[BPR-1852]]. The draft chip goes with a GitHub pull request's name.
+		// [[BPR-2684]]. While a draft shows the core says which chip, if any:
+		// Local for a draft with no pull request, GitHub's Draft for the
+		// worktree of a draft pull request the window has read, none otherwise.
 		if (StripDraftChipAction != nullptr) {
 			const auto loadingName = IdentityText.isEmpty() && LoadingIdentity.has_value();
 			const auto draft       = loadingName ? LoadingIdentity->Draft : (!IdentityText.isEmpty() && IdentityDraft);
-			StripDraftChipAction->setVisible(IdentityAction->isVisible() && draft);
+			const auto chip        = LocalDraftShown && !showing_home() ? title_identity().Chip : draft ? core::title_chip::draft
+																										: core::title_chip::none;
+			StripDraftChip->set_kind(chip);
+			StripDraftChipAction->setVisible(IdentityAction->isVisible() && chip != core::title_chip::none);
 		}
 		const auto identityShort = [this] {
 			return IdentityAction->isVisible() && strip_identity_budget() < strip_identity_minimum();

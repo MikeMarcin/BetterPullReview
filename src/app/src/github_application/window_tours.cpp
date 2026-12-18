@@ -4051,15 +4051,9 @@ namespace bpr::app {
 			// [[BPR-1914]] v002. The lines selected in the code, or the stop's own.
 			Window->tour_editor()->ask_about_code(selected_tour_source());
 			return;
-		case qt::tour_editor_action::navigate_related: {
-			const auto related = Window->tour_editor()->selected_related();
-			navigate_tour_source(related ? std::optional{ core::destination_of(*related) } : std::nullopt);
-			return;
-		}
 		case qt::tour_editor_action::add_stop:
 		case qt::tour_editor_action::insert_after:
-		case qt::tour_editor_action::retarget_stop:
-		case qt::tour_editor_action::add_related:   {
+		case qt::tour_editor_action::retarget_stop: {
 			const auto source = selected_tour_source();
 			const auto draft  = TourHost->presentation().Draft;
 			if (!draft) {
@@ -4072,19 +4066,16 @@ namespace bpr::app {
 				Window->statusBar()->showMessage(why, 8000);
 				return;
 			}
-			if (aAction == qt::tour_editor_action::add_related || aAction == qt::tour_editor_action::retarget_stop) {
+			if (aAction == qt::tour_editor_action::retarget_stop) {
+				// [[BPR-2679]]. Use these lines, from the band over the code.
 				const auto* selected = Window->tour_editor()->selected_stop();
 				if (!selected) {
 					return;
 				}
-				auto value = *selected;
-				if (aAction == qt::tour_editor_action::retarget_stop) {
-					value.Mapped         = *source;
-					value.Mapping        = core::tour_mapping::author_selected;
-					value.ReaffirmedHead = draft->ObservedHead.value_or(draft->Head);
-				} else {
-					value.Related.push_back(*source);
-				}
+				auto value           = *selected;
+				value.Mapped         = *source;
+				value.Mapping        = core::tour_mapping::author_selected;
+				value.ReaffirmedHead = draft->ObservedHead.value_or(draft->Head);
 				TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::edit_stop, .Stop = value.Id, .Value = std::move(value) });
 				return;
 			}

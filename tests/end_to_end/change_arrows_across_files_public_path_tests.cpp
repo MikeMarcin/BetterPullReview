@@ -21,6 +21,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/qt/comparison_scroll_controller.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -351,6 +352,7 @@ int main(int aArgc, char** aArgv)
 		}
 		std::cout << "CHANGE_ARROWS_ATTENDED_READY source=synthetic fixture=" << (keys ? "inline-drawer-v1" : "nested-folders-v1") << " file=" << path_at(window, where(window)->Row).toStdString() << '\n'
 				  << std::flush;
+		e2e::let_the_look_quit(window);
 		const auto result = QApplication::exec();
 		application->begin_shutdown();
 		wait_for_state([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");

@@ -716,6 +716,11 @@ namespace bpr::app {
 			return;
 		}
 #endif
+		// [[BPR-2684]]. A worktree file's progress asked before the comparison
+		// was available is asked again now that one may be.
+		if (WorktreeProgressWanted) {
+			observe_worktree_progress(std::string{ *WorktreeProgressWanted }, true);
+		}
 		auto window = WorkbenchHost->preparation_window();
 		// The selected file is already being opened by the reviewer's own
 		// request; preparing it too would only compete with that.

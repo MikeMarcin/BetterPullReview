@@ -260,6 +260,46 @@ AC08's mark clause reads: a local draft associated with a pull request
 appears once, as that pull request's row, marked Unpublished while it holds
 something not on GitHub, and the mark opens its preparation.
 
+### Owner amendment, 2026-12-18: on GitHub is never a local draft
+
+The owner, on a pull request of theirs opened on its worktree:
+
+> I have a PR that I'm the author of and yes I do have a workspace locally
+> but it is on GitHub already so I don't understand why it says local draft
+> in my title header And even if it was properly a local draft, I don't
+> understand why that's not a chip like draft is And it should probably just
+> say local at that point. But the bigger issue is my accept and read States
+> for each file and controls seem to be completely missing.
+
+[[BPR-2684]] builds it. The 2026-11-12 amendment's author state (one window
+on the author's own worktree, "a local draft, or a pull request opened by its
+author") stands; what the window calls each of the two, and what it keeps for
+each, changes as follows.
+
+- **Which it is.** Decided in the core (`core::window_subject_of`): a draft
+  associated with a pull request, or whose publication linked one, is that
+  pull request's worktree. Only a draft with no pull request is a local draft.
+- **The title row.** "The workbench identifies the workspace, source branch,
+  target and **Local draft** state" becomes: a local draft is named by its
+  title and wears a chip saying **Local** where a draft pull request wears
+  **Draft**, the same grey pill with a dashed ring; nothing trails the title.
+  A pull request's worktree is named as its pull request (repository, number,
+  title) and wears Draft only when GitHub says the pull request is an open
+  draft (`core::decide_title_identity`). Home's In preparation rows still say
+  Local draft (X03): they list only drafts with no pull request.
+- **File progress.** A pull request's Seen, Read and Accepted marks and the
+  review bar's Seen, Read and Accept are the pull request's, and stay with it
+  in every mode: in Author on the pull request itself, and in its worktree,
+  where each file wears the pull request's own mark for that path and the bar
+  acts on the pull request's file at the path in front
+  (`core::decide_file_progress`). The track rests, saying why, until the pull
+  request is read, for a file not pushed yet, with a document in front, and
+  while the file's progress is being read. A local draft keeps no file
+  progress and shows no track: nothing is on GitHub to keep it against.
+  Compose review and the review's chip still step aside in Author.
+
+AC01's "Local draft state" is met by the chip.
+
 ### Owner amendment (2026-11-13): comments absorb notes
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8: a local PR draft's notes are called Local comments, with Keep local and Keep all local (N); their record and storage are unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.

@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit_probe.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_implement.hpp"
@@ -72,7 +73,7 @@
 /// `--attended-response LOOK` stops a course where a person judges it
 /// (`answer`, `answered`, `undecided`); with `--check` it reaches the stop
 /// with its window not the active one, as it may be on a person's desktop,
-/// and leaves.
+/// presses Quit's key in every field of the report and leaves through it.
 
 namespace {
 	using namespace bpr;
@@ -428,6 +429,9 @@ namespace {
 	auto hold_look(QApplication& aApplication, session& aSession, const std::string_view aLook, const bool aCheck) -> int
 	{
 		expect(QApplication::activeModalWidget() == nullptr && aSession.Window->author_feedback_page()->isVisible(), "the report is open for the look");
+		// [[BPR-2688]]. The look quits as the application does; a check
+		// presses Quit's key from every field of the report.
+		e2e::let_the_look_quit_and_check(*aSession.Window, *aSession.Window->author_feedback_page(), aCheck, [&aSession] { settle(aSession.Lanes); });
 		std::cout << "ATTENDED_IMPLEMENT_" << aLook << std::endl;
 		if (aCheck) {
 			return EXIT_SUCCESS;

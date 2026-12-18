@@ -1785,6 +1785,8 @@ namespace bpr::app {
 		/// \brief RFC-BPR-0140 AC07. Why babysitting decided the shown file is
 		/// not new to me at the accepted head; none otherwise.
 		[[nodiscard]] auto babysat_carry_reason(const application::workbench_selected_diff_publication& aPublication) const -> std::optional<core::uninteresting_reason>;
+		/// \brief The same for a file by its current path; none for a commit filter's diff.
+		[[nodiscard]] auto babysat_carry_reason(bool aFiltered, const std::string& aPath) const -> std::optional<core::uninteresting_reason>;
 
 		/// \brief Retires the ledger and what reads it.
 		/// \details [[BPR-2269]]. \p aKeepPrivateReview keeps the private
@@ -2074,6 +2076,11 @@ namespace bpr::app {
 		void want_commit_filter_trees();
 
 		[[nodiscard]] static auto receipt_file(const application::workbench_selected_diff_publication& aPublication) -> core::file_identity;
+		/// \brief [[BPR-2684]]. Has the ledger retain and publish the selected
+		/// file's receipt, by the material its comparison on screen has.
+		/// \param aPresented Whether the comparison was just presented, which
+		/// marks the file seen; false when only the receipt is asked back.
+		void observe_selected_receipt(bool aPresented);
 
 		[[nodiscard]] auto observe_read_state() -> std::optional<observed_read_state>;
 
@@ -2527,6 +2534,22 @@ namespace bpr::app {
 		void after_reviewer_decision();
 
 		void cancel_preparation();
+
+		/// \brief [[BPR-2684]]. The review progress of the pull request's file
+		/// at \p aPath, for its author's worktree showing that path: resolves
+		/// the file's material off the lane, as preparation resolves a file
+		/// about to be opened, and has the ledger publish its receipt. An
+		/// empty path (the worktree left) has the ledger publish the selected
+		/// file's receipt again. A path the pull request does not list, a
+		/// binary file and a split file are not answered. An ask that comes
+		/// before the pull request's comparison is available is kept and
+		/// answered when preparation next looks at the window.
+		/// \param aAgain Whether this is the host asking again for a path the
+		/// window already asked for, which keeps the count of its retries.
+		void observe_worktree_progress(const std::string& aPath, bool aAgain = false);
+		/// \brief [[BPR-2684]]. Asks again shortly for the path still wanted:
+		/// later each time, and a bounded number of times since the window asked.
+		void retry_worktree_progress();
 
 		void start_preparation();
 
@@ -3595,6 +3618,16 @@ namespace bpr::app {
 		bool                                                      PreparationScheduled  = false;
 		bool                                                      PreparationDeferred   = false;
 		std::atomic_size_t                                        PreparationsInFlight{ 0U };
+		/// [[BPR-2684]]. The one worktree progress read in flight: a newer
+		/// ask, the worktree left or the window closing supersedes it.
+		std::stop_source WorktreeProgressStop;
+		std::uint64_t    WorktreeProgressGeneration = 0U;
+		/// [[BPR-2684]]. The worktree path whose progress is asked for and
+		/// not yet being read: the comparison or the ledger was not there.
+		std::optional<std::string> WorktreeProgressWanted;
+		/// [[BPR-2684]]. Timed asks for that path since the window asked: a
+		/// bounded number, then it waits for the window or for preparation.
+		std::size_t WorktreeProgressRetries = 0U;
 		/// [[BPR-1871]]. The opened file's last refusal or failure, and
 		/// whether a missing-comparison refusal was kept from the status
 		/// line because the pull request was still loading.
