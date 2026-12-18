@@ -183,6 +183,13 @@ criterion is rewritten. Built and verified under
 - **Whose key.** The window's Find commands are the file's only while the
   Edit view is in front; over the comparison, a report or a tour, and in
   every other mode, they are what they were.
+- **Syntax colours follow edits** ([[BPR-2675]]; the owner, accepting the
+  replace look: "any change to the file seems to break syntax highlighting
+  for changed lines"). A line typed in, replaced or undone keeps its colours
+  at once, carried across the edit, and once typing pauses the text as
+  edited is classified again by the same host and definitions as the panes;
+  an answer for text no longer shown is dropped. Find's marks and the
+  comparison's marks stand beside the colours.
 
 ### Owner amendment (2026-12-18): reveal a local file in the file manager
 

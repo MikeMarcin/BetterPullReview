@@ -159,3 +159,21 @@ architecture gate and the documentation gate. Not run: the whole suite,
 Windows and Linux. The owner's look is prepared and not yet answered
 (attended session `53df6e8bf2145e781affb79aa054e973`; the card has its state
 directory and frozen root).
+
+## Syntax colours of edited lines (BPR-2675)
+
+The owner, accepting BPR-2672's replace look: "any change to the file seems
+to break syntax highlighting for changed lines." [[BPR-2675]] fixed it; its
+card holds the cause, the criteria and the runs.
+
+- **Cause.** The Edit view adopted a classification only for the text read
+  from disk while nothing was unsaved (`local_draft_parts::adopt_edit_syntax`),
+  and asked for one only when a projection changed that text; the editor
+  coloured a line only while it equalled a classified line. An edited line
+  was plain until a save and the next projection.
+- **Carry.** `suggestion_editor` keeps the colours shown per line and moves
+  them across each edit: what stands before and after the change keeps its
+  colours, and text typed inside a token takes the token's.
+- **Ask again.** Once typing pauses (`edit_syntax_pause_ms`), the Edit view
+  asks the window's syntax dispatch, the same host as the panes', for its
+  text as edited, and adopts an answer only for the text it holds then.

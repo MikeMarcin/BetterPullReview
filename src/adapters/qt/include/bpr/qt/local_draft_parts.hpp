@@ -36,6 +36,7 @@ class QLineEdit;
 class QListWidget;
 class QMenu;
 class QPushButton;
+class QTimer;
 class QToolButton;
 class QWidget;
 
@@ -201,7 +202,14 @@ namespace bpr::qt {
 		void present_local(const application::local_changes_projection& aProjection);
 		void set_code_font(const QFont& aFont);
 		/// \brief The Edit view's syntax colours, adopted when they describe the text it holds.
+		/// \details [[BPR-2675]]. The text it holds now, edited or not: an
+		/// answer for any other text is stale and dropped.
 		void adopt_edit_syntax(const std::string& aDocument, application::shared_token_spans aSpans);
+		/// \brief [[BPR-2675]]. Asks for the colours of the Edit view's text
+		/// (its path and its text), once typing pauses after an edit.
+		void set_edit_syntax_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch);
+		/// \brief How long typing pauses before the edited text's colours are asked for.
+		static constexpr int edit_syntax_pause_ms = 120;
 		/// \brief The panes' code colours, variant and font, so the Edit view reads as Review does.
 		void adopt_appearance(const appearance_profile& aProfile);
 
@@ -422,6 +430,10 @@ namespace bpr::qt {
 		code_role_colors          SyntaxColors;
 		/// The draft last presented; another draft opens on Review.
 		std::string PresentedDraft;
+
+		/// [[BPR-2675]]. Asks for the edited text's colours when typing pauses.
+		QTimer*                                                     EditSyntaxPause = nullptr;
+		std::function<void(const std::string&, const std::string&)> EditSyntaxDispatch;
 	};
 }
 
