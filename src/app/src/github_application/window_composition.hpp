@@ -1484,6 +1484,14 @@ namespace bpr::app {
 		[[nodiscard]] auto shown_own_side_lines() const -> std::optional<core::line_correspondence>;
 		/// \brief An agent is set up: Ask the agent to place it is offered.
 		[[nodiscard]] auto agent_ready_now() const -> bool;
+		/// \brief `agent_ready_now()` as the placements on screen were last
+		/// decided with.
+		bool PlacedWithAgentReady = false;
+		/// \brief The Agent tab's setup became ready, or stopped being: the
+		/// drawer's warning and the review's holds are decided again, so Ask
+		/// the agent comes and goes with it rather than with the next line
+		/// chosen.
+		void observe_placement_agent_readiness();
 		/// \brief The lines of `aAnchor`'s comparison and side that hold
 		/// another unsent comment of the reviewer's than `aExcept`: no move
 		/// lands on one.

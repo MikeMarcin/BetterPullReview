@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2668"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Unattachable comment re-decides on agent readiness",
+  "created": "2026-12-18T01:43:49.696285+00:00",
+  "base": "ff68b5fceca5229c7836fe615390a664fd0bb95c"
+}

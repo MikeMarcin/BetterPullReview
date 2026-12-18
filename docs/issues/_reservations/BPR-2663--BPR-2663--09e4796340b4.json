@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2663"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Address feedback agent run visible as a chat session",
+  "created": "2026-12-17T23:23:24.440703+00:00",
+  "base": "de85a93745663a4067bbcf9cad580d31c0b6587d"
+}
