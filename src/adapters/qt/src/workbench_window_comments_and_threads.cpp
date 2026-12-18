@@ -1587,6 +1587,9 @@ namespace bpr::qt {
 			TourEditor->side_chat()->open(thread, std::nullopt, false);
 			TourChatReturning = false;
 		}
+		// [[BPR-2679]]. Picking a stop's new lines is said over the code,
+		// and only there.
+		present_tour_line_pick();
 	}
 
 	void workbench_window::apply_tour_drawer_content()

@@ -39,6 +39,7 @@
 #include "github_application/queue_notifications.hpp"
 #include "github_application/session_settings.hpp"
 
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QObject>
@@ -120,6 +121,17 @@ namespace bpr::app {
 		Window->set_header_source_dispatch([this] { dispatch_header_source(); });
 		Window->set_review_navigation_dispatch([this](const auto aCommand) { request_review_navigation(aCommand); });
 		Window->set_close_review_dispatch([this] { close_review(); });
+		// [[BPR-2679]]. While a tour stop's new lines are picked in the code,
+		// the window says what is selected for it: the selection as the place
+		// in the pull request Use these lines would take, or nothing when no
+		// line that can take a stop is selected.
+		Window->set_tour_line_pick_source([this]() -> std::optional<core::tour_code_destination> {
+			if (Closing || local_tour_shown()) {
+				return std::nullopt;
+			}
+			const auto source = selected_tour_source();
+			return source ? std::optional{ core::destination_of(*source) } : std::nullopt;
+		});
 		Window->tour_editor()->set_dispatch([this](core::tour_command aCommand) {
 			if (!Closing && local_tour_shown()) {
 				DraftDesktop->tour_command(aCommand);
@@ -2046,6 +2058,26 @@ namespace bpr::app {
 					relocate_tour_proposal(aIndex);
 				}
 			});
+		// [[BPR-2679]]. Fix with the agent, in the notice a moved pull request
+		// brings: asked through the tour's own chat, decided stop by stop.
+		Window->tour_editor()->set_tour_fix_dispatch(
+			[this] {
+				if (!local_tour_shown()) {
+					request_tour_fix();
+				}
+			},
+			[this](const std::vector<core::tour_stop_id>& aStops, const core::tour_fix_decision aDecision) {
+				if (!local_tour_shown()) {
+					note_tour_fix_decided(aStops, aDecision);
+				}
+			});
+		// Its button names the agent chosen in the pull request's picker.
+		QObject::connect(Window->agent_panel()->profile_selector(), &QComboBox::currentIndexChanged, Window.get(), [this] {
+			if (!Closing) {
+				present_tour_fix();
+			}
+		});
+		present_tour_fix();
 #endif
 		WorkbenchHost = std::make_unique<
 			application::workbench_application_host>(

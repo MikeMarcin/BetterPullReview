@@ -6,20 +6,33 @@
 // rest and removes at once, with Undo; and a published tour's head names what
 // keeps its update back.
 //
+// [[BPR-2679]]. And fixed by the agent or by hand: Fix with the agent leads
+// the notice and its answer waits there as a proposal for each stop, accepted
+// stop by stop or all at once and undone as one edit; the trash is the first
+// of every stop's actions, asks before it removes and turns red under Shift,
+// when a click removes at once; Pick new lines begins a mode the window is
+// told of, which Cancel leaves with the stop as it was.
+//
 // `--render PREFIX` saves the tab at 1100 and 2560 pixels, light and dark.
 #include "../support/review_tour_fixture.hpp"
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/review_tour_update.hpp"
+#include "bpr/core/tour_fix_up.hpp"
 #include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QToolButton>
@@ -28,8 +41,11 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -54,6 +70,17 @@ namespace {
 		while (timer.elapsed() < 60) {
 			QApplication::processEvents(QEventLoop::AllEvents, 10);
 		}
+	}
+
+	/// A click with Shift held, as a person makes it.
+	void shift_click(QWidget& aControl)
+	{
+		const auto at     = QPointF{ aControl.rect().center() };
+		const auto global = QPointF{ aControl.mapToGlobal(aControl.rect().center()) };
+		auto       press  = QMouseEvent{ QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier };
+		QApplication::sendEvent(&aControl, &press);
+		auto release = QMouseEvent{ QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, Qt::ShiftModifier };
+		QApplication::sendEvent(&aControl, &release);
 	}
 
 	// NOLINTBEGIN(bugprone-throwing-static-initialization): fixed fixture revisions; a failure ends the test.
@@ -251,7 +278,7 @@ auto main(int argc, char** argv) -> int
 		settle();
 		auto* const changed = cardOf(2U);
 		expect(changed != nullptr, "the changed stop's card shows at rest");
-		grouped({ changed->findChild<QPushButton*>(QStringLiteral("tourStopCardKeepHere")), changed->findChild<QPushButton*>(QStringLiteral("tourStopCardPickLines")), changed->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove")) }, *changed, "a stop's own actions");
+		grouped({ changed->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove")), changed->findChild<QPushButton*>(QStringLiteral("tourStopCardKeepHere")), changed->findChild<QPushButton*>(QStringLiteral("tourStopCardPickLines")) }, *changed, "a stop's own actions");
 		expect(!changed->findChild<QPushButton*>(QStringLiteral("tourStopCardAccept"))->isVisibleTo(&editor), "a changed stop is kept, given lines or dropped, not accepted as it was");
 		expect(changed->findChild<QLabel*>(QStringLiteral("tourStopCardState"))->text() == QStringLiteral("Its code changed in the push: src/renderer.cpp:41-46, the same lines at the new head"), "its card says where it stands: " + changed->findChild<QLabel*>(QStringLiteral("tourStopCardState"))->text().toStdString());
 		auto* const fine = cardOf(1U);
@@ -261,7 +288,19 @@ auto main(int argc, char** argv) -> int
 		settle();
 		auto* const fields = editor.findChild<QWidget*>(QStringLiteral("tourStopCard"));
 		expect(fields != nullptr && editor.stop_view().Mode != core::tour_stop_view_mode::edit, "the open stop is at rest");
-		grouped({ button(QStringLiteral("tourStopKeepHere")), button(QStringLiteral("tourStopPickLines")), editor.stop_remove_button() }, *fields, "the open stop's actions");
+		grouped({ editor.stop_remove_button(), button(QStringLiteral("tourStopKeepHere")), button(QStringLiteral("tourStopPickLines")) }, *fields, "the open stop's actions");
+		// [[BPR-2679]]. One place for the trash on every stop: the first of
+		// its actions, whatever else the stop offers, so the trashes of the
+		// tour stand in one column.
+		const auto column = [&](QWidget* const aTrash) { return aTrash->mapTo(&editor, QPoint{ 0, 0 }).x(); };
+		const auto here   = column(editor.stop_remove_button());
+		// Looked up again: opening stop 2 replaced the cards.
+		for (const auto stop : { 1U, 3U, 4U }) {
+			auto* const card = cardOf(stop);
+			expect(card != nullptr, "stop " + std::to_string(stop) + "'s card shows at rest");
+			const auto there = column(card->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove")));
+			expect(std::abs(there - here) <= 2, "every stop's trash is in one column (" + std::to_string(there) + " against " + std::to_string(here) + " at " + std::to_string(editor.width()) + ")");
+		}
 		if (width == 2560) {
 			render("moved-2560");
 		}
@@ -269,36 +308,269 @@ auto main(int argc, char** argv) -> int
 	editor.resize(1100, 2400);
 	settle();
 
-	// The trash, at rest, removes at once; Undo brings the stop back.
+	// [[BPR-2679]]. The trash asks first, at the trash; Keep keeps, Remove
+	// removes, and Undo brings the stop back.
 	editor.go_to_stop(core::tour_stop_id{ 1 });
 	settle();
-	expect(shown(QStringLiteral("tourStopRemove")) && editor.stop_view().Mode != core::tour_stop_view_mode::edit && editor.findChild<QWidget*>(QStringLiteral("tourStopRemoveConfirm")) == nullptr, "the open stop's trash shows at rest and asks nothing");
+	expect(shown(QStringLiteral("tourStopRemove")) && editor.stop_view().Mode != core::tour_stop_view_mode::edit, "the open stop's trash shows at rest");
 	expect(editor.stop_remove_button()->mapTo(editor.findChild<QWidget*>(QStringLiteral("tourStopCard")), QPoint{ 0, 0 }).x() <= 80, "alone on its row, the trash stays at the stop's words (" + std::to_string(editor.stop_remove_button()->mapTo(editor.findChild<QWidget*>(QStringLiteral("tourStopCard")), QPoint{ 0, 0 }).x()) + ")");
+	expect(editor.stop_remove_button()->toolTip() == QStringLiteral("Remove stop\u2026 (Shift-click removes without asking)") && !editor.stop_remove_button()->property("danger").toBool(), "the trash says a click asks, and is drawn as the other icons are");
+	const auto answer = [&](const char* const aName) {
+		auto* const question = editor.remove_question();
+		expect(question != nullptr && question->isVisible(), "the question is open");
+		auto* const action = question->findChild<QAction*>(QString::fromLatin1(aName));
+		expect(action != nullptr && action->isEnabled(), std::string{ aName } + " is offered");
+		action->trigger();
+		question->close();
+		settle();
+	};
+	auto* const fourth = cardOf(4U)->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove"));
+	fourth->click();
+	settle();
+	expect(draft.Stops.size() == 4U && editor.remove_question() != nullptr, "a card's trash asks before it removes");
+	{
+		const auto* const question = editor.remove_question();
+		const auto* const asks     = question->findChild<QAction*>(QStringLiteral("tourStopRemoveAsk"));
+		const auto* const detail   = question->findChild<QAction*>(QStringLiteral("tourStopRemoveDetail"));
+		const auto* const yes      = question->findChild<QAction*>(QStringLiteral("tourStopRemoveYes"));
+		const auto* const keep     = question->findChild<QAction*>(QStringLiteral("tourStopRemoveKeep"));
+		expect(asks != nullptr && !asks->isEnabled() && asks->text().startsWith(QStringLiteral("Remove stop 4")) && asks->text().endsWith(QLatin1Char{ '?' }), "the question names the stop: " + (asks != nullptr ? asks->text().toStdString() : std::string{ }));
+		expect(detail != nullptr && !detail->isEnabled() && detail->text().contains(QStringLiteral("stay on GitHub")) && detail->text().contains(QStringLiteral("brings the stop back")), "it says what stays and how to take it back");
+		expect(yes != nullptr && yes->text() == QStringLiteral("Remove stop 4") && keep != nullptr && keep->text() == QStringLiteral("Keep stop") && question->activeAction() == keep, "Remove and Keep, with Keep under the keyboard");
+		// Where the screen has room for it there; a platform moves a menu
+		// that would leave the screen.
+		const auto anchor = fourth->mapToGlobal(QPoint{ 0, fourth->height() });
+		if (const auto* const screen = QGuiApplication::screenAt(anchor); screen != nullptr && screen->availableGeometry().contains(QRect{ anchor, question->size() })) {
+			const auto under = question->geometry().topLeft() - anchor;
+			expect(std::abs(under.x()) <= 40 && std::abs(under.y()) <= 40, "the question opens at the trash that was pressed (" + std::to_string(under.x()) + ", " + std::to_string(under.y()) + ")");
+		}
+	}
+	if (!prefix.empty()) {
+		// The question is a window of its own: drawn by itself, beside the tab.
+		expect(editor.remove_question()->grab().save(QString::fromStdString(prefix + "moved-trash-question.png")), "the question's render is saved");
+	}
+	answer("tourStopRemoveKeep");
+	expect(draft.Stops.size() == 4U && draft.Retired.empty() && editor.remove_question() == nullptr, "Keep leaves the stop in the tour");
 	cardOf(4U)->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove"))->click();
 	settle();
-	expect(draft.Stops.size() == 3U && draft.Retired.size() == 1U && draft.Retired.front().Id == core::tour_stop_id{ 4 }, "a card's trash removes its own stop at once");
+	answer("tourStopRemoveYes");
+	expect(draft.Stops.size() == 3U && draft.Retired.size() == 1U && draft.Retired.front().Id == core::tour_stop_id{ 4 }, "Remove takes exactly its own stop out");
 	editor.trigger(qt::tour_editor_action::undo_structure);
 	settle();
 	expect(draft.Stops.size() == 4U && draft.Retired.empty(), "Undo brings it back");
+	// A Shift-click removes at once, on a card and on the open stop.
+	shift_click(*cardOf(4U)->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove")));
+	settle();
+	expect(draft.Stops.size() == 3U && editor.remove_question() == nullptr, "a Shift-click on a card's trash removes its stop with no question");
+	editor.trigger(qt::tour_editor_action::undo_structure);
+	settle();
+	editor.go_to_stop(core::tour_stop_id{ 1 });
+	settle();
+	editor.stop_remove_button()->click();
+	settle();
+	expect(draft.Stops.size() == 4U && editor.remove_question() != nullptr, "the open stop's trash asks as well");
+	answer("tourStopRemoveKeep");
+	shift_click(*editor.stop_remove_button());
+	settle();
+	expect(draft.Stops.size() == 3U && draft.Retired.front().Id == core::tour_stop_id{ 1 } && editor.remove_question() == nullptr, "and a Shift-click removes the open stop at once");
+	editor.trigger(qt::tour_editor_action::undo_structure);
+	settle();
+	expect(draft.Stops.size() == 4U && draft.Retired.empty(), "Undo brings that back too");
+	// Shift held with the keyboard on the trash turns it red and says why.
+	{
+		editor.go_to_stop(core::tour_stop_id{ 1 });
+		settle();
+		auto* const trash = editor.stop_remove_button();
+		editor.activateWindow();
+		trash->setFocus(Qt::TabFocusReason);
+		settle();
+		if (trash->hasFocus()) {
+			auto down = QKeyEvent{ QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier };
+			QApplication::sendEvent(trash, &down);
+			settle();
+			expect(trash->property("danger").toBool() && trash->toolTip() == QStringLiteral("Remove stop now, without asking"), "Shift turns the trash red and says a click will not ask");
+			if (!prefix.empty()) {
+				render("moved-trash-shift");
+			}
+			auto up = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier };
+			QApplication::sendEvent(trash, &up);
+			settle();
+			expect(!trash->property("danger").toBool() && trash->toolTip() == QStringLiteral("Remove stop\u2026 (Shift-click removes without asking)"), "and it is drawn as before once Shift is let go");
+		} else {
+			std::cout << "tour-head-update-view:note the platform gave the trash no keyboard focus; the Shift cue is not judged here\n";
+		}
+	}
 
 	// Keep on these lines: one press, accepted there, and the stop is gone from the notice.
 	button(QStringLiteral("tourMovedKeep2"))->click();
 	settle();
 	expect(core::tour_stop_accepted(draft, draft.Stops[1]) && core::needs_tour_destination(draft.Stops[1]), "Keep accepts the stop on its lines at the new head, to be published again there");
 	expect(!shown(QStringLiteral("tourMovedStop2")) && shown(QStringLiteral("tourMovedStop3")) && editor.head().Why == "Stop 3 needs a decision first.", "the notice and the head keep only what is left: " + editor.head().Why);
-	// Pick new lines: the stop opens written, its file is asked for, and the notice says what to do.
+	// Pick new lines: the stop opens written and its file is asked for.
 	actions.clear();
+	auto       picks       = 0;
+	const auto before_pick = draft.Stops[2];
+	editor.set_line_pick_observer([&] { ++picks; });
 	button(QStringLiteral("tourMovedPick3"))->click();
 	settle();
 	expect(editor.shown().Selected == core::tour_stop_id{ 3 } || editor.selected_stop()->Id == core::tour_stop_id{ 3 }, "Pick new lines opens its stop");
 	expect(editor.stop_view().Mode == core::tour_stop_view_mode::edit && std::ranges::count(actions, qt::tour_editor_action::navigate_stop) == 1 && editor.stop_being_written() == core::tour_stop_id{ 3 }, "written, with its file asked for");
+	// [[BPR-2679]]. It begins a mode the window is told of and shows over the
+	// code; Cancel leaves it with the stop as it was.
+	expect(editor.picking_lines() == core::tour_stop_id{ 3 } && picks == 1, "Pick new lines begins picking for its stop, and says so once");
+	editor.cancel_line_pick();
+	settle();
+	expect(!editor.picking_lines() && picks == 2 && editor.stop_view().Mode != core::tour_stop_view_mode::edit && draft.Stops[2] == before_pick, "Cancel ends the mode and leaves the stop as it was");
+	// An edit that ends by itself ends the mode too.
+	button(QStringLiteral("tourMovedPick3"))->click();
+	settle();
+	expect(editor.picking_lines() == core::tour_stop_id{ 3 }, "picking again");
 	editor.cancel_stop_edit();
 	settle();
-	// Drop stop: removed, and nothing keeps the update back.
+	expect(!editor.picking_lines(), "the stop is no longer written, so nothing is picked for it");
+	// Drop stop asks as a trash does, at its button; Remove removes it, and
+	// nothing keeps the update back.
 	button(QStringLiteral("tourMovedDrop3"))->click();
 	settle();
+	expect(draft.Stops.size() == 4U && editor.remove_question() != nullptr, "Drop stop asks first");
+	answer("tourStopRemoveYes");
 	expect(draft.Stops.size() == 3U && draft.Retired.size() == 1U && !shown(QStringLiteral("tourMovedNotice")), "Drop stop removes it and the notice goes");
 	expect(editor.head().State == core::tour_head_state::published_changed && !editor.head().PublishDisabled && editor.head().Why.empty() && update->isEnabled() && update->isDefault(), "the head offers the update, on its default button");
+
+	// [[BPR-2679]]. Fix with the agent: it leads the notice, its answer waits
+	// there as a proposal for each stop, and Accept is the author's own.
+	draft = pushed();
+	history.clear();
+	show();
+	editor.show_stops();
+	settle();
+	{
+		auto       started  = 0;
+		auto       proposal = std::optional<core::tour_fix_proposal>{ };
+		auto       decided  = std::vector<std::pair<std::vector<core::tour_stop_id>, core::tour_fix_decision>>{ };
+		const auto hand     = [&](const bool aRunning, const QString& aEnded = { }) { editor.present_tour_fix({ .Agent = QStringLiteral("Fixture agent"), .Running = aRunning, .Proposal = proposal, .Ended = aEnded }); };
+		editor.set_tour_fix_dispatch(
+			[&] { ++started; },
+			[&](const std::vector<core::tour_stop_id>& aStops, const core::tour_fix_decision aDecision) {
+				decided.emplace_back(aStops, aDecision);
+				// As the host does: the proposal learns of it, and is let go
+				// once nothing of it waits.
+				for (const auto stop : aStops) {
+					static_cast<void>(core::decide_tour_fix(*proposal, stop, aDecision));
+				}
+				if (!core::waiting(*proposal)) {
+					proposal.reset();
+				}
+				hand(false);
+			});
+		hand(false);
+		settle();
+		auto* const fix  = button(QStringLiteral("tourMovedFix"));
+		auto* const all  = button(QStringLiteral("tourMovedFixAll"));
+		auto* const stop = button(QStringLiteral("tourMovedFixStop"));
+		expect(fix != nullptr && fix->isVisibleTo(&editor) && fix->isEnabled() && fix->text() == QStringLiteral("Fix 2 stops with Fixture agent") && fix->isDefault(), "Fix with the agent is offered, counts its stops, names the agent and is the notice's default: " + (fix != nullptr ? fix->text().toStdString() : std::string{ }));
+		expect(fix->toolTip().contains(QStringLiteral("Nothing in the tour changes")) && !all->isVisibleTo(&editor) && !stop->isVisibleTo(&editor) && !shown(QStringLiteral("tourMovedFixStatus")), "it says what it does; nothing else of it shows yet");
+		{
+			auto* const row   = editor.findChild<QWidget*>(QStringLiteral("tourMovedNotice"));
+			const auto  first = fix->mapTo(row, QPoint{ 0, 0 }).x();
+			expect(first <= 40, "it leads the notice's actions (" + std::to_string(first) + ")");
+		}
+		render("moved-fix-offered");
+		// Without the agent set up, it is there and says what it needs.
+		editor.set_agent_readiness(qt::agent_setup_readiness::unfinished);
+		settle();
+		expect(fix->isVisibleTo(&editor) && !fix->isEnabled(), "without an agent it cannot be pressed");
+		editor.set_agent_readiness(qt::agent_setup_readiness::ready);
+		settle();
+		fix->click();
+		settle();
+		expect(started == 1, "a press asks the window for the fix, once");
+		hand(true);
+		settle();
+		expect(!fix->isVisibleTo(&editor) && stop->isVisibleTo(&editor) && words(QStringLiteral("tourMovedFixStatus")).find("Fixture agent is finding these stops' code at the new head") != std::string::npos, "while it runs: Stop, and what the agent is doing: " + words(QStringLiteral("tourMovedFixStatus")));
+		expect(shown(QStringLiteral("tourMovedStop2")) && button(QStringLiteral("tourMovedKeep2"))->isVisibleTo(&editor), "the author's own choices stay while it runs");
+		// A turn that ends with no proposal says so, and the fix is offered again.
+		hand(false, QStringLiteral("Stopped. Nothing in the tour changed."));
+		settle();
+		expect(fix->isVisibleTo(&editor) && words(QStringLiteral("tourMovedFixStatus")) == "Stopped. Nothing in the tour changed.", "a stopped turn says so: " + words(QStringLiteral("tourMovedFixStatus")));
+
+		// The proposal: stop 2 on new lines with new words, stop 3 placed
+		// with its words kept.
+		const auto anchors = std::vector{ core::tour_anchor_file{ .Path = "src/renderer.cpp", .OnHead = true, .HeadLines = 400U } };
+		const auto moves   = std::vector<core::proposed_stop_move>{
+			{ .Stop = 2U, .Path = "src/renderer.cpp", .FirstLine = 43U, .LastLine = 48U, .Explanation = "The fixture's new words for the changed code." },
+			{ .Stop = 3U, .Path = "src/renderer.cpp", .FirstLine = 70U, .LastLine = 72U, .Explanation = "" },
+		};
+		proposal = core::propose_tour_fix(draft, draft, moves, anchors);
+		expect(proposal->Stops.size() == 2U && proposal->Unplaced.empty(), "the fixture proposal places both stops");
+		hand(false);
+		settle();
+		expect(!fix->isVisibleTo(&editor) && all->isVisibleTo(&editor) && all->text() == QStringLiteral("Accept all 2") && all->isDefault(), "its proposal waits: Accept all, the notice's default");
+		expect(words(QStringLiteral("tourMovedFixStatus")) == "The agent proposes new places for stops 2 and 3. Nothing changes until you accept.", "the notice says what is proposed: " + words(QStringLiteral("tourMovedFixStatus")));
+		expect(words(QStringLiteral("tourMovedPlace2")) == "src/renderer.cpp:41-46 \xE2\x86\x92 src/renderer.cpp:43-48" && words(QStringLiteral("tourMovedPlace3")) == "src/renderer.cpp:61-66 \xE2\x86\x92 src/renderer.cpp:70-72", "each row says the old place and the proposed one: " + words(QStringLiteral("tourMovedPlace2")) + " / " + words(QStringLiteral("tourMovedPlace3")));
+		expect(words(QStringLiteral("tourMovedFixText2")) == "The agent rewrote its explanation." && words(QStringLiteral("tourMovedFixBefore2")) == draft.Stops[1].Body && words(QStringLiteral("tourMovedFixAfter2")) == "The fixture's new words for the changed code.", "a rewritten explanation shows before and after");
+		expect(words(QStringLiteral("tourMovedFixText3")) == "Its explanation is kept as it is." && !shown(QStringLiteral("tourMovedFixBefore3")) && !shown(QStringLiteral("tourMovedFixAfter3")), "a kept explanation says so and is not shown twice");
+		expect(button(QStringLiteral("tourMovedFixAccept2"))->isVisibleTo(&editor) && button(QStringLiteral("tourMovedFixDiscard2"))->isVisibleTo(&editor) && button(QStringLiteral("tourMovedFixAccept3"))->isVisibleTo(&editor), "each proposed stop has its own Accept and Discard");
+		expect(button(QStringLiteral("tourMovedKeep2")) == nullptr && button(QStringLiteral("tourMovedPick3")) == nullptr, "a proposed stop's row holds the proposal, not the choices it answers");
+		expect(button(QStringLiteral("tourMovedFixAccept2"))->toolTip().contains(QStringLiteral("links it with its earlier comment")), "accepting a published stop says what publishing does with it");
+		for (const auto width : { 1100, 2560 }) {
+			editor.resize(width, 2400);
+			settle();
+			grouped({ button(QStringLiteral("tourMovedFixAccept2")), button(QStringLiteral("tourMovedFixDiscard2")) }, *editor.findChild<QWidget*>(QStringLiteral("tourMovedStop2")), "a proposal's Accept and Discard");
+			render(width == 1100 ? "moved-fix-proposal-1100" : "moved-fix-proposal-2560");
+		}
+		editor.resize(1100, 2400);
+		settle();
+
+		// Accept one: that stop stands where the agent put it, accepted, as
+		// one edit; the other still waits, now the default.
+		const auto before = draft;
+		button(QStringLiteral("tourMovedFixAccept2"))->click();
+		settle();
+		expect(decided.size() == 1U && decided[0].first == std::vector{ core::tour_stop_id{ 2 } } && decided[0].second == core::tour_fix_decision::accepted, "the window is told which stop was accepted");
+		expect(draft.Revision == before.Revision + 1U && draft.Stops[1].Body == "The fixture's new words for the changed code." && core::publication_source(draft.Stops[1])->FirstLine == 42U && core::publication_source(draft.Stops[1])->LastLine == 47U && core::publication_source(draft.Stops[1])->Commit == after, "the stop stands on the proposed lines with the proposed words");
+		expect(core::tour_stop_accepted(draft, draft.Stops[1]) && draft.Stops[1].Remote.has_value() && draft.Stops[2] == before.Stops[2], "accepted there, still bound to its comment, and no other stop changed");
+		expect(!shown(QStringLiteral("tourMovedStop2")) && shown(QStringLiteral("tourMovedStop3")) && !all->isVisibleTo(&editor) && button(QStringLiteral("tourMovedFixAccept3"))->isDefault() && editor.head().Why == "Stop 3 needs a decision first.", "the notice keeps the stop that still waits: " + editor.head().Why);
+		// Discard: the stop is the author's to decide again.
+		button(QStringLiteral("tourMovedFixDiscard3"))->click();
+		settle();
+		expect(decided.size() == 2U && decided[1].second == core::tour_fix_decision::discarded && draft.Stops[2] == before.Stops[2] && !proposal, "Discard changes nothing in the tour");
+		expect(button(QStringLiteral("tourMovedPick3")) != nullptr && button(QStringLiteral("tourMovedPick3"))->isVisibleTo(&editor) && button(QStringLiteral("tourMovedFixAccept3")) == nullptr && fix->isVisibleTo(&editor) && fix->text() == QStringLiteral("Fix stop 3 with Fixture agent"), "its own choices are back, and the fix is offered for what is left: " + fix->text().toStdString());
+		editor.trigger(qt::tour_editor_action::undo_structure);
+		settle();
+		expect(draft.Stops[1].Body == before.Stops[1].Body && shown(QStringLiteral("tourMovedStop2")), "Undo takes the accepted stop back");
+
+		// Accept all: both stops, one edit, and nothing keeps the update back.
+		draft = pushed();
+		history.clear();
+		decided.clear();
+		show();
+		proposal = core::propose_tour_fix(draft, draft, moves, anchors);
+		hand(false);
+		settle();
+		button(QStringLiteral("tourMovedFixAll"))->click();
+		settle();
+		expect(history.size() == 1U && decided.size() == 1U && decided[0].first.size() == 2U && core::tour_stop_accepted(draft, draft.Stops[1]) && core::tour_stop_accepted(draft, draft.Stops[2]), "Accept all accepts both stops as one edit");
+		expect(!shown(QStringLiteral("tourMovedNotice")) && !editor.head().PublishDisabled && editor.head().Why.empty(), "nothing is left to decide and the update can be published: " + editor.head().Why);
+		editor.trigger(qt::tour_editor_action::undo_structure);
+		settle();
+		expect(shown(QStringLiteral("tourMovedStop2")) && shown(QStringLiteral("tourMovedStop3")), "one Undo takes both back");
+
+		// A stop the agent could not place says so and keeps its choices.
+		draft = pushed();
+		history.clear();
+		show();
+		proposal = core::propose_tour_fix(draft, draft, std::span{ moves }.first(1U), anchors);
+		hand(false);
+		settle();
+		expect(words(QStringLiteral("tourMovedUnplaced3")) == "The agent found no place for it. Pick new lines or drop it." && button(QStringLiteral("tourMovedPick3"))->isVisibleTo(&editor) && button(QStringLiteral("tourMovedDrop3"))->isVisibleTo(&editor), "an unplaced stop says why and what to do: " + words(QStringLiteral("tourMovedUnplaced3")));
+		expect(!all->isVisibleTo(&editor) && button(QStringLiteral("tourMovedFixAccept2"))->isDefault() && words(QStringLiteral("tourMovedFixStatus")) == "The agent proposes a new place for stop 2. Nothing changes until you accept. It could not place stop 3: pick new lines or drop it.", "one proposal has no Accept all: " + words(QStringLiteral("tourMovedFixStatus")));
+		render("moved-fix-unplaced");
+		proposal.reset();
+		editor.present_tour_fix({ });
+		editor.set_tour_fix_dispatch({ }, { });
+		settle();
+	}
 
 	// The publication section: what blocks, and the way to it.
 	draft = pushed();

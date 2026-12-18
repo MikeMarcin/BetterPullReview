@@ -376,6 +376,8 @@ namespace bpr::qt {
 		if (LocalDraftShown) {
 			settle_file_progress();
 		}
+		// [[BPR-2679]]. The picking band stands over the code alone.
+		present_tour_line_pick();
 		// [[BPR-2672]]. The Edit view's Find closes with the view, and Find's
 		// actions follow the page in front.
 		if (!editing && LocalDraft != nullptr && LocalDraft->edit_find()->shown()) {

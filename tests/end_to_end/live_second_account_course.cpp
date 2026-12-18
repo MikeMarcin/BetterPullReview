@@ -139,6 +139,15 @@
 //   for me, Check), requires the tab to read idle with Send enabled, and only
 //   then types its question and presses Send. A PROGRAM of the build's
 //   `fixture-agent/claude` runs the course without spending an agent account.
+//   --course tour-update --root DIR --pull N --path FILE
+//       [[BPR-2679]]. The second course that writes: on #N the author writes
+//       a tour of three stops on FILE (lines 2-3, 5-6 and 8) and publishes
+//       it, waits at `at-push` while the operator pushes a commit that moves
+//       the first stop's lines, edits the second's and removes the third's,
+//       then refreshes, reads the moved notice, keeps stop 2 at its new
+//       place, picks new lines for stop 3 under the band, and presses Publish
+//       update. Driven by `tests/end_to_end/tour_update_live_course.py app`,
+//       which makes the pull request, pushes and reads GitHub's own answer.
 //   --course live-session --root DIR --pull N --path FILE --second FILE
 //            --first-stop L --second-stop L --reads A,B,C [--approve M] [--agent PROGRAM]
 //            [--tour-case navigation|maintenance] for two file anchors without a push.
@@ -156,6 +165,9 @@
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/agent_entry.hpp"
 #include "bpr/core/git_objects.hpp"
+#include "bpr/core/review_tour_update.hpp"
+#include "bpr/core/tour_head_update.hpp"
+#include "bpr/core/tour_publication_head.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
@@ -184,6 +196,7 @@
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/server_card.hpp"
 #include "bpr/qt/settings_window.hpp"
+#include "bpr/qt/tour_line_pick_band.hpp"
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -363,7 +376,7 @@ namespace {
 			fail("the navigation course cannot approve a pull request or ask an agent");
 		}
 		if ((result.Course != "observer" && result.Course != "reader" && result.Course != "tour-import" && result.Course != "epoch" && result.Course != "parity" && result.Course != "commit-filter"
-			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-reminder" && result.Course != "babysit-update" && result.Course != "feedback-response" && result.Course != "address-feedback" && result.Course != "failed-check")
+			 && result.Course != "generated" && result.Course != "force-push" && result.Course != "filtered-comment" && result.Course != "whole-pr-comment" && result.Course != "agent-helpers" && result.Course != "agent-scratch" && result.Course != "agent-review" && result.Course != "live-session" && result.Course != "tour-update" && result.Course != "live-draft" && result.Course != "live-draft-push" && result.Course != "babysit" && result.Course != "babysit-acts" && result.Course != "babysit-reminder" && result.Course != "babysit-update" && result.Course != "feedback-response" && result.Course != "address-feedback" && result.Course != "failed-check")
 			|| result.Root.empty() || result.Pull <= 0
 			|| (result.Course == "observer" && (result.Author.empty() || result.Path.empty()))
 			|| (result.Course == "tour-import" && (result.Login != "MikeMarcin" && result.Login != "MikeMarcinTest"))
@@ -372,7 +385,7 @@ namespace {
 			|| (result.Course == "feedback-response" && (result.Path.empty() || result.Login != "MikeMarcin" || !result.Author.starts_with("bpr-three-presses/") || std::filesystem::canonical(result.Agent).filename() != "bpr_fixture_agent" || std::filesystem::exists(result.Root / "data")))
 			|| (result.Course == "address-feedback" && (result.Path.empty() || result.Login != "MikeMarcin"))
 			|| ((result.Course == "force-push" || result.Course == "filtered-comment" || result.Course == "whole-pr-comment" || result.Course == "agent-helpers" || result.Course == "agent-scratch" || result.Course == "agent-review") && result.Path.empty())
-			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update") && result.Path.empty())) {
+			|| (result.Course == "live-session" && (result.Path.empty() || result.Second.empty() || result.Reads.empty())) || ((result.Course == "live-draft-push" || result.Course == "babysit-update" || result.Course == "tour-update") && result.Path.empty())) {
 			fail("usage: --course observer|reader|failed-check|tour-import|epoch|parity|commit-filter|generated|force-push|filtered-comment|whole-pr-comment --root DIR --pull N [--author LOGIN --path PREFIX]");
 		}
 		return result;
@@ -2689,6 +2702,204 @@ namespace {
 		dump(aWindow);
 	}
 
+	/// [[BPR-2679]]. A published tour updated after a push, on GitHub itself.
+	/// The owner, 2026-12-18, of the fixture look that asked whether an update
+	/// publishes: "No idea. Don't think I can test through the fixture." On
+	/// `--pull` the course writes three stops on `--path` as an author does
+	/// (lines 2-3, 5-6 and 8), accepts and publishes them, and waits at
+	/// `at-push` while the operator pushes the `tour-moved-v1` fixture's
+	/// change: a line added above line 1, the old line 5 edited, the old line
+	/// 8 removed. After the refresh it reads what the tab says with no file
+	/// opened, keeps stop 2 at its new place, picks new lines for stop 3
+	/// under the band and presses Publish update. What the tab showed at each
+	/// step goes into DIR/tour-update.jsonl. It publishes only through the
+	/// window's own Publish, as `live_session_course` does.
+	void tour_update_course(const options& aOptions, qt::workbench_window& aWindow)
+	{
+		aWindow.resize(1400, 900);
+		std::ofstream out{ aOptions.Root / "tour-update.jsonl", std::ios::app };
+		const auto    record = [&](const std::string& aKind, const std::string& aFacts) {
+			out << "{\"kind\":" << json_text(aKind) << "," << aFacts << "}\n";
+			out.flush();
+			say("tour-update:" + aKind + " " + aFacts);
+		};
+		const auto still = [&](const char* const aName) { aWindow.grab().save(QString::fromStdString((aOptions.Root / aName).string())); };
+		open_pull(aWindow, aOptions.Pull);
+		if (!wait_for([&] { return aWindow.github_status_text() == "Pull request ready." && aWindow.overview_page()->projection().has_value() && static_cast<int>(aWindow.overview_page()->projection()->Number.value()) == aOptions.Pull; }, "the pull request is ready", std::chrono::seconds{ 240 })) {
+			dump(aWindow);
+			still("not-ready.png");
+			fail("the pull request never became ready");
+		}
+		aWindow.choose_modality(qt::review_modality::review);
+		auto* const editor = aWindow.tour_editor();
+		require([&] { return aWindow.prepare_tour_action()->isEnabled() && !editor->shown().Loading; }, "Prepare review tour is offered", std::chrono::seconds{ 120 });
+		aWindow.prepare_tour_action()->trigger();
+		require([&] { return editor->shown().Draft != nullptr; }, "the tour draft opens", std::chrono::seconds{ 60 });
+		const auto draft = [&]() -> const core::review_tour& { return *editor->shown().Draft; };
+		const auto saved = [&] {
+			require([&] { const auto& p = editor->shown(); return p.Draft && !p.Saving && p.SavedRevision == p.Draft->Revision; }, "the tour is saved");
+		};
+		const auto file     = core::file_identity_of(aOptions.Path);
+		const auto showFile = [&] {
+			auto* const surface = aWindow.comparison_surface();
+			require([&] { return aWindow.files_drawer()->contents()->index_for_file(file).isValid(); }, "the file is listed");
+			aWindow.files_drawer()->contents_view()->setCurrentIndex(aWindow.files_drawer()->contents()->index_for_file(file));
+			require([&] { return surface->current_result() && surface->current_context() && surface->current_context()->Key.File == file && surface->current_semantic_index() && !surface->geometry_pending(); }, "the file is shown", std::chrono::seconds{ 120 });
+		};
+		const auto selectLines = [&](const std::uint32_t aFirst, const std::uint32_t aLast) {
+			auto* const surface = aWindow.comparison_surface();
+			if (!surface->select_conversation_line(core::diff_side::right, aFirst)) {
+				fail("line " + std::to_string(aFirst + 1U) + " cannot be selected");
+			}
+			auto* const pane = surface->right_pane();
+			pane->setFocus();
+			auto cursor = pane->textCursor();
+			cursor.setPosition(pane->document()->findBlockByNumber(static_cast<int>(aFirst)).position());
+			cursor.setPosition(pane->document()->findBlockByNumber(static_cast<int>(aLast)).position() + 1, QTextCursor::KeepAnchor);
+			pane->setTextCursor(cursor);
+			const auto range = surface->selected_source_range();
+			if (!range || range->first.Line != aFirst || range->second.Line != aLast) {
+				fail("the selection is not lines " + std::to_string(aFirst + 1U) + "-" + std::to_string(aLast + 1U));
+			}
+		};
+		struct written
+		{
+			std::uint32_t First;
+			std::uint32_t Last;
+			const char*   Title;
+			const char*   Body;
+		};
+		for (const auto& stop : { written{ 1U, 2U, "Lines that only move", "The push adds a line above these; their code stays the same." },
+								  written{ 4U, 5U, "A line that is edited", "The push edits the first of these lines." },
+								  written{ 7U, 7U, "A line that is removed", "The push removes this line." } }) {
+			showFile();
+			selectLines(stop.First, stop.Last);
+			aWindow.add_tour_stop_action()->trigger();
+			editor->stop_title()->setPlainText(QString::fromUtf8(stop.Title));
+			editor->stop_body()->setPlainText(QString::fromUtf8(stop.Body));
+			saved();
+		}
+		if (draft().Stops.size() != 3U) {
+			fail("the tour does not hold its three stops");
+		}
+		const auto ids = std::array{ draft().Stops[0].Id, draft().Stops[1].Id, draft().Stops[2].Id };
+		aWindow.open_tour_tab();
+		for (const auto id : ids) {
+			editor->go_to_stop(id);
+			const auto selected = [&] { return editor->selected_stop() && editor->selected_stop()->Id == id; };
+			require(selected, "the stop is open");
+			const auto accepted = [&] { return selected() && core::tour_stop_accepted(draft(), *editor->selected_stop()); };
+			if (!accepted()) {
+				require([&] { return selected() && editor->accept_button()->isVisible() && editor->accept_button()->isEnabled(); }, "Accept is offered for the stop");
+				editor->accept_button()->click();
+				require(accepted, "the stop is accepted");
+				saved();
+			}
+		}
+		const auto find  = [&](const char* aName) { return editor->findChild<QPushButton*>(QString::fromUtf8(aName)); };
+		const auto shown = [&](const QString& aName) {
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			const auto* const label = editor->findChild<QLabel*>(aName);
+			return label != nullptr && label->isVisibleTo(editor) ? text(label->text()) : std::string{ };
+		};
+		const auto panel = [&] {
+			return "\"status\":" + json_text(shown(QStringLiteral("tourPublicationStatus"))) + ",\"form\":" + json_text(shown(QStringLiteral("tourPublicationForm"))) + ",\"banner\":" + json_text(shown(QStringLiteral("tourPublicationBannerTitle")))
+				+ ",\"head\":" + json_text(text(editor->head_bar()->state_label()->text()));
+		};
+		const auto publish = [&](const std::string& aWhat, const char* const aStill) {
+			aWindow.open_tour_tab();
+			editor->show_publication(true);
+			find("tourPreparePublication")->click();
+			if (!wait_for([&] { return find("tourPublish")->isEnabled(); }, aWhat + " previews", std::chrono::seconds{ 180 })) {
+				record("not-publishable", "\"what\":" + json_text(aWhat) + "," + panel() + ",\"why\":" + json_text(text(find("tourPublish")->toolTip())));
+				still("tour-update-not-publishable.png");
+				fail(aWhat + " was never offered");
+			}
+			record("prepared", "\"what\":" + json_text(aWhat) + ",\"button\":" + json_text(text(find("tourPublish")->text())) + "," + panel());
+			const auto ended = [&] {
+				const auto& state = editor->publication_shown();
+				return state.Phase == application::tour_publication_phase::published || state.Phase == application::tour_publication_phase::attention
+					|| state.Phase == application::tour_publication_phase::stopped || state.Banner.has_value();
+			};
+			find("tourPublish")->click();
+			require(ended, aWhat + " ends", std::chrono::seconds{ 300 });
+			still(aStill);
+			record("ended", "\"what\":" + json_text(aWhat) + "," + panel() + ",\"published\":" + (editor->publication_shown().Phase == application::tour_publication_phase::published ? "true" : "false"));
+			if (editor->publication_shown().Phase != application::tour_publication_phase::published) {
+				fail(aWhat + " did not publish");
+			}
+			require([&] { return std::ranges::none_of(draft().Stops, core::needs_tour_destination) && core::tour_unpublished_changes(draft()) == 0U; }, aWhat + " is recorded on every stop", std::chrono::seconds{ 120 });
+			saved();
+		};
+		publish("the tour", "tour-update-first-published.png");
+
+		// The push, by the operator.
+		const auto head   = [&] { return std::string{ core::canonical_hex(draft().ObservedHead.value_or(draft().Head)).view() }; };
+		const auto before = head();
+		checkpoint(aOptions.Root, "push", "{\"head\":" + json_text(before) + "}");
+		const auto refresh = [&] {
+			const auto& state = aWindow.pull_request_refresh();
+			return "\"refresh_enabled\":" + std::string{ aWindow.github_refresh_action()->isEnabled() ? "true" : "false" } + ",\"phase\":" + std::to_string(static_cast<int>(state.Phase)) + ",\"failure\":" + std::to_string(static_cast<int>(state.Failure))
+				+ ",\"status\":" + json_text(aWindow.github_status_text()) + ",\"bar\":" + json_text(text(aWindow.statusBar()->currentMessage())) + ",\"tour_head\":" + json_text(head()) + "," + panel();
+		};
+		record("before-refresh", refresh());
+		// The publication's own reread may still be under way, and began
+		// before the push: Refresh is disabled until it ends, and a person
+		// presses it then.
+		require([&] { return aWindow.github_refresh_action()->isEnabled() && aWindow.github_status_text() == "Pull request ready."; }, "Refresh is offered after the publication's reread", std::chrono::seconds{ 240 });
+		aWindow.github_refresh_action()->trigger();
+		if (!wait_for([&] { return editor->shown().Draft && head() != before && !editor->shown().Loading; }, "the tour sees the new head", std::chrono::seconds{ 150 })) {
+			record("head-not-seen", refresh());
+			still("tour-update-head-not-seen.png");
+			fail("the tour never saw the pushed head");
+		}
+		// With the tour's tab in front and no file opened, as the owner had it.
+		aWindow.open_tour_tab();
+		require([&] { return core::plan_tour_head_update(draft()).Uncompared == 0U; }, "every stop is compared with the new head", std::chrono::seconds{ 240 });
+		const auto id = [&](const std::size_t aIndex) { return QString::number(ids.at(aIndex).value()); };
+		require([&] { return !shown(QStringLiteral("tourMovedTitle")).empty(); }, "the tab says the pull request moved", std::chrono::seconds{ 60 });
+		still("tour-update-moved.png");
+		record("moved", "\"title\":" + json_text(shown(QStringLiteral("tourMovedTitle"))) + ",\"detail\":" + json_text(shown(QStringLiteral("tourMovedDetail"))) + ",\"stop1\":" + json_text(shown(QStringLiteral("tourMovedPlace") + id(0))) + ",\"stop2\":" + json_text(shown(QStringLiteral("tourMovedPlace") + id(1))) + ",\"stop3\":" + json_text(shown(QStringLiteral("tourMovedPlace") + id(2))));
+		const auto named = [&](const QString& aName) {
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			auto* const button = editor->findChild<QAbstractButton*>(aName);
+			return button != nullptr && button->isVisibleTo(editor) ? button : nullptr;
+		};
+		if (shown(QStringLiteral("tourMovedTitle")) != "The pull request moved since this tour was published" || !shown(QStringLiteral("tourMovedPlace") + id(0)).empty()
+			|| shown(QStringLiteral("tourMovedPlace") + id(1)) != aOptions.Path + ":5-6 \xE2\x86\x92 " + aOptions.Path + ":6-7" || shown(QStringLiteral("tourMovedPlace") + id(2)) != aOptions.Path + ":8 \xE2\x86\x92 no longer in the file") {
+			fail("the notice does not say what the push did to the three stops");
+		}
+		if (named(QStringLiteral("tourMovedKeep") + id(1)) == nullptr || named(QStringLiteral("tourMovedPick") + id(2)) == nullptr || named(QStringLiteral("tourMovedDrop") + id(2)) == nullptr || named(QStringLiteral("tourMovedFix")) == nullptr) {
+			fail("the notice does not offer the stops' choices and the agent's fix");
+		}
+		record("offered", "\"fix\":" + json_text(text(named(QStringLiteral("tourMovedFix"))->text())) + ",\"fix_enabled\":" + (named(QStringLiteral("tourMovedFix"))->isEnabled() ? "true" : "false"));
+		// Stop 2: kept at its new place.
+		named(QStringLiteral("tourMovedKeep") + id(1))->click();
+		require([&] { return core::tour_stop_accepted(draft(), draft().Stops[1]) && core::needs_tour_destination(draft().Stops[1]); }, "the changed stop is kept at its new place and accepted");
+		saved();
+		// Stop 3: new lines, picked under the band.
+		const auto picking = [&] { return aWindow.tour_line_pick() != nullptr && aWindow.tour_line_pick()->isVisibleTo(&aWindow); };
+		named(QStringLiteral("tourMovedPick") + id(2))->click();
+		require([&] { return editor->stop_being_written() == ids[2] && !aWindow.tour_tab_shown() && picking(); }, "Pick new lines brings the file in front under the band");
+		require([&] { auto* const surface = aWindow.comparison_surface(); return surface->current_context() && surface->current_context()->Key.File == file && surface->current_semantic_index() && !surface->geometry_pending(); }, "the stop's file is in front", std::chrono::seconds{ 120 });
+		const auto band = [&](const char* const aName) {
+			const auto* const value = aWindow.tour_line_pick()->findChild<QLabel*>(QString::fromLatin1(aName));
+			return value != nullptr && value->isVisibleTo(&aWindow) ? text(value->text()) : std::string{ };
+		};
+		selectLines(7U, 7U);
+		auto* const use = aWindow.tour_line_pick()->use_button();
+		require([&] { return use->isEnabled() && !band("tourLinePickSelected").empty(); }, "the band says what is selected");
+		still("tour-update-picking.png");
+		record("picking", "\"heading\":" + json_text(band("tourLinePickHeading")) + ",\"was\":" + json_text(band("tourLinePickWas")) + ",\"selected\":" + json_text(band("tourLinePickSelected")) + ",\"use\":" + json_text(text(use->text())));
+		use->click();
+		require([&] { return aWindow.tour_tab_shown() && !editor->picking_lines() && !picking() && core::tour_stop_accepted(draft(), draft().Stops[2]) && draft().Stops[2].Mapping == core::tour_mapping::author_selected; }, "back on the tour the stop is saved and accepted on its new lines");
+		require([&] { return core::decide_tour_publish_blockers(draft()).Summary.empty(); }, "nothing keeps the update back");
+		saved();
+		require([&] { return shown(QStringLiteral("tourMovedTitle")).empty(); }, "the notice goes once nothing is left to decide");
+		publish("the update", "tour-update-published.png");
+		record("updated", "\"head\":" + json_text(head()) + "," + panel());
+	}
+
 	/// RFC-BPR-0111 ([[BPR-2029]]). Create draft PR from a local draft on
 	/// MikeMarcin/BPR-Test, through the window's own Pull request area and the
 	/// account the profile signed in with gh. `--path` is a clone of BPR-Test on a
@@ -3121,7 +3332,7 @@ try {
 
 	app::github_application* owner    = nullptr;
 	auto                     terminal = false;
-	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" || chosen.Course == "feedback-response" }, [&](app::profile_desktop_startup_result aResult) {
+	auto                     desktop  = app::profile_desktop::start(app::github_application_config{ .ApplicationDataRoot = chosen.Root / "data", .DesignatedLivePublication = chosen.Course == "live-session" || chosen.Course == "tour-update" || chosen.Course == "live-draft" || chosen.Course == "live-draft-push" || chosen.Course == "feedback-response" }, [&](app::profile_desktop_startup_result aResult) {
 		terminal = true;
 		if (aResult) {
 			owner = *aResult;
@@ -3174,6 +3385,11 @@ try {
 		agent_review_course(chosen, *window);
 	} else if (chosen.Course == "live-session") {
 		live_session_course(chosen, *window);
+	} else if (chosen.Course == "tour-update") {
+		if (login != "MikeMarcin") {
+			fail("the tour update course requires the designated author");
+		}
+		tour_update_course(chosen, *window);
 	} else if (chosen.Course == "live-draft") {
 		live_draft_course(chosen, *owner, *window);
 	} else if (chosen.Course == "live-draft-push") {

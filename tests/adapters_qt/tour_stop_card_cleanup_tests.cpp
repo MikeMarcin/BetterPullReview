@@ -335,7 +335,7 @@ auto main(int argc, char** argv) -> int
 		auto* const saveButton   = editor->findChild<QPushButton*>(QStringLiteral("tourStopSave"));
 		const auto  trashAt      = trash->mapTo(fields, QPoint{ 0, 0 });
 		const auto  cancelAt     = cancelButton->mapTo(fields, QPoint{ 0, 0 });
-		expect(trash->isVisible() && trash->accessibleName() == QStringLiteral("Remove stop") && trash->toolTip().startsWith(QStringLiteral("Remove stop (")) && trash->toolTip().endsWith(QStringLiteral(" brings it back)")), "written, the trash is named Remove stop and its tooltip tells of Undo");
+		expect(trash->isVisible() && trash->accessibleName() == QStringLiteral("Remove stop") && trash->toolTip() == QStringLiteral("Remove stop\u2026 (Shift-click removes without asking)"), "written, the trash is named Remove stop and its tooltip says a Shift-click does not ask: " + trash->toolTip().toStdString());
 		// [[BPR-2013]]. Show in code is gone; the trash keeps the foot's left.
 		expect(std::abs((trashAt.y() + trash->height() / 2) - (cancelAt.y() + cancelButton->height() / 2)) <= 4 && trashAt.x() + trash->width() < cancelAt.x() && cancelAt.x() < saveButton->mapTo(fields, QPoint{ 0, 0 }).x(),
 			   "the trash is left of Cancel, then Save");
@@ -343,14 +343,15 @@ auto main(int argc, char** argv) -> int
 		// Owner on the live build, 2026-11-11: the pencil keeps its room while
 		// the stop is edited, so nothing in the row moves.
 		expect(titleRight >= fields->width() - 50 - editor->findChild<QToolButton*>(QStringLiteral("tourStopEdit"))->width() - 6, "the title has the row but for the pencil's room and the chat toggle (" + std::to_string(titleRight) + " of " + std::to_string(fields->width()) + ")");
-		// [[BPR-2676]]. No click asks, so Shift changes nothing: the trash
-		// is drawn as the other icons are, held or not.
+		// [[BPR-2679]]. The trash is red only while Shift is held with the
+		// pointer or the keyboard on it: held while the stop's text has the
+		// keyboard, it is drawn as the other icons are.
 		editor->stop_body()->setFocus(Qt::OtherFocusReason);
 		settle();
 		auto shiftDown = QKeyEvent{ QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier };
 		QApplication::sendEvent(editor->stop_body(), &shiftDown);
 		settle();
-		expect(!trash->property("danger").toBool(), "Shift held does not turn the trash red: no click asks");
+		expect(!trash->property("danger").toBool(), "Shift held while writing does not turn the trash red");
 		auto shiftUp = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier };
 		QApplication::sendEvent(editor->stop_body(), &shiftUp);
 		settle();
@@ -359,14 +360,32 @@ auto main(int argc, char** argv) -> int
 		}
 	}
 	const auto count = draft.Stops.size();
-	// [[BPR-2676]]. A click removes its own stop at once and asks nothing:
-	// Undo brings a removed stop back, so the question it asked is gone.
-	expect(editor->findChild<QWidget*>(QStringLiteral("tourStopRemoveConfirm")) == nullptr && editor->findChild<QPushButton*>(QStringLiteral("tourStopRemoveKeep")) == nullptr, "the trash asks nothing");
+	// [[BPR-2679]]. A click asks, at the trash, and removes its own stop
+	// only when the author says so (owner, 2026-12-18: "Delete should ask
+	// for confirmation, with Shift bypassing it").
+	expect(editor->remove_question() == nullptr, "nothing is asked before a press");
+	const auto answer = [&](const char* const aName) {
+		auto* const question = editor->remove_question();
+		auto* const action   = question != nullptr ? question->findChild<QAction*>(QString::fromLatin1(aName)) : nullptr;
+		expect(action != nullptr, std::string{ "the question offers " } + aName);
+		if (action != nullptr) {
+			action->trigger();
+			question->close();
+		}
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		settle();
+	};
 	click(trash, trash->rect().center());
 	settle();
+	expect(draft.Stops.size() == count && editor->remove_question() != nullptr && editor->remove_question()->isVisible(), "a click asks before it removes");
+	answer("tourStopRemoveKeep");
+	expect(draft.Stops.size() == count && editor->remove_question() == nullptr, "Keep stop leaves the tour as it was");
+	click(trash, trash->rect().center());
+	settle();
+	answer("tourStopRemoveYes");
 	expect(draft.Stops.size() == count - 1U && std::ranges::find(draft.Stops, core::tour_stop_id{ 3 }, &core::tour_stop::Id) == draft.Stops.end(), "a click removes exactly its own stop");
 	expect(std::ranges::find(draft.Stops, core::tour_stop_id{ 2 }, &core::tour_stop::Id) != draft.Stops.end() && std::ranges::find(draft.Stops, core::tour_stop_id{ 4 }, &core::tour_stop::Id) != draft.Stops.end(), "and no other");
-	// A Shift-click removes at once too.
+	// A Shift-click removes at once, with no question.
 	const auto shiftTarget = editor->selected_stop()->Id;
 	editor->begin_stop_edit();
 	settle();
@@ -379,7 +398,8 @@ auto main(int argc, char** argv) -> int
 		QApplication::sendEvent(trash, &release);
 		settle();
 	}
-	expect(draft.Stops.size() == count - 2U && std::ranges::find(draft.Stops, shiftTarget, &core::tour_stop::Id) == draft.Stops.end(), "a Shift-click removes the stop too");
+	expect(draft.Stops.size() == count - 2U && std::ranges::find(draft.Stops, shiftTarget, &core::tour_stop::Id) == draft.Stops.end(), "a Shift-click removes the stop at once");
+	expect(editor->remove_question() == nullptr, "and asks nothing");
 
 	std::cout << "tour-stop-card-cleanup:pass\n";
 	return EXIT_SUCCESS;

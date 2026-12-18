@@ -1,10 +1,12 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/diagnostic_files.hpp"
+#include "agent_setup_ready.hpp"
 #include "bpr/adapters/sqlite/review_ledger_store.hpp"
 #include "bpr/adapters/sqlite/review_tour_store.hpp"
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 #include "bpr/application/release_diagnostic_snapshot.hpp"
+#include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/files_tree.hpp"
@@ -14,15 +16,18 @@
 #include "bpr/qt/review_tour_editor.hpp"
 #include "bpr/qt/server_card.hpp"
 #include "bpr/qt/settings_window.hpp"
+#include "bpr/qt/tour_line_pick_band.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "cli_publication_course.hpp"
 #include "private_data_root.hpp"
 #include "public_path_poll.hpp"
+#include "stub_claude_search.hpp"
 
 #include "bpr/core/operation_diagnosis.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
 #include "bpr/core/review_tour_reconciliation.hpp"
 #include "bpr/core/review_tour_update.hpp"
+#include "bpr/core/tour_fix_up.hpp"
 #include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_publication_head.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
@@ -54,6 +59,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <algorithm>
+#include <filesystem>
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -147,6 +153,117 @@ namespace {
 	}
 }
 
+namespace {
+	/// [[BPR-2679]]. The moved tour, fixed by the agent. The tab lists stops
+	/// 2 and 3; Fix 2 stops with Fixture agent asks the whole tour's chat for
+	/// their new places; its answer waits in the notice as a proposal for
+	/// each stop, with the old place, the new one and the words before and
+	/// after; Accept all is one edit that accepts both stops; the update is
+	/// then published with every stop kept, the two again on their new lines.
+	void fixed_by_agent(app::github_application& aApplication, app::detail::review_submission_fixture_state& aServer, const std::vector<core::tour_stop_id>& aIds, const core::git_commit_oid& aHead, const QString& aRender)
+	{
+		auto&      window = aApplication.window();
+		auto&      editor = *window.tour_editor();
+		const auto draft  = [&]() -> const core::review_tour& { return *editor.shown().Draft; };
+		const auto named  = [&](const QString& aName) {
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			return editor.findChild<QPushButton*>(aName);
+		};
+		const auto text = [&](const QString& aName) {
+			// A row the notice rebuilt is deleted when the loop next runs;
+			// this course's waits do not run it.
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			const auto* const value = editor.findChild<QLabel*>(aName);
+			return value != nullptr && value->isVisibleTo(&editor) ? value->text().toStdString() : std::string{ };
+		};
+		const auto reach = [&](const auto& aReady, const char* aWhat) {
+			if (!e2e::wait_until_plain(aReady, e2e::default_queue_budget)) {
+				std::cerr << "FAILED: " << aWhat << "\n  fix status: " << text(QStringLiteral("tourMovedFixStatus")) << '\n';
+				throw std::runtime_error{ aWhat };
+			}
+		};
+		const auto id = [&](const std::size_t aIndex) { return QString::number(aIds[aIndex].value()); };
+		if (const auto failure = e2e::finish_agent_setup(window, e2e::agent_setup_first_check::session, "fixture agent")) {
+			throw std::runtime_error{ *failure };
+		}
+		if (auto* const selector = window.agent_panel()->profile_selector(); selector->findText(QStringLiteral("Fixture agent"), Qt::MatchStartsWith) >= 0) {
+			selector->setCurrentIndex(selector->findText(QStringLiteral("Fixture agent"), Qt::MatchStartsWith));
+		}
+		window.open_tour_tab();
+		auto* const fix = named(QStringLiteral("tourMovedFix"));
+		reach([&] { return fix != nullptr && fix->isVisibleTo(&editor) && fix->isEnabled(); }, "fixed: Fix with the agent is offered in the notice");
+		expect(fix->text() == QStringLiteral("Fix 2 stops with Fixture agent") && fix->isDefault(), "it counts its stops, names the agent and is the notice's default: " + fix->text().toStdString());
+		expect(window.grab().save(aRender + "-fix-offered.png"), "the offered fix's render is saved");
+		const auto before = draft();
+		auto       writes = std::size_t{ 0U };
+		{
+			const auto lock = std::scoped_lock{ aServer.Mutex };
+			writes          = aServer.StagedWrites;
+		}
+		fix->click();
+		// Its answer waits in the notice: a proposal for each stop.
+		auto* const all = named(QStringLiteral("tourMovedFixAll"));
+		reach([&] { return all != nullptr && all->isVisibleTo(&editor) && all->isEnabled() && editor.tour_fix().Proposal.has_value(); }, "fixed: the agent's proposal waits in the notice");
+		const auto& proposal = *editor.tour_fix().Proposal;
+		expect(proposal.Head == aHead && proposal.Stops.size() == 2U && proposal.Unplaced.empty() && proposal.Stops[0].Stop == aIds[1] && proposal.Stops[1].Stop == aIds[2], "it proposes a place at the new head for each of the two stops");
+		expect(all->text() == QStringLiteral("Accept all 2") && all->isDefault() && !fix->isVisibleTo(&editor), "Accept all is the notice's default now");
+		expect(text(QStringLiteral("tourMovedFixStatus")) == "The agent proposes new places for stops 2 and 3. Nothing changes until you accept.", "the notice says what is proposed: " + text(QStringLiteral("tourMovedFixStatus")));
+		expect(text(QStringLiteral("tourMovedPlace") + id(1)) == "review.cpp:5-6 \xE2\x86\x92 review.cpp:6-7" && text(QStringLiteral("tourMovedPlace") + id(2)) == "review.cpp:8 \xE2\x86\x92 review.cpp:7", "each row says the old place and the proposed one: " + text(QStringLiteral("tourMovedPlace") + id(1)) + " / " + text(QStringLiteral("tourMovedPlace") + id(2)));
+		expect(text(QStringLiteral("tourMovedFixBefore") + id(1)) == before.Stops[1].Body && text(QStringLiteral("tourMovedFixAfter") + id(1)).starts_with("Fixture fix: this stop's code moved in the push"), "with its explanation before and after: " + text(QStringLiteral("tourMovedFixAfter") + id(1)));
+		for (const auto index : { std::size_t{ 1U }, std::size_t{ 2U } }) {
+			expect(named(QStringLiteral("tourMovedFixAccept") + id(index)) != nullptr && named(QStringLiteral("tourMovedFixAccept") + id(index))->isVisibleTo(&editor) && named(QStringLiteral("tourMovedFixDiscard") + id(index))->isVisibleTo(&editor), "each proposed stop has its own Accept and Discard");
+			expect(editor.findChild<QWidget*>(QStringLiteral("tourMovedFixCode") + id(index)) != nullptr, "and a box for the code at its proposed place");
+		}
+		expect(draft() == before, "nothing in the tour changed while the proposal waits");
+		{
+			const auto lock = std::scoped_lock{ aServer.Mutex };
+			expect(aServer.StagedWrites == writes, "and nothing was sent to GitHub");
+		}
+		expect(editor.head().PublishDisabled && editor.head().Why == "Stops 2 and 3 need a decision first.", "the update still waits on the author: " + editor.head().Why);
+		QApplication::processEvents();
+		// The code at each proposed place arrives and takes its room.
+		reach([&] {
+			auto* const code = editor.findChild<QWidget*>(QStringLiteral("tourMovedFixCode") + id(1));
+			return code != nullptr && code->isVisibleTo(&editor) && code->height() > 20;
+		},
+			  "fixed: the code at the proposed place is shown");
+		expect(window.grab().save(aRender + "-fix-proposal.png"), "the proposal's render is saved");
+		// Accept all: one edit, both stops accepted where the agent put them.
+		all->click();
+		reach([&] { return core::decide_tour_publish_blockers(draft()).Summary.empty(); }, "fixed: Accept all leaves nothing to decide");
+		expect(draft().Revision == before.Revision + 1U && draft().Stops.size() == 4U, "Accept all is one edit, and every stop is kept");
+		for (const auto index : { std::size_t{ 1U }, std::size_t{ 2U } }) {
+			const auto& stop = draft().Stops[index];
+			expect(core::tour_stop_accepted(draft(), stop) && core::needs_tour_destination(stop) && stop.Remote.has_value() && core::publication_source(stop)->Commit == aHead, "stop " + std::to_string(index + 1U) + " is accepted at the new head, still bound to its comment");
+			expect(stop.Body.starts_with("Fixture fix: ") && stop.Title == before.Stops[index].Title, "with the agent's explanation and its own title");
+		}
+		expect(core::publication_source(draft().Stops[1])->FirstLine == 5U && core::publication_source(draft().Stops[1])->LastLine == 6U && core::publication_source(draft().Stops[2])->FirstLine == 6U && core::publication_source(draft().Stops[2])->LastLine == 6U, "on the proposed lines");
+		expect(draft().Stops[0] == before.Stops[0] && draft().Stops[3] == before.Stops[3], "the stops that needed nothing are untouched");
+		reach([&] { return !editor.findChild<QWidget*>(QStringLiteral("tourMovedNotice"))->isVisibleTo(&editor) && !editor.tour_fix().Proposal; }, "fixed: the notice goes once nothing is left to decide");
+		expect(editor.head().State == core::tour_head_state::published_changed && !editor.head().PublishDisabled && editor.head().Why.empty(), "the head offers the update");
+		// One Undo takes the whole acceptance back; Redo makes it again.
+		editor.findChild<QAction*>(QStringLiteral("tourUndo"))->trigger();
+		reach([&] { return !core::decide_tour_publish_blockers(draft()).Summary.empty() && draft().Stops[1].Body == before.Stops[1].Body && draft().Stops[2].Body == before.Stops[2].Body; }, "fixed: one Undo takes both stops back");
+		editor.findChild<QAction*>(QStringLiteral("tourRedo"))->trigger();
+		reach([&] { return core::decide_tour_publish_blockers(draft()).Summary.empty() && draft().Stops[1].Body.starts_with("Fixture fix: "); }, "fixed: Redo makes the acceptance again");
+		// The update: the two stops again on their new lines, with their
+		// new words, over the comments GitHub left outdated.
+		editor.show_publication(true);
+		editor.findChild<QPushButton*>(QStringLiteral("tourPreparePublication"))->click();
+		reach([&] { return editor.findChild<QPushButton*>(QStringLiteral("tourPublish"))->isEnabled(); }, "fixed: the update previews");
+		editor.findChild<QPushButton*>(QStringLiteral("tourPublish"))->click();
+		reach([&] { return std::ranges::none_of(draft().Stops, core::needs_tour_destination) && core::tour_unpublished_changes(draft()) == 0U && draft().Retired.empty(); }, "fixed: the update is published");
+		{
+			const auto lock = std::scoped_lock{ aServer.Mutex };
+			expect(aServer.StagedCreates == 2U && aServer.StagedSubmits == 2U, "the update is one more review, submitted once");
+			expect(aServer.StagedComments.size() == 2U, "with the two stops on their new lines");
+			expect(std::ranges::all_of(aServer.StagedComments, [](const auto& aComment) { return aComment.Body.contains("Fixture fix: "); }), "and their new explanations");
+			expect(std::ranges::none_of(aServer.PreviousComments, [](const auto& aComment) { return aComment.Body.empty(); }), "no earlier comment is deleted or emptied");
+		}
+		expect(editor.head().State == core::tour_head_state::published && draft().Stops.size() == 4U, "published, with every stop kept");
+	}
+}
+
 auto main(int argc, char** argv) -> int
 {
 	QApplication qtApplication{ argc, argv };
@@ -166,8 +283,20 @@ auto main(int argc, char** argv) -> int
 	server->CliStrictCourse       = cliMode;
 	// [[BPR-2088]]. The home-open course holds the refresh that follows the
 	// publication, so Home's open is asked while it is still under way.
-	auto              delay            = std::make_shared<app::detail::github_read_delay_fixture>();
-	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true,.WindowMutationLease=!cliMode};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=true;options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";options.TourMovedCourse=mode=="moved";if(mode=="push" || mode=="moved"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
+	auto delay = std::make_shared<app::detail::github_read_delay_fixture>();
+	// [[BPR-2679]]. The fixed course asks the Fixture agent, its program
+	// given as the third argument; no real agent program is ever started.
+	const auto fixtureAgent    = mode == "fixed" && argc > 3 ? std::filesystem::path{ argv[3] } : std::filesystem::path{ };
+	const auto agentSearchRoot = std::filesystem::path{ data.path().toStdString() } / "fixture-agent-search";
+	auto       agentSearch     = std::optional<app::detail::claude_search_environment>{ };
+	if (mode == "fixed") {
+		agentSearch = fixtureAgent.empty() ? std::nullopt : e2e::stub_claude_search(agentSearchRoot, fixtureAgent);
+		if (!agentSearch) {
+			std::cerr << "usage: review_tour_publication_public_path fixed RENDER FIXTURE_AGENT\n";
+			return EXIT_FAILURE;
+		}
+	}
+	auto              make             = [&] {std::unique_ptr<app::github_application> started;bool terminal=false;auto options=app::detail::github_public_path_fixture_options{.ApplicationDataRoot=currentDataRoot,.ReviewSubmissionServer=server,.RepeatReadSessions=true,.WindowMutationLease=!cliMode};if(mode=="home-open"){options.ReadDelay=delay;options.IndependentWindowReads=true;}if(mode=="held-read"){options.ReadDelay=delay;}options.ViewerAuthors=true;options.TourDestinationRepairsCourse=mode=="repairs" || mode=="mixed" || mode=="file" || mode=="compat";options.TourPushCourse=mode=="push";options.TourMovedCourse=mode=="moved" || mode=="fixed";if(mode=="fixed"){options.ClaudeAgentExecutable=agentSearchRoot / ("claude" + fixtureAgent.extension().string());options.ClaudeSearch=agentSearch;options.FixtureAgentSession=true;}if(mode=="push" || mode=="moved" || mode=="fixed"){options.EpochPhase=app::detail::github_epoch_fixture_phase::seed;options.RepeatReadSessions=false;}cli.configure(options);auto startup=access::start(app::detail::github_public_path_fixture::profile_window_restoration_v1,options,[&](auto aResult){terminal=true;if(aResult){started=std::move(*aResult);
 }});wait([&]{return terminal && startup && startup->is_quiescent();},"publication app starts");expect(started!=nullptr,"publication startup accepted");return started; };
 	const std::string originalTemplate = "# Existing template\r\n\r\nKeep [the ticket](https://example.invalid/123) and this checklist.\r\n- [ ] Original check\r\n";
 	if (mode != "description") {
@@ -371,7 +500,10 @@ auto main(int argc, char** argv) -> int
 		// left outdated. Then the owner's second road: every stop removed, a
 		// new tour drafted and published over the earlier one, with a review
 		// already pending on GitHub said in plain words first.
-		if (mode == "moved") {
+		// [[BPR-2679]]. `fixed` is the same push, fixed by the agent: Fix 2
+		// stops with Fixture agent, its proposal for each stop, Accept all,
+		// and the update published with every stop kept.
+		if (mode == "moved" || mode == "fixed") {
 			const auto add = [&](const char* aFile, const int aFirst, const int aLast, const char* aTitle, const char* aBody) {
 				select_file(window, aFile);
 				select_range(window, core::diff_side::right, aFirst, aLast);
@@ -392,6 +524,7 @@ auto main(int argc, char** argv) -> int
 			const auto failed    = [&](const std::string& aWhat) {
 				std::cerr << "FAILED: " << aWhat << "\n  status: " << status->text().toStdString() << "\n  banner: " << shownText(QStringLiteral("tourPublicationBannerTitle")) << " | " << shownText(QStringLiteral("tourPublicationBannerWhy")) << " | " << shownText(QStringLiteral("tourPublicationBannerOnGitHub")) << '\n';
 				std::cerr << "  selected: " << (editor.selected_stop() != nullptr ? editor.selected_stop()->Id.value() : 0U) << " mode: " << static_cast<int>(editor.stop_view().Mode) << " view stop: " << editor.stop_view().Stop.value() << " stops: " << editor.shown().Draft->Stops.size() << '\n';
+				std::cerr << "  tour tab: " << window.tour_tab_shown() << " picking: " << editor.picking_lines().has_value() << " written: " << editor.stop_being_written().has_value() << " band: " << (window.tour_line_pick() != nullptr && window.tour_line_pick()->isVisibleTo(&window)) << '\n';
 			};
 			const auto reach = [&](const auto& aReady, const char* aWhat) {
 				if (!e2e::wait_until_plain(aReady, e2e::default_queue_budget)) {
@@ -449,6 +582,12 @@ auto main(int argc, char** argv) -> int
 			expect(named(QStringLiteral("tourMovedKeep") + id(2)) == nullptr && named(QStringLiteral("tourMovedPick") + id(2)) != nullptr && named(QStringLiteral("tourMovedDrop") + id(2)) != nullptr, "a removed line: pick or drop");
 			expect(!named(QStringLiteral("tourMovedFollow"))->isVisibleTo(&editor), "no press is asked for stops GitHub carries itself");
 			expect(editor.head().State == core::tour_head_state::published_changed && editor.head().PublishDisabled && editor.head().Why == "Stops 2 and 3 need a decision first.", "the head names what keeps the update back: " + editor.head().Why);
+			if (mode == "fixed") {
+				fixed_by_agent(*application, *server, ids, pushedHead, QString::fromUtf8(argv[2]));
+				shutdown(*application);
+				std::cout << "review-tour-publication:fixed:pass\n";
+				return EXIT_SUCCESS;
+			}
 			// The publication section names the stops and goes to the first.
 			editor.show_publication(true);
 			button("tourPreparePublication")->click();
@@ -465,18 +604,44 @@ auto main(int argc, char** argv) -> int
 			named(QStringLiteral("tourMovedKeep") + id(1))->click();
 			reach([&] { return core::tour_stop_accepted(draft(), draft().Stops[1]) && core::needs_tour_destination(draft().Stops[1]); }, "moved: the changed stop is kept at its new place and accepted");
 			expect(core::publication_source(draft().Stops[1])->FirstLine == 5U && core::publication_source(draft().Stops[1])->LastLine == 6U && core::publication_source(draft().Stops[1])->Commit == pushedHead, "it stands on lines 6-7 at the new head");
-			// Pick new lines: the stop opens written with its file in the code.
+			// [[BPR-2679]]. Pick new lines is a mode the window says it is
+			// in: the stop's file comes in front under a band that names the
+			// stop, says what to do and holds Use these lines and Cancel.
+			const auto bandText = [&](const char* const aName) {
+				const auto* const band  = window.tour_line_pick();
+				const auto* const value = band != nullptr ? band->findChild<QLabel*>(QString::fromLatin1(aName)) : nullptr;
+				return value != nullptr && value->isVisibleTo(&window) ? value->text().toStdString() : std::string{ };
+			};
+			const auto picking = [&] { return window.tour_line_pick() != nullptr && window.tour_line_pick()->isVisibleTo(&window); };
+			const auto before  = draft().Stops[2];
 			named(QStringLiteral("tourMovedPick") + id(2))->click();
-			// Its file comes in front, and the stop is still the one written.
-			reach([&] { return editor.stop_being_written() == ids[2]; }, "moved: Pick new lines leaves the stop written with its file in front");
+			reach([&] { return editor.stop_being_written() == ids[2] && !window.tour_tab_shown() && picking(); }, "moved: Pick new lines brings the stop's file in front, under the band that says so");
+			wait([&] { auto* const surface = window.comparison_surface(); return surface->current_context() && surface->current_context()->Key.File == core::file_identity_of("review.cpp") && !surface->geometry_pending(); }, "moved: the stop's file is the one in front");
+			expect(bandText("tourLinePickHeading") == "Picking new lines for stop 3 \xE2\x80\x9C"
+													  "A line that is removed\xE2\x80\x9D",
+				   "the band names the stop: " + bandText("tourLinePickHeading"));
+			expect(bandText("tourLinePickInstruction") == "Click a line in the code below, or drag across several, then choose Use these lines. The stop keeps its words.", "and says what to do: " + bandText("tourLinePickInstruction"));
+			expect(bandText("tourLinePickWas") == "It was at review.cpp:8, which is no longer in the file.", "and where the stop was: " + bandText("tourLinePickWas"));
+			auto* const use    = window.tour_line_pick()->use_button();
+			auto* const cancel = window.tour_line_pick()->cancel_button();
+			expect(use->isVisibleTo(&window) && cancel->isVisibleTo(&window) && cancel->text() == QStringLiteral("Cancel") && use->text() == QStringLiteral("Use these lines for stop 3"), "with its two ways out: " + use->text().toStdString());
+			expect(window.grab().save(QString::fromUtf8(argv[2]) + "-picking.png"), "the picking mode's render is saved");
+			// Cancel: back on the tour, with the stop as it was.
+			cancel->click();
+			reach([&] { return window.tour_tab_shown() && !editor.picking_lines() && editor.stop_view().Mode != core::tour_stop_view_mode::edit; }, "moved: Cancel returns to the tour with nothing written");
+			expect(draft().Stops[2] == before && !picking(), "Cancel leaves the stop as it was, and the band goes");
+			// Again, to the end: select a line, and Use these lines.
+			named(QStringLiteral("tourMovedPick") + id(2))->click();
+			reach([&] { return editor.stop_being_written() == ids[2] && !window.tour_tab_shown() && picking(); }, "moved: picking again");
 			select_file(window, "review.cpp");
+			window.comparison_surface()->left_pane()->setTextCursor(QTextCursor{ window.comparison_surface()->left_pane()->document() });
 			select_range(window, core::diff_side::right, 7, 7);
-			// What the code's menu does for "Use these lines for stop 3".
-			editor.trigger(qt::tour_editor_action::retarget_stop);
+			reach([&] { return use->isEnabled() && bandText("tourLinePickSelected") == "Selected: review.cpp:8"; }, "moved: the band says what is selected, and Use can be pressed");
+			expect(window.grab().save(QString::fromUtf8(argv[2]) + "-picked.png"), "the picked lines' render is saved");
+			use->click();
 			reach([&] { return draft().Stops[2].Mapping == core::tour_mapping::author_selected && draft().Stops[2].Mapped && draft().Stops[2].Mapped->Commit == pushedHead; }, "moved: Use these lines gives the stop lines at the new head");
-			window.open_tour_tab(core::tour_entry_point::edit_tour);
-			reach([&] { return editor.selected_stop() != nullptr && editor.selected_stop()->Id == ids[2] && editor.stop_view().Mode == core::tour_stop_view_mode::edit; }, "moved: back in the tab the stop is still written");
-			editor.findChild<QPushButton*>(QStringLiteral("tourStopSave"))->click();
+			reach([&] { return window.tour_tab_shown() && !editor.picking_lines() && !picking() && editor.stop_view().Mode != core::tour_stop_view_mode::edit && core::tour_stop_accepted(draft(), draft().Stops[2]); }, "moved: back on the tour the stop is saved and accepted on its new lines");
+			expect(draft().Stops[2].Title == before.Title && draft().Stops[2].Body == before.Body, "the stop keeps its words");
 			reach([&] { return core::decide_tour_publish_blockers(draft()).Summary.empty(); }, "moved: nothing keeps the update back");
 			saved(editor);
 			reach([&] { return !editor.findChild<QWidget*>(QStringLiteral("tourMovedNotice"))->isVisibleTo(&editor); }, "moved: the notice goes once nothing is left to decide");
@@ -496,8 +661,9 @@ auto main(int argc, char** argv) -> int
 			expect(editor.head().State == core::tour_head_state::published && shownText(QStringLiteral("tourPublicationBannerTitle")).empty(), "published, with no failure: state " + std::to_string(static_cast<int>(editor.head().State)) + " / " + editor.head().Why + " / " + shownText(QStringLiteral("tourPublicationBannerTitle")) + " / changes " + std::to_string(editor.head().Changes));
 
 			// The owner's second road: every stop removed, a new tour drafted.
-			// The trash is on each stop at rest, removes at once, and Undo
-			// brings the stop back.
+			// The trash is on each stop at rest. [[BPR-2679]]. It asks first,
+			// and Remove removes; Undo brings the stop back; a Shift-click
+			// removes without asking.
 			window.open_tour_tab();
 			const auto trash = [&]() -> QToolButton* {
 				// A card a rebuilt row left is deleted when the loop next
@@ -513,13 +679,39 @@ auto main(int argc, char** argv) -> int
 			};
 			expect(trash() != nullptr && !editor.findChild<QPushButton*>(QStringLiteral("tourStopSave"))->isVisibleTo(&editor), "a stop at rest has its trash, with no stop being written");
 			trash()->click();
-			reach([&] { return draft().Stops.size() == 3U && draft().Retired.size() == 1U; }, "moved: the trash removes a stop at once");
+			reach([&] { return editor.remove_question() != nullptr && editor.remove_question()->isVisible(); }, "moved: the trash asks before it removes");
+			expect(draft().Stops.size() == 4U && draft().Retired.empty(), "nothing is removed while it asks");
+			{
+				auto* const question = editor.remove_question();
+				auto* const keep     = question->findChild<QAction*>(QStringLiteral("tourStopRemoveKeep"));
+				expect(keep != nullptr && question->activeAction() == keep, "Keep stop is the answer under the keyboard");
+				keep->trigger();
+				question->close();
+			}
+			reach([&] { return editor.remove_question() == nullptr; }, "moved: Keep closes the question");
+			expect(draft().Stops.size() == 4U && draft().Retired.empty(), "and keeps the stop");
+			trash()->click();
+			reach([&] { return editor.remove_question() != nullptr && editor.remove_question()->isVisible(); }, "moved: the trash asks again");
+			{
+				auto* const question = editor.remove_question();
+				question->findChild<QAction*>(QStringLiteral("tourStopRemoveYes"))->trigger();
+				question->close();
+			}
+			reach([&] { return draft().Stops.size() == 3U && draft().Retired.size() == 1U; }, "moved: Remove removes the stop");
 			editor.findChild<QAction*>(QStringLiteral("tourUndo"))->trigger();
 			reach([&] { return draft().Stops.size() == 4U && draft().Retired.empty(); }, "moved: Undo brings the stop back");
 			for (auto left = std::size_t{ 4U }; left > 0U; --left) {
 				reach([&] { return trash() != nullptr; }, "moved: a stop to remove");
-				trash()->click();
-				reach([&] { return draft().Stops.size() == left - 1U; }, "moved: the stop is removed");
+				// Shift-click: at once, with no question.
+				auto* const control = trash();
+				const auto  at      = QPointF{ control->rect().center() };
+				const auto  global  = QPointF{ control->mapToGlobal(control->rect().center()) };
+				auto        press   = QMouseEvent{ QEvent::MouseButtonPress, at, global, Qt::LeftButton, Qt::LeftButton, Qt::ShiftModifier };
+				QApplication::sendEvent(control, &press);
+				auto release = QMouseEvent{ QEvent::MouseButtonRelease, at, global, Qt::LeftButton, Qt::NoButton, Qt::ShiftModifier };
+				QApplication::sendEvent(control, &release);
+				reach([&] { return draft().Stops.size() == left - 1U; }, "moved: a Shift-click removes the stop at once");
+				expect(editor.remove_question() == nullptr, "with no question");
 			}
 			expect(draft().Retired.size() == 4U && core::decide_tour_publish_blockers(draft()).Summary == "Add a stop first: an update needs at least one.", "an emptied published tour says what it needs");
 			add("review.cpp", 2, 3, "A new first stop", "Drafted again at the new head.");

@@ -4756,6 +4756,18 @@ foreach(course native compat stop conflict unsupported maintenance reconciliatio
     set_tests_properties(application_review_tour_publication_${course} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 endforeach()
 
+# [[BPR-2679]]. fixed is moved's push, fixed by the agent: Fix 2 stops with
+# Fixture agent in the notice, its proposal for each stop, Accept all as one
+# edit, and the update published with every stop kept. No real agent runs.
+if(BPR_BUILD_AGENT_INTEGRATIONS)
+    add_dependencies(test_review_tour_publication_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_review_tour_publication_fixed WINDOWS_UNCONTAINED
+        COMMAND test_review_tour_publication_public_path fixed "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-fixed" "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_review_tour_publication_fixed PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180
+        PASS_REGULAR_EXPRESSION "review-tour-publication:fixed:pass")
+endif()
+
 # [[BPR-2462]]. A tour Draft Tour has just made, on the Fixture agent,
 # publishes in one review on github.com and on GHES, its stops the drafted
 # head lines with no blob.

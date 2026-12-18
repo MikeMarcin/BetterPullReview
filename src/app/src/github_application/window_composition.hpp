@@ -204,6 +204,7 @@
 	#include "bpr/core/agent_setup.hpp"
 	#include "bpr/core/quick_ask.hpp"
 	#include "bpr/core/tour_agent_session.hpp"
+	#include "bpr/core/tour_fix_up.hpp"
 	#include "bpr/qt/agent_configuration_dialogs.hpp"
 	#include "bpr/qt/agent_launch_panel.hpp"
 	#include "bpr/qt/agent_tab_view.hpp"
@@ -1295,7 +1296,13 @@ namespace bpr::app {
 		[[nodiscard]] auto tour_anchor_files(const application::agent_run_result& aResult) const -> std::vector<core::tour_anchor_file>;
 		void               finish_tour_draft(const std::optional<core::tour_agent_run_id> aRun, const application::agent_run_result& aResult, const QString& aWords);
 		void               decide_tour_proposal(const std::size_t aIndex, const core::tour_proposal_decision aDecision, const QString& aText);
-		void               relocate_tour_proposal(const std::size_t aIndex);
+		/// [[BPR-2679]]. Fix with the agent: a turn of the whole tour's chat
+		/// that asks for each moved stop's new place, the proposal its
+		/// answer makes, and what the author decided of it.
+		void request_tour_fix();
+		void note_tour_fix_decided(const std::vector<core::tour_stop_id>& aStops, core::tour_fix_decision aDecision);
+		void present_tour_fix();
+		void relocate_tour_proposal(const std::size_t aIndex);
 		/// \brief RFC-BPR-0101 AC12, without its button. The fresh run
 		/// whose answer `aThread`'s next question starts from: core
 		/// decides (`fresh_answer_to_carry`) over the turns of the
@@ -3478,7 +3485,12 @@ namespace bpr::app {
 		[[nodiscard]] auto                                                        tour_footer_place() const -> qt::agent_footer_place;
 		void                                                                      finish_tour_footer(const application::agent_run_result& aResult);
 		std::optional<core::tour_proposal>                                        TourProposal;
-		std::shared_ptr<const std::string>                                        TourProposalOwner;
+		/// [[BPR-2679]]. What the agent proposes for the stops a push moved,
+		/// and the turn that was asked for it while it runs or once it ended
+		/// without a proposal.
+		std::optional<core::tour_fix_proposal> TourFix;
+		std::optional<core::tour_agent_run_id> TourFixRun;
+		std::shared_ptr<const std::string>     TourProposalOwner;
 		/// [[BPR-2138]]. Draft Tour's first draft runs fresh; its answer
 		/// seeds the whole-tour conversation's next turn, and is the answer
 		/// of the run named here.

@@ -39,7 +39,9 @@ namespace bpr::application {
 			, Publish{ std::move(aPublish) }
 		{ }
 		std::vector<core::tour_code_destination> Sources;
-		void                                     notify()
+		/// [[BPR-2679]]. The after sides of the comparisons observed.
+		std::vector<core::tour_fix_ground> Compared;
+		void                               notify()
 		{
 			State.CanUndo   = !Undo.empty();
 			State.CanRedo   = !Redo.empty();
@@ -531,6 +533,15 @@ namespace bpr::application {
 		if (self.Closing || self.State.Loading || !self.State.Draft) {
 			return;
 		}
+		// [[BPR-2679]]. The after side, as a file this comparison has at its
+		// commit: a stop the agent places there is placed in this comparison.
+		if (const auto digest = aIndex.diff().Alignment.Digest; digest.valid() && core::valid(aRight) && aRight.Side == core::diff_side::right) {
+			std::erase_if(self.Compared, [&](const core::tour_fix_ground& aGround) { return aGround.Commit == aRight.Commit && aGround.Path == aRight.Path; });
+			if (self.Compared.size() >= core::maximum_tour_stops) {
+				self.Compared.erase(self.Compared.begin());
+			}
+			self.Compared.push_back({ .Commit = aRight.Commit, .Path = aRight.Path, .Blob = aRight.Blob, .Comparison = digest });
+		}
 		auto basis = *self.State.Draft;
 		// A historical stop may be added while the tour already names today's head.
 		// The comparison observes that head even when no push has occurred.
@@ -540,6 +551,8 @@ namespace bpr::application {
 		self.adopt_observation(std::move(mapped));
 		self.notify();
 	}
+
+	auto review_tour_host::compared_files() const -> std::vector<core::tour_fix_ground> { return Implementation->Compared; }
 
 	void review_tour_host::observe_publication(core::review_tour aPublished)
 	{

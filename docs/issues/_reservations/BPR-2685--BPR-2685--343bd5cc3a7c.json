@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2685"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "tour-moved-v1 fixture serves the reread after a tour update",
+  "created": "2026-12-18T19:55:28.953386+00:00",
+  "base": "4bebf83794c5faa4541d3d2a97b94bbfcc10abbd"
+}
