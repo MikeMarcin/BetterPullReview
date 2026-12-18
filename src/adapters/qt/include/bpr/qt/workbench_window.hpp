@@ -168,6 +168,7 @@ namespace bpr::core {
 
 namespace bpr::qt {
 	class author_source_notice_view;
+	class tour_line_pick_band;
 	class compose_review_sheet;
 	class report_page_find;
 	namespace detail {
@@ -2131,6 +2132,17 @@ namespace bpr::qt {
 		/// \brief [[BPR-2677]]. The notice over Author's diff, shown only
 		/// while the diff is not current, for courses.
 		[[nodiscard]] auto author_source_notice() const noexcept -> qt::author_source_notice_view* { return AuthorSource; }
+		/// \brief [[BPR-2679]]. The band that says a tour stop's lines are
+		/// being picked; null until the mode was first entered.
+		[[nodiscard]] auto tour_line_pick() const noexcept -> qt::tour_line_pick_band* { return TourLinePick; }
+		/// \brief [[BPR-2679]]. Where the code's selection is in the pull
+		/// request, as a place a tour stop can take; nothing when no line
+		/// that can take one is selected. The host knows; the window asks
+		/// while a stop's lines are picked.
+		void set_tour_line_pick_source(std::function<std::optional<core::tour_code_destination>()> aSelection);
+		/// \brief [[BPR-2679]]. The selection or the tab in front changed:
+		/// the picking band follows.
+		void refresh_tour_line_pick() { present_tour_line_pick(); }
 		/// \brief Asks the leave guard, when there is one: whether the window
 		/// may be left now; `aThen` leaves later, after a chosen Save.
 		[[nodiscard]] auto may_leave(std::function<void()> aThen = { }) -> bool;
@@ -4198,6 +4210,16 @@ namespace bpr::qt {
 		[[nodiscard]] auto local_disk_shown() const -> bool;
 		void               build_author_source();
 		void               present_author_source();
+		/// [[BPR-2679]]. The band over the code while a tour stop's new lines
+		/// are picked (`review_tour_editor::picking_lines`): which stop, what
+		/// to do, what is selected, Use these lines and Cancel, in
+		/// `core::plan_tour_line_pick`'s words. The host says where the
+		/// code's selection is in the pull request.
+		qt::tour_line_pick_band*                                    TourLinePick = nullptr;
+		std::function<std::optional<core::tour_code_destination>()> TourLinePickSource;
+		void                                                        build_tour_line_pick();
+		void                                                        present_tour_line_pick();
+		void                                                        use_tour_line_pick();
 		/// Home variant 1: the Open row, where Prepare Pull Request… stands.
 		QHBoxLayout*                                     HomePrepareSlot           = nullptr;
 		bool                                             LocalDraftShown           = false;

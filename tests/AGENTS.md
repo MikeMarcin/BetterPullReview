@@ -54,7 +54,15 @@ Tests are direct evidence, not naming evidence.
   pushes through the author's own Git rather than the application's GitHub
   connection, so the publication grant does not cover it: by hand and opt-in
   as well, it pushes one disposable `bpr-winauthor-*` branch to BPR-Test and
-  always deletes it again.
+  always deletes it again. `tests/end_to_end/tour_update_live_course.py`
+  ([[BPR-2679]]) is the same kind: by hand and opt-in, it runs no application
+  and writes only through `gh` as the active account. It opens one
+  disposable `bpr-tour-update-*` pull request on BPR-Test, pushes the
+  `tour-moved-v1` fixture's change to it and reads back what GitHub did to
+  the tour's comments; `rehearse` does all of that alone with stand-in
+  comments and always closes what it opened, and `open`, `push`, `check` and
+  `close` stand around the author publishing and updating a tour from a
+  `freeze --live` build.
 - A scratch root in the system temporary directory is made by the test at a
   random name, only if nothing is at that name, owner-private, and removed
   only by the test that made it: `mkdtemp`, `QTemporaryDir`, the SQLite

@@ -3,6 +3,7 @@
 #include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/core/tour_agent_session.hpp"
+#include "bpr/core/tour_fix_up.hpp"
 #include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_publication_head.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
@@ -101,6 +102,23 @@ namespace bpr::qt {
 		std::uint32_t StopLast  = 1U;
 	};
 
+	/// \brief [[BPR-2679]]. Fix with the agent, as the moved notice shows it:
+	/// the agent that would be asked, whether its turn runs, the proposal its
+	/// answer made, or the sentence for a turn that ended without one. The
+	/// window hands it over; the tab decides nothing of it.
+	struct tour_fix_view
+	{
+		QString                                Agent;
+		bool                                   Running = false;
+		std::optional<core::tour_fix_proposal> Proposal;
+		QString                                Ended;
+		/// The code at each proposed place, as a link the tab's reader shows
+		/// in a box: one a stop of `Proposal->Stops`, in their order, at the
+		/// head the proposal is for. Empty where the window has none.
+		std::vector<std::string> Code;
+		auto                     operator==(const tour_fix_view&) const -> bool = default;
+	};
+
 	/// \brief RFC-BPR-0110 as amended (owner, 2026-11-13: "stick with the PR
 	/// view and just augment it"). A local draft's tour in this panel: why a
 	/// yellow stop is yellow, and where its lines are, in the draft's own
@@ -139,6 +157,29 @@ namespace bpr::qt {
 		/// whose fields are open in the tour's tab, or were when the tab was
 		/// left for the code. The code's menu offers its lines to it.
 		[[nodiscard]] auto stop_being_written() const -> std::optional<core::tour_stop_id>;
+		/// \brief [[BPR-2679]]. The stop whose new lines are being picked in
+		/// the code: set by Pick new lines, and over when its lines are used,
+		/// the pick is cancelled or the stop's edit ends. The window shows the
+		/// mode over the code while this names a stop.
+		[[nodiscard]] auto picking_lines() const -> std::optional<core::tour_stop_id>;
+		/// \brief [[BPR-2679]]. Cancel in the picking mode: the stop is left
+		/// as it was before Pick new lines.
+		void cancel_line_pick();
+		/// \brief [[BPR-2679]]. The lines were used: the mode is over and the
+		/// stop stays open, written, with its new lines.
+		void finish_line_pick();
+		/// \brief Called when `picking_lines` changes.
+		void set_line_pick_observer(std::function<void()> aObserver) { LinePickObserver = std::move(aObserver); }
+		/// \brief [[BPR-2679]]. Fix with the agent in the moved notice: asks
+		/// for the fix, and tells of the stops the author accepted or
+		/// discarded (the accept's edit itself goes through `set_dispatch`).
+		void               set_tour_fix_dispatch(std::function<void()> aStart, std::function<void(const std::vector<core::tour_stop_id>&, core::tour_fix_decision)> aDecided);
+		void               present_tour_fix(tour_fix_view aView);
+		[[nodiscard]] auto tour_fix() const noexcept -> const tour_fix_view& { return FixView; }
+		/// \brief [[BPR-2679]]. The question a trash asks before it removes,
+		/// while it is open; null otherwise. Its actions are
+		/// `tourStopRemoveYes` and `tourStopRemoveKeep`.
+		[[nodiscard]] auto remove_question() const -> QMenu*;
 		/// \brief RFC-BPR-0133. Brings the open stop's card into view in the
 		/// tour's tab.
 		void reveal_open_stop();
@@ -686,9 +727,35 @@ namespace bpr::qt {
 		QPushButton*                           UseLines   = nullptr;
 		QAction*                               Retarget   = nullptr;
 		/// [[BPR-1936]]. The card's trash, and the stop menu its card and row share.
-		/// [[BPR-2676]]. It removes at once, written or at rest: Undo brings
-		/// the stop back, so nothing is asked first.
+		/// [[BPR-2679]]. It asks first, and a Shift-click removes at once; it
+		/// is the first of the stop's actions, written or at rest, so it is
+		/// in one place on every stop.
 		QToolButton* RemoveStop = nullptr;
+		/// [[BPR-2679]]. The question a trash or Drop stop asks, anchored at
+		/// the control that was pressed.
+		QPointer<QMenu> RemoveQuestion;
+		void            ask_remove_stop(core::tour_stop_id aStop, QWidget* aAnchor, bool aShiftHeld);
+		/// [[BPR-2679]]. Picking a stop's new lines in the code.
+		core::tour_stop_id PickingStop;
+		/// Pick new lines opened the stop to be written; it was at rest
+		/// before, and reads again when the pick ends.
+		bool                  PickOpenedStop = false;
+		std::function<void()> LinePickObserver;
+		void                  set_picking(core::tour_stop_id aStop);
+		/// [[BPR-2679]]. Fix with the agent: its button, Stop and line in the
+		/// moved notice, Accept all, and what the window last handed over.
+		tour_fix_view FixView;
+		bool          FixDirty       = false;
+		QPushButton*  MovedFix       = nullptr;
+		QPushButton*  MovedFixStop   = nullptr;
+		QPushButton*  MovedFixAll    = nullptr;
+		QLabel*       MovedFixStatus = nullptr;
+		/// The readers that show the code at each proposed place; they take
+		/// snippets as every reader of the tab does.
+		std::vector<QPointer<markdown_body_view>>                                            MovedFixCode;
+		std::function<void()>                                                                TourFixStart;
+		std::function<void(const std::vector<core::tour_stop_id>&, core::tour_fix_decision)> TourFixDecided;
+		void                                                                                 decide_fix(const std::vector<core::tour_stop_id>& aStops, core::tour_fix_decision aDecision);
 		/// [[BPR-2676]]. The open stop's Keep at its new place and Pick new
 		/// lines, beside Accept and the trash, after its pull request moved.
 		QPushButton* StopKeepHere  = nullptr;

@@ -216,7 +216,12 @@ namespace bpr::application {
 					  "- order: every stop's number once, in the new reading order, or an empty list to keep it.\n"
 					  "- focus: when the author asks the tour to focus on something, a short phrase naming it (it is remembered for later turns); otherwise an empty string. "
 					  "When focus in the evidence is set, favour stops there.\n"
-					  "A stop number names at most one of remove_stops, merge_stops and split_stops.\n"
+					  // [[BPR-2679]], owner 2026-12-18: "there's no agentic way to fix
+					  // up the tour which is what I really want most of the time."
+					  "- move_stops: only after a push moved the tour's code, for a stop of tour_so_far whose after_push is changed or gone: its number, the path and the one-based head lines "
+					  "where its code is at the pull request's current head, which you have read there, and its explanation as it should read at that place, or an empty string to keep its words. "
+					  "Leave out a stop whose code is gone for good and say so in reply; the author picks its lines or drops it. Otherwise an empty list.\n"
+					  "A stop number names at most one of remove_stops, merge_stops, split_stops and move_stops.\n"
 					  // [[BPR-1937]], owner 2026-11-08: a plan for 8 stops given in words
 					  // or refused left the earlier 10-stop plan to be applied.
 					  "waiting_revision is the plan you proposed earlier that the author has not accepted yet, by tour_so_far's numbers now. "
@@ -233,7 +238,8 @@ namespace bpr::application {
 					  "Answer with exactly one JSON object and nothing else, in this schema:\n"
 					  "{\"schema\":\"bpr.tour-revise.v2\",\"reply\":string,\"stops\":[{\"path\":string,\"first_line\":integer,\"last_line\":integer,\"title\":string,\"explanation\":string}],"
 					  "\"stop_texts\":[{\"stop\":integer,\"explanation\":string}],\"remove_stops\":[integer],\"merge_stops\":[{\"stops\":[integer],\"title\":string,\"explanation\":string}],"
-					  "\"split_stops\":[{\"stop\":integer,\"into\":[{\"path\":string,\"first_line\":integer,\"last_line\":integer,\"title\":string,\"explanation\":string}]}],\"order\":[integer],\"focus\":string,\"replace_waiting_stops\":boolean}\n";
+					  "\"split_stops\":[{\"stop\":integer,\"into\":[{\"path\":string,\"first_line\":integer,\"last_line\":integer,\"title\":string,\"explanation\":string}]}],\"order\":[integer],\"focus\":string,\"replace_waiting_stops\":boolean,"
+					  "\"move_stops\":[{\"stop\":integer,\"path\":string,\"first_line\":integer,\"last_line\":integer,\"explanation\":string}]}\n";
 		}
 		prompt += tour_agent_guide();
 		prompt += "A new stop's path is one of the pull request's files and its lines are one-based head lines you have read, preferably wholly inside one of the file's changed_lines.\n";
@@ -399,9 +405,13 @@ namespace bpr::application {
 		}
 		static constexpr auto keys       = std::array<std::string_view, 4>{ "schema", "reply", "stops", "stop_texts" };
 		static constexpr auto reviseKeys = std::array<std::string_view, 10>{ "schema", "reply", "stops", "stop_texts", "remove_stops", "merge_stops", "split_stops", "order", "focus", "replace_waiting_stops" };
-		const auto            schema     = string_of(*root, "schema", 64U);
-		const auto            revise     = schema && *schema == tour_revise_schema;
-		if (!schema || (revise ? !core::has_exactly(*root, reviseKeys) : (!core::has_exactly(*root, keys) || *schema != tour_ask_schema))) {
+		// [[BPR-2679]]. A revision may also place stops a push moved; an answer
+		// without the member is one from before it was asked for.
+		static constexpr auto reviseMoveKeys = std::array<std::string_view, 11>{ "schema", "reply", "stops", "stop_texts", "remove_stops", "merge_stops", "split_stops", "order", "focus", "replace_waiting_stops", "move_stops" };
+		const auto            schema         = string_of(*root, "schema", 64U);
+		const auto            revise         = schema && *schema == tour_revise_schema;
+		const auto            moving         = revise && core::find_member(*root, "move_stops") != nullptr;
+		if (!schema || (revise ? !core::has_exactly(*root, moving ? std::span<const std::string_view>{ reviseMoveKeys } : std::span<const std::string_view>{ reviseKeys }) : (!core::has_exactly(*root, keys) || *schema != tour_ask_schema))) {
 			return std::nullopt;
 		}
 		auto        reply    = string_of(*root, "reply", core::maximum_tour_reply_bytes);
@@ -514,6 +524,30 @@ namespace bpr::application {
 			revision.Splits.push_back({ *stop, std::move(pieces) });
 		}
 		answer.Revision = std::move(revision);
+		if (moving) {
+			// [[BPR-2679]]. Read as written; the core checks every place
+			// against the tour and the pull request (`core::propose_tour_fix`).
+			const auto*           moves    = array_of(*root, "move_stops");
+			static constexpr auto moveKeys = std::array<std::string_view, 5>{ "stop", "path", "first_line", "last_line", "explanation" };
+			if (moves == nullptr || moves->size() > core::maximum_tour_stops) {
+				return std::nullopt;
+			}
+			for (const auto& element : *moves) {
+				const auto* move = std::get_if<cycle_json_value::object>(&element.Value);
+				if (move == nullptr || !core::has_exactly(*move, moveKeys)) {
+					return std::nullopt;
+				}
+				const auto stop = count_of(*move, "stop"), first = count_of(*move, "first_line"), last = count_of(*move, "last_line");
+				auto       path = string_of(*move, "path", core::maximum_tour_path_bytes), body = string_of(*move, "explanation", maximum_ask_body_bytes);
+				if (!stop || !first || !last || !path || !body) {
+					return std::nullopt;
+				}
+				if (path->starts_with("./")) {
+					path->erase(0U, 2U);
+				}
+				answer.Moves.push_back(core::proposed_stop_move{ .Stop = *stop, .Path = std::move(*path), .FirstLine = *first, .LastLine = *last, .Explanation = std::move(*body) });
+			}
+		}
 		return answer;
 	}
 }

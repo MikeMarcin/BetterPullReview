@@ -5033,8 +5033,28 @@ function(bpr_verify_app_source_tree app_source_root)
     # the staged publication's requests, order, journal, grant, provider,
     # credential and transport are unchanged; the other two digests are
     # unchanged.
+    # [[BPR-2679]] reseal over BPR-2676. window_tours.cpp sends the moved
+    # notice's Fix as a turn of the whole tour's chat (request_tour_fix: the
+    # question is the core's, plan_tour_fix_request), builds the agent's
+    # move_stops into a proposal when that turn ends (core::propose_tour_fix,
+    # grounded on the comparisons review_tour_host::compared_files holds),
+    # keeps the proposal as window state for one head, and hands the tab what
+    # to show with a permalink to each proposed place (present_tour_fix,
+    # note_tour_fix_decided). window_construction.cpp gives the window what
+    # the selected lines are as a place in the pull request for the picking
+    # band (set_tour_line_pick_source), wires the Fix (set_tour_fix_dispatch)
+    # and presents it again when the agent picker changes.
+    # window_composition.hpp declares these and the two members (TourFix,
+    # TourFixRun). main.cpp's tests-on BPR_ATTENDED_TOUR_UPDATE check answers
+    # the trash's question, and with the value "fix" takes the agent's way
+    # (Fix, Accept all, Publish update; ATTENDED_TOUR_FIX_PUBLISHED). No new
+    # write is sent: a fix is an ordinary whole-tour ask turn through the
+    # existing agent session, accepting one is the tab's own restore command,
+    # and the staged publication's requests, order, journal, grant, provider,
+    # credential and transport are unchanged; the other two digests are
+    # unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "1e1eedda8ac4665f8f039c25b118e3a7d8beaecdd7efe4e88e78837bbe453246"
+        "619268e53c5567ecc8b950f79145a00a83353ddd191d99164f625304ef0c3ea0"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

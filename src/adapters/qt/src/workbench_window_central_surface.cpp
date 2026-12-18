@@ -1194,6 +1194,9 @@ namespace bpr::qt {
 				// suggestions name the selected lines; read once the gesture
 				// has settled (owner look v006).
 				schedule_agent_suggestions();
+				// [[BPR-2679]]. While a tour stop's lines are picked, the band
+				// over the code says what is selected for it.
+				present_tour_line_pick();
 				if (ConversationPanel == nullptr || ComparisonSurface == nullptr) {
 					return;
 				}

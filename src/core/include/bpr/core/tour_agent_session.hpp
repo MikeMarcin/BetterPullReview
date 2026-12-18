@@ -886,6 +886,20 @@ namespace bpr::core {
 		std::string Explanation;
 		auto        operator==(const proposed_stop_text&) const -> bool = default;
 	};
+	/// \brief [[BPR-2679]]. A new place for stop `Stop` (one-based, as the tour
+	/// so far numbered it) at the pull request's current head: one-based lines
+	/// of a head file, and its explanation there. A blank explanation keeps
+	/// the stop's words. Only a whole-tour turn answers with one, after a push
+	/// moved the tour's code (`bpr/core/tour_fix_up.hpp` checks and proposes it).
+	struct proposed_stop_move
+	{
+		std::size_t   Stop = 0U;
+		std::string   Path;
+		std::uint32_t FirstLine = 0U;
+		std::uint32_t LastLine  = 0U;
+		std::string   Explanation;
+		auto          operator==(const proposed_stop_move&) const -> bool = default;
+	};
 	/// \brief An ask turn's answer, as decoded: the reply, and any change it
 	/// proposes. Nothing here is checked yet.
 	/// \brief [[BPR-1930]]. Stops of the tour (one-based) to make one.
@@ -926,7 +940,10 @@ namespace bpr::core {
 		std::vector<proposed_stop_text> StopTexts;
 		/// [[BPR-1930]]. Only a whole-tour turn answers with one.
 		std::optional<tour_revision> Revision;
-		auto                         operator==(const tour_ask_answer&) const -> bool = default;
+		/// [[BPR-2679]]. New places for stops a push moved; only a whole-tour
+		/// turn answers with them.
+		std::vector<proposed_stop_move> Moves;
+		auto                            operator==(const tour_ask_answer&) const -> bool = default;
 	};
 	/// \brief The proposal an ask turn makes: as `propose_tour` for new
 	/// stops, then a `stop_text` item for each

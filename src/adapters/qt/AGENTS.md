@@ -309,6 +309,28 @@ themes, rendering mechanics, and event translation.
   the keyboard from it. Never hide or delete a card's focused control before
   taking the keyboard from it: Qt hands it to the next control and the
   scroll area follows.
+- A moved tour's notice, its trash and its picking mode ([[BPR-2679]];
+  owner, 2026-12-18: Pick new lines "landed on a diff with no guidance on
+  what to do", "Delete should ask for confirmation, with Shift bypassing
+  it"). Every word and decision is `bpr/core/tour_fix_up.hpp`'s: which stops
+  Fix with the agent asks about, the proposal and what may be accepted, the
+  remove question and whether a press asks, the picking band's words and
+  whether Use can be pressed. Do not word any of these in Qt. A stop's trash
+  is `trash_icon_button`, the first control of the stop's actions on every
+  stop, and it goes through `ask_remove_stop`; do not connect a trash or a
+  Drop stop to `remove_stop` directly, and do not move the trash by a stop's
+  state. The question is a non-modal `QMenu` at the control pressed
+  (`remove_question()`); a test answers it by triggering `tourStopRemoveYes`
+  or `tourStopRemoveKeep`, and sends a real Shift mouse press to bypass it.
+  The band over the code is `tour_line_pick_band`, placed by
+  `workbench_window_tour_line_pick.cpp` while `picking_lines()` names a stop
+  and the code is in front; ending a pick goes through `finish_line_pick` or
+  `cancel_line_pick`, which work whether or not the tour's tab is back in
+  front yet. A reader that shows code from a permalink joins `readers()` (or
+  it never receives its snippet) and is held by a host that follows its
+  height (`reader_host`). A word-wrapped label takes its size policy before
+  `setWordWrap(true)`: a policy set after clears the height-for-width the
+  wrap set, and the label is laid out at its unwrapped hint.
 - Author's Edit view numbers its lines and finds and replaces in its file
   ([[BPR-2672]]; owner, 2026-12-18: "edit file on disk doesn't have line
   numbers. Doesn't have find and replace or just find in file").

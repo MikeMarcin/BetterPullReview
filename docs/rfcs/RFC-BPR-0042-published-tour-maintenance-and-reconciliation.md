@@ -145,6 +145,20 @@ to update non-atomic."
   hold comments the author has not sent.
 - **A GitHub tour to load is named in words** ("Tour by octo, 7 stops"),
   not by GitHub's node ID of its comment.
+- **A stop the agent placed is published as a stop the author placed**
+  ([[BPR-2679]]). An accepted fix leaves the stop exactly as Use these lines
+  does (the author's choice of lines at the new head, where it was published
+  still known), so the update publishes it again by Retarget, with its new
+  explanation, and its earlier comment gains "Continued at replacement
+  stop". Nothing new is written to GitHub by proposing or accepting a fix;
+  only Publish update writes.
+- **Checked against GitHub itself.** `tests/end_to_end/tour_update_live_course.py`
+  is a hand-run course on the designated test repository: it opens a pull
+  request, and after the author has published a tour from a `freeze --live`
+  build it pushes a commit that moves, edits and removes the toured lines and
+  reads back what GitHub did to the tour's comments; after the author's
+  update it checks that the earlier comments stayed and the new ones stand
+  on the new lines. It is not a `ctest` row and never runs unattended.
 
 ## Persistence and privacy
 

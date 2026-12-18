@@ -349,6 +349,61 @@ drawer."
   first of them to go to. RFC-BPR-0099's amendment of the same date says
   where it is shown.
 
+### Owner amendment (2026-12-18, later): fixed by the agent or by hand
+
+The owner, the same day, on [[BPR-2676]]'s look ([[BPR-2679]]): Pick new
+lines "landed on a diff with no guidance on what to do"; "there is no agentic
+way to fix up the tour, which is what I want most of the time"; the trash
+"should sit in a consistent place so deleting several stops needs no
+hunting"; and "Delete should ask for confirmation, with Shift bypassing it;
+otherwise a stop is too easy to delete by accident."
+
+- **Fix with the agent.** The notice leads with one action, worded by the
+  core (`plan_tour_fix_request`): "Fix 2 stops with Claude". It asks the
+  whole tour's chat where each listed stop's code is at the new head and what
+  its explanation should say there. The answer is a proposal, shown in the
+  notice on each stop's own row: where the stop was, the place proposed, the
+  code at that place at the new head, and the stop's explanation as it is and
+  as it would be. Each row has **Accept** and **Discard**; **Accept all N**
+  accepts every row at once. Nothing in the tour changes and nothing is sent
+  to GitHub until the author accepts. Accept, for one stop or for all, is one
+  edit that one Undo takes back.
+- **Accepting a proposed fix is the author's own acceptance.** The owner's
+  explicit Accept on a proposal row that shows the old place, the new place,
+  the new code and the explanation before and after counts as the author's
+  own acceptance of that stop, as Keep on these lines does. Accept all is the
+  same act on every row shown. This is the one place a press on something an
+  agent proposed accepts a stop without a second press, and it is so because
+  the row holds everything Accept is an act upon; "No agent can accept a
+  stop" stands, and Apply all on a revision of the whole tour still accepts
+  none.
+- **Where an accepted fix puts a stop.** A stop takes the proposed lines as
+  the author's choice of lines, exactly as Use these lines leaves it, so a
+  published stop is published again there by RFC-BPR-0042's Retarget and its
+  earlier comment stays. Those lines are lines of a comparison the
+  application made with the new head; the core never makes one up. A
+  published stop the agent places in a file that has not been compared says
+  so and keeps its own choices. A place outside the pull request's head
+  files, or no answer for a stop, likewise leaves that stop to the author.
+- **Picking new lines is a mode the window says it is in.** Pick new lines
+  brings the stop's file in front under a band over the code: which stop,
+  where it was, what to do ("Click a line in the code below, or drag across
+  several, then choose Use these lines. The stop keeps its words."), what is
+  selected now, **Use these lines for stop N** and **Cancel**. Use puts the
+  stop on those lines, returns to the tour and saves the stop, which accepts
+  it as Save does. Cancel returns to the tour with the stop as it was. The
+  code's menu still offers the lines to the stop.
+- **The trash leads.** On every stop, written or at rest, the trash is the
+  first of the stop's actions, so the trashes of a tour stand in one column.
+- **The trash asks; Shift does not.** This replaces "Remove at rest, undone
+  rather than confirmed" above. A click on a trash, or on Drop stop, asks at
+  the control pressed: "Remove stop 3 “Title”?", what stays on GitHub and how
+  to take it back, **Remove stop 3** and **Keep stop**, with Keep under the
+  keyboard and Escape keeping. A Shift-click removes at once. While Shift is
+  held with the pointer or the keyboard on a trash it turns the danger red
+  and its tooltip says a click will not ask. Undo still brings a removed stop
+  back.
+
 ## Acceptance criteria
 
 - **AC01:** Each listed way of arriving at a stop, including choosing the
