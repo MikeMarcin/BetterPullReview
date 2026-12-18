@@ -156,4 +156,6 @@ Runs (dev Debug, macOS): `qt_local_edit_find_scale_100`, `_125` and `_200`,
 pane's and the report's Find courses, the author desktop course, the shortcut
 catalogue's check, the composition contract's source inventory, the
 architecture gate and the documentation gate. Not run: the whole suite,
-Windows and Linux. The owner's look is prepared and not yet answered.
+Windows and Linux. The owner's look is prepared and not yet answered
+(attended session `53df6e8bf2145e781affb79aa054e973`; the card has its state
+directory and frozen root).
