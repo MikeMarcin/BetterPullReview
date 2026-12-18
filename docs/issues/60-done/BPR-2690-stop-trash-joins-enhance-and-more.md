@@ -127,3 +127,7 @@ own.
   `qt_tour_head_update_view --render` from the same editor source; the
   reference is the owner's own screenshot of the trash from the BPR-2687
   verdict.
+
+## Owner verdict
+
+Attended session `a218f4d4c2f7498b2b85f909e8775edd` (state `~/.mask/attended-review/owner-review-20261218-bpr2690-stop-right-group-v001`), handed back 2026-12-18. Both candidates accepted: `trash-right-group`, `three-alike`. Host stopped; frozen root removed.
