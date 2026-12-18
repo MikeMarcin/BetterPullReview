@@ -1229,6 +1229,10 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     "application_feedback_implement_look_answer": "unmeasured (registered on macOS)",
     "application_feedback_implement_look_answered": "unmeasured (registered on macOS)",
     "application_feedback_implement_look_undecided": "unmeasured (registered on macOS)",
+    # [[BPR-2688]]. The Feedback looks' checks, which quit from every field.
+    "application_feedback_evaluation_look_items": "unmeasured (registered on macOS)",
+    "application_feedback_evaluation_look_iterated": "unmeasured (registered on macOS)",
+    "application_feedback_result_look_iterated": "unmeasured (registered on macOS)",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

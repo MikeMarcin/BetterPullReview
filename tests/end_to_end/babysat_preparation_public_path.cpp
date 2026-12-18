@@ -22,6 +22,7 @@
 
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "agent_setup_ready.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/babysitting_preparation.hpp"
@@ -304,6 +305,7 @@ auto main(int argc, char** argv) -> int
 			}
 			std::cout << "ATTENDED_REVIEWED_" << sample << std::endl;
 			if (argc == 7) {
+				e2e::let_the_look_quit(window);
 				return QApplication::exec();
 			}
 			if (sample == "report") {

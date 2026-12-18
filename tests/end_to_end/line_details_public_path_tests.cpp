@@ -25,6 +25,7 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/window_system_mouse.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/line_details_pane.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
@@ -232,6 +233,7 @@ namespace {
 		if (attended) {
 			std::cout << "LINE_DETAILS_ATTENDED_READY source=synthetic fixture=line-details-v1 file=src/report/query.cpp line=6\n"
 					  << std::flush;
+			e2e::let_the_look_quit(window);
 			const auto result = QApplication::exec();
 			application->begin_shutdown();
 			wait_for([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");
