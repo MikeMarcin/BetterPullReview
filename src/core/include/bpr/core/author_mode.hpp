@@ -76,16 +76,29 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(author_mode aMode) noexcept -> std::string_view;
 
-	/// \brief The mode a window opens a pull request or local draft in.
+	/// \brief The mode a window opens a local draft in.
 	///
-	/// \details The owner's accepted default: a local draft and a draft pull
-	/// request the viewer owns open in Author; an open pull request the viewer
-	/// owns, and anyone else's, open as the window's own setting says
-	/// (`aOtherwise`, Overview by default). After that the window reopens in
-	/// the mode it was left in (`aLeftIn`), unless that mode is Author and
-	/// Author is no longer offered. A local draft has no Discuss until its
-	/// pull request exists, so a draft left there opens in Author.
+	/// \details The owner's accepted default: a local draft (linked to its
+	/// pull request or not) opens in Author, the mode it was shown for;
+	/// otherwise as `aOtherwise` says. After that the window reopens it in the
+	/// mode it was left in (`aLeftIn`), unless that mode is Author and Author
+	/// is no longer offered. A local draft has no Discuss until its pull
+	/// request exists, so a draft left there opens in Author. [[BPR-2689]]: a
+	/// pull request read from GitHub does not come here; it opens as the
+	/// window's setting says (`pull_request_opening_mode`).
 	[[nodiscard]] auto opening_mode(std::optional<author_case> aCase, std::optional<author_mode> aLeftIn, author_mode aOtherwise) noexcept -> author_mode;
+
+	/// \brief [[BPR-2689]]. The mode a pull request read from GitHub opens
+	/// in, once the window knows whether it is the viewer's.
+	///
+	/// \details The owner, 2026-12-18: "I think we should stop automatically
+	/// switching to author mode when loading a PR where it's available" and
+	/// "there's already a setting for opening in review that doesn't include
+	/// author ... author probably belongs there in the settings". The pull
+	/// request opens in the setting's mode (`aSetting`, already resolved for
+	/// Last used); Author only when the setting says Author and Author is
+	/// offered (`aCase`), and Overview when it says Author but is not.
+	[[nodiscard]] auto pull_request_opening_mode(std::optional<author_case> aCase, author_mode aSetting) noexcept -> author_mode;
 
 	/// \brief [[BPR-2652]]. Why Discuss is not offered where a window
 	/// stands, or none: it is offered.

@@ -33,6 +33,16 @@ namespace bpr::adapters::github::detail {
 		[[nodiscard]] auto pending_tours(std::stop_token aStop = { }) -> std::expected<std::vector<application::staged_review_plan>, application::review_mutation_failure>;
 		[[nodiscard]] auto publish_tour(const application::staged_review_plan& aPlan, std::stop_token aStop = { }, application::staged_child_authorizer aAuthorize = { }) -> application::staged_publication_result;
 		[[nodiscard]] auto reconcile_tour(const application::staged_review_plan& aPlan, std::stop_token aStop = { }) -> application::staged_publication_result;
+		/// \brief [[BPR-2680]]. Submits as a comment review, or deletes, the
+		/// account's own pending review `aReview` that `publish_tour` found
+		/// in the way of `aPlan`. It reads the review again first: one no
+		/// longer pending is `gone`; one that is not what `aReview` says (a
+		/// comment added since, another review in its place) is `changed`,
+		/// and nothing is sent. `aAuthorize` is asked once, immediately
+		/// before the write. An answer that is not a clean success is settled
+		/// by reading the review list again. The review's own state on GitHub
+		/// is the record: no journal row is kept, and repeating is safe.
+		[[nodiscard]] auto settle_leftover_review(const application::staged_review_plan& aPlan, const application::staged_leftover_review& aReview, core::leftover_review_choice aChoice, std::stop_token aStop = { }, std::function<bool()> aAuthorize = { }) -> application::staged_leftover_result;
 
 	private:
 		struct staged_read_failure
@@ -125,7 +135,18 @@ namespace bpr::adapters::github::detail {
 		/// \brief [[BPR-1367]]. Every page of the pull request's review comment
 		/// collection, at most `maximum_review_comment_collection_pages`.
 		[[nodiscard]] auto observe_comment_collection(std::stop_token aStop, std::optional<staged_read_failure>* aReadFailure = nullptr) -> review_mutation_parse_result<std::vector<review_comment_collection_entry>>;
-		[[nodiscard]] auto observe_staged(application::staged_review_request aRequest, std::stop_token aStop) -> std::expected<application::staged_review_observation, staged_read_failure>;
+		/// \brief `aAnyCommit`: see `parse_staged_review_response`.
+		[[nodiscard]] auto observe_staged(application::staged_review_request aRequest, std::stop_token aStop, bool aAnyCommit = false) -> std::expected<application::staged_review_observation, staged_read_failure>;
+		/// \brief [[BPR-2680]]. The account's own pending review among
+		/// `aReviews`, as GitHub lists it and as the core is told of it: how
+		/// many comments it holds and its first ones, when its comment list
+		/// can be read. None when the account has none pending.
+		struct leftover_reading
+		{
+			application::staged_review_entity   Entity;
+			application::staged_leftover_review Review;
+		};
+		[[nodiscard]] auto read_leftover(const application::review_submission_live_binding& aBinding, const std::vector<application::staged_review_entity>& aReviews, std::stop_token aStop) -> std::optional<leftover_reading>;
 		/// \brief [[BPR-1367]]. A tour review's comments as GitHub lists them,
 		/// and whether that list reports their lines.
 		struct staged_comments

@@ -21,6 +21,8 @@
 #include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/qt/appearance_profile.hpp"
+#include "bpr/qt/destructive_question.hpp"
+#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
 
 #include <QAction>
@@ -588,17 +590,74 @@ auto main(int argc, char** argv) -> int
 	jump->click();
 	settle();
 	expect(editor.selected_stop() != nullptr && editor.selected_stop()->Id == core::tour_stop_id{ 2 }, "Go to stop 2 opens it");
-	// A pending review on GitHub: its own words and the way to it.
-	using remedy = application::tour_publication_remedy;
-	editor.present_publication({ .Status = "x", .Phase = application::tour_publication_phase::attention, .Banner = application::tour_publication_banner{ .Title = "You have an unsent review on this pull request", .Why = "GitHub keeps one unsent review per person on a pull request.", .OnGitHub = "Nothing was sent. Your draft is kept.", .Actions = { remedy::open_pending, remedy::preview_again } } });
+	// [[BPR-2676]], [[BPR-2680]]. A pending review on GitHub: what to do
+	// about it, in the core's words, with both ways out offered here and the
+	// way to it on GitHub kept.
+	const auto holds    = core::leftover_review{ .Comments = 3U, .Summary = false, .Excerpts = { "nit: this name hides what it counts", "Why is the limit 8 here?", "Could this reuse the parser's buffer?" } };
+	const auto leftover = [&holds](const std::optional<core::leftover_review_attempt> aAttempt = std::nullopt) { return application::tour_leftover_banner(core::decide_leftover_review(holds, aAttempt), core::plan_leftover_discard_question(holds)); };
+	editor.present_publication({ .Status = "x", .Phase = application::tour_publication_phase::attention, .Banner = leftover() });
 	settle();
-	render("moved-pending-review");
+	render("leftover-review");
 	actions.clear();
-	auto* const open = button(QStringLiteral("tourBannerOpenPending"));
-	expect(open != nullptr && open->isVisibleTo(&editor) && open->text() == QStringLiteral("Open my review on GitHub"), "the banner offers the review on GitHub");
+	expect(words(QStringLiteral("tourPublicationBannerTitle")) == "Submit or discard your unsent review to publish this tour" && words(QStringLiteral("tourPublicationBannerChoices")).starts_with("Submit posts its 3 comments for everyone to see") && shown(QStringLiteral("tourPublicationBannerChoices")), "the banner leads with what to do and says what each choice does");
+	auto* const submit  = button(QStringLiteral("tourBannerSubmitPending"));
+	auto* const discard = button(QStringLiteral("tourBannerDiscardPending"));
+	auto* const open    = button(QStringLiteral("tourBannerOpenPending"));
+	expect(submit != nullptr && submit->isVisibleTo(&editor) && submit->text() == QStringLiteral("Submit review and publish") && dynamic_cast<qt::quiet_push_button*>(submit) == nullptr, "Submit, which loses nothing, is the banner's main action");
+	expect(discard != nullptr && discard->isVisibleTo(&editor) && discard->text() == QStringLiteral("Discard review and publish\u2026") && dynamic_cast<qt::quiet_push_button*>(discard) != nullptr, "Discard is offered beside it, quieter, and says it asks first");
+	expect(open != nullptr && open->isVisibleTo(&editor) && open->text() == QStringLiteral("Open my review on GitHub"), "the banner still offers the review on GitHub");
 	open->click();
 	settle();
 	expect(actions == std::vector{ qt::tour_editor_action::open_pending_review }, "and asks the host to open it");
+	// Discard asks first: what is lost, in the application's own destructive
+	// question, with Cancel under the keyboard.
+	actions.clear();
+	discard->click();
+	settle();
+	auto* asked = editor.discard_pending_question();
+	expect(asked != nullptr && asked->isVisible() && actions.empty(), "Discard opens a question and does nothing yet");
+	expect(asked->question() == QStringLiteral("Discard your unsent review and its 3 comments?") && asked->confirm_button()->text() == QStringLiteral("Discard review and publish") && asked->confirm_button()->role() == qt::question_button_role::destructive, "the question counts what is deleted, and its red button says what follows");
+	expect(asked->detail().contains(QStringLiteral("\u201cnit: this name hides what it counts\u201d")) && asked->detail().contains(QStringLiteral("\u201cWhy is the limit 8 here?\u201d")) && asked->detail().endsWith(QStringLiteral("This cannot be undone.")), "it quotes what is lost and says it cannot be undone: " + asked->detail().toStdString());
+	expect(asked->cancel_button()->hasFocus() || asked->cancel_button()->isDefault(), "Cancel is the default");
+	if (!prefix.empty()) {
+		expect(asked->grab().save(QString::fromStdString(prefix + "leftover-discard-question.png")), "question render saved");
+	}
+	asked->cancel_button()->click();
+	settle();
+	expect(actions.empty(), "Cancel discards nothing");
+	discard->click();
+	settle();
+	asked = editor.discard_pending_question();
+	expect(asked != nullptr && asked->isVisible(), "asked again");
+	// The review changed under the question: it is no longer the one asked about.
+	auto fewer     = holds;
+	fewer.Comments = 2U;
+	fewer.Excerpts.pop_back();
+	editor.present_publication({ .Status = "x", .Phase = application::tour_publication_phase::attention, .Banner = application::tour_leftover_banner(core::decide_leftover_review(fewer), core::plan_leftover_discard_question(fewer)) });
+	settle();
+	expect((editor.discard_pending_question() == nullptr || !editor.discard_pending_question()->isVisible()) && actions.empty(), "a question about a review that changed closes without deleting");
+	editor.present_publication({ .Status = "x", .Phase = application::tour_publication_phase::attention, .Banner = leftover() });
+	settle();
+	button(QStringLiteral("tourBannerDiscardPending"))->click();
+	settle();
+	editor.discard_pending_question()->confirm_button()->click();
+	settle();
+	expect(actions == std::vector{ qt::tour_editor_action::discard_pending_review }, "the red button asks the host to discard it");
+	actions.clear();
+	button(QStringLiteral("tourBannerSubmitPending"))->click();
+	settle();
+	expect(actions == std::vector{ qt::tour_editor_action::submit_pending_review } && (editor.discard_pending_question() == nullptr || !editor.discard_pending_question()->isVisible()), "Submit asks the host at once, with no question");
+	// While the host carries it out: the waiting panel, in the core's words.
+	const auto working = core::leftover_review_working(core::leftover_review_choice::discard);
+	editor.present_publication({ .Status = working.Status, .Phase = application::tour_publication_phase::clearing, .Working = working.Title, .Stop = true });
+	settle();
+	expect(shown(QStringLiteral("tourPublicationWorking")) && words(QStringLiteral("tourPublicationWorkingTitle")) == "Discarding your unsent review\xE2\x80\xA6" && !shown(QStringLiteral("tourPublicationBannerTitle")) && shown(QStringLiteral("tourStop")) && button(QStringLiteral("tourPublish"))->text() != QStringLiteral("Publishing\u2026"), "while it is discarded the panel waits and says so, with Stop");
+	render("leftover-discarding");
+	// What the last attempt did leads the banner.
+	editor.present_publication({ .Status = "x", .Phase = application::tour_publication_phase::attention, .Banner = leftover(core::leftover_review_attempt{ core::leftover_review_choice::submit, core::leftover_review_outcome::refused }) });
+	settle();
+	expect(words(QStringLiteral("tourPublicationBannerWhy")).starts_with("GitHub refused to submit your review. It is still unsent."), "a refusal is said first: " + words(QStringLiteral("tourPublicationBannerWhy")));
+	render("leftover-refused");
 
 	// A tour not published yet: its unchanged stops follow the pull request
 	// with one press, undone as one edit, and only the others are listed.

@@ -34,6 +34,7 @@ namespace bpr::adapters::github {
 	/// plan's one-use child authority.
 	auto live_review_submission_provider::publish_tour(const application::staged_review_plan& aPlan, std::stop_token aStop, application::staged_child_authorizer aAuthorize) -> application::staged_publication_result { return Session.publish_tour(aPlan, aStop, std::move(aAuthorize)); }
 	auto live_review_submission_provider::reconcile_tour(const application::staged_review_plan& aPlan, std::stop_token aStop) -> application::staged_publication_result { return Session.reconcile_tour(aPlan, aStop); }
+	auto live_review_submission_provider::settle_leftover_review(const application::staged_review_plan& aPlan, const application::staged_leftover_review& aReview, const core::leftover_review_choice aChoice, std::stop_token aStop, std::function<bool()> aAuthorize) -> application::staged_leftover_result { return Session.settle_leftover_review(aPlan, aReview, aChoice, aStop, std::move(aAuthorize)); }
 
 	auto make_live_review_submission_provider(
 		application::review_mutation_transport                        aLease,

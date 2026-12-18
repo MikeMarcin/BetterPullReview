@@ -107,6 +107,9 @@ namespace bpr::qt {
 		[[nodiscard]] auto title() const noexcept -> QLabel* { return Title; }
 		[[nodiscard]] auto why() const noexcept -> QLabel* { return Why; }
 		[[nodiscard]] auto on_github() const noexcept -> QLabel* { return OnGitHub; }
+		/// \brief [[BPR-2680]]. What each offered choice does; hidden when
+		/// the banner says none.
+		[[nodiscard]] auto choices() const noexcept -> QLabel* { return Choices; }
 		[[nodiscard]] auto buttons() const -> std::vector<QPushButton*>;
 
 	protected:
@@ -117,6 +120,7 @@ namespace bpr::qt {
 		remedy_dispatch                                     Dispatch;
 		QLabel*                                             Title    = nullptr;
 		QLabel*                                             Why      = nullptr;
+		QLabel*                                             Choices  = nullptr;
 		QLabel*                                             OnGitHub = nullptr;
 		QWidget*                                            Actions  = nullptr;
 	};

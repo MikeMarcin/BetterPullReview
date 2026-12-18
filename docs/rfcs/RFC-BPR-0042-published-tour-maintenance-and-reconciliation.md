@@ -139,10 +139,31 @@ to update non-atomic."
 - **A review already pending** on the pull request under the same account is
   found by the first read, before anything is sent: GitHub keeps one pending
   review per person on a pull request, and a tour's new stops are a review.
-  The section says "You have an unsent review on this pull request", why,
-  that nothing was sent, and offers Open my review on GitHub and Preview
-  again. The application neither adopts nor discards that review: it may
-  hold comments the author has not sent.
+  The application never adopts that review, and never submits or deletes it
+  unasked: it may hold comments the author has not sent.
+- **The author is told what to do about it, and can do it here**
+  ([[BPR-2680]]). The owner, 2026-12-18, of a banner that said only "You
+  have an unsent review on this pull request": "It tells me a problem but not
+  how to fix it." The banner now leads with the remedy ("Submit or discard
+  your unsent review to publish this tour"), says what the review holds (how
+  many comments, whether a summary), why it is in the way, what each choice
+  does, and that nothing of the tour was sent. It offers three things:
+  **Submit review and publish** posts the review as a comment review, with
+  its own summary and no approval or request for changes; **Discard review
+  and publish…** asks first, in the application's destructive question,
+  quoting the first comments that would be lost and saying it cannot be
+  undone; **Open my review on GitHub** stays. After either choice the same
+  previewed publication goes on with no further press, and if the tour
+  changed meanwhile the section says to preview it again. An empty pending
+  review, which GitHub does not take as a submit, is offered Discard only.
+  GitHub's node IDs and review numbers are never shown.
+- **The write is made for the review the author was shown.** Each attempt
+  reads the pull request's reviews first. If the pending review is gone the
+  publication simply goes on; if it now holds something else (another
+  comment, a summary, a different review) nothing is sent and the banner
+  shows it as it is now. A refusal, a lost answer and an unreachable GitHub
+  each say what stands, and a lost answer is settled by reading the reviews
+  again, so choosing again never submits or deletes twice.
 - **A GitHub tour to load is named in words** ("Tour by octo, 7 stops"),
   not by GitHub's node ID of its comment.
 - **A stop the agent placed is published as a stop the author placed**
@@ -159,6 +180,11 @@ to update non-atomic."
   reads back what GitHub did to the tour's comments; after the author's
   update it checks that the earlier comments stayed and the new ones stand
   on the new lines. It is not a `ctest` row and never runs unattended.
+  `tests/end_to_end/tour_leftover_live_course.py` is the same kind of course
+  for a review left pending ([[BPR-2680]]): it leaves the author a pending
+  review with two comments, has the application discard it or submit it from
+  the banner, and reads back that the review is gone or submitted, the tour
+  is one further submitted review, and nothing is left pending.
 
 ## Persistence and privacy
 

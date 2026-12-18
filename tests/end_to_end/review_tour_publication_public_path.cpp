@@ -7,6 +7,7 @@
 #include "bpr/adapters/sqlite/workbench_settings_store.hpp"
 #include "bpr/application/release_diagnostic_snapshot.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
+#include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/files_tree.hpp"
@@ -751,21 +752,23 @@ auto main(int argc, char** argv) -> int
 				writes                 = server->StagedWrites;
 			}
 			publish("moved: the new tour previews");
-			reach([&] { return shownText(QStringLiteral("tourPublicationBannerTitle")) == "You have an unsent review on this pull request"; }, "moved: a pending review is said in plain words");
-			expect(shownText(QStringLiteral("tourPublicationBannerWhy")).contains("GitHub keeps one unsent review") && shownText(QStringLiteral("tourPublicationBannerOnGitHub")) == "Nothing was sent. Your draft is kept.", "with what to do about it: " + shownText(QStringLiteral("tourPublicationBannerWhy")));
-			expect(named(QStringLiteral("tourBannerOpenPending")) != nullptr && named(QStringLiteral("tourBannerOpenPending"))->isVisibleTo(&editor), "and the way to it on GitHub");
+			reach([&] { return shownText(QStringLiteral("tourPublicationBannerTitle")) == "Submit or discard your unsent review to publish this tour"; }, "moved: a pending review leads with what to do");
+			expect(shownText(QStringLiteral("tourPublicationBannerWhy")).contains("It holds 2 comments that only you can see.") && shownText(QStringLiteral("tourPublicationBannerChoices")).starts_with("Submit posts its 2 comments for everyone to see") && shownText(QStringLiteral("tourPublicationBannerOnGitHub")) == "Nothing of the tour was sent. Your tour draft is kept.", "with what it holds and what each choice does: " + shownText(QStringLiteral("tourPublicationBannerWhy")));
+			reach([&] { return named(QStringLiteral("tourBannerOpenPending")) != nullptr && named(QStringLiteral("tourBannerOpenPending"))->isVisibleTo(&editor) && named(QStringLiteral("tourBannerDiscardPending")) != nullptr && named(QStringLiteral("tourBannerSubmitPending")) != nullptr; }, "moved: the way to it on GitHub is kept beside Submit and Discard");
 			{
 				const auto lock = std::scoped_lock{ server->Mutex };
-				expect(server->StagedWrites == writes, "nothing is sent while a review is pending");
-				server->StagedConflict = false;
+				expect(server->StagedWrites == writes && server->LeftoverSubmits == 0U, "nothing is sent while a review is pending");
 			}
-			// Finished or discarded there, the new tour publishes over the old one.
-			publish("moved: the new tour previews again");
+			// [[BPR-2680]]. Submit sends it as a comment review, and the new
+			// tour publishes over the old one with no second preview.
+			named(QStringLiteral("tourBannerSubmitPending"))->click();
+			expect(editor.discard_pending_question() == nullptr, "Submit deletes nothing, so it asks nothing");
 			reach([&] { return draft().Stops.size() == 2U && std::ranges::all_of(draft().Stops, [](const auto& aStop) { return aStop.Remote.has_value(); }) && draft().Retired.empty() && core::tour_unpublished_changes(draft()) == 0U; }, "moved: the new tour is published over the earlier one");
 			saved(editor);
 			{
 				const auto lock = std::scoped_lock{ server->Mutex };
 				expect(server->StagedCreates == 3U && server->StagedSubmits == 3U && server->StagedComments.size() == 2U, "the new tour is one review, submitted once");
+				expect(server->LeftoverSubmits == 1U && server->LeftoverDiscards == 0U && server->LeftoverSubmitted, "the unsent review was submitted once, as a comment review, and nothing of it was deleted");
 				expect(std::ranges::none_of(server->PreviousComments, [](const auto& aComment) { return aComment.Body.empty(); }), "no earlier comment is deleted or emptied");
 			}
 			for (const auto& choice : editor.shown().ImportChoices) {
@@ -1553,12 +1556,75 @@ auto main(int argc, char** argv) -> int
 			button("tourResume")->click();
 			wait([&] { return status->text().startsWith(QStringLiteral("Published:")); }, "Resume on the new lease finishes the tour");
 		} else if (mode == "conflict") {
-			// [[BPR-2676]]. A review already pending is said in plain words.
-			wait([&] { return status->text().startsWith(QStringLiteral("GitHub keeps one unsent review per person on a pull request")); }, "existing pending conflict is visible");
+			// [[BPR-2676]], [[BPR-2680]]. A review of the account's own already
+			// pending on GitHub: found before anything is sent, and the banner
+			// says what to do about it and offers to do it here.
 			auto* const banner = editor.publication_banner();
-			expect(working->isHidden() && !banner->isHidden() && banner->title()->text() == QStringLiteral("You have an unsent review on this pull request") && banner->why()->text().contains(QStringLiteral("GitHub keeps one unsent review")) && banner->buttons().front()->text() == QStringLiteral("Open my review on GitHub") && button("tourPublish")->text() == QStringLiteral("Publish tour") && !button("tourStop")->isEnabled(), "a review already pending is a banner that says so and offers it on GitHub, and stops working");
-			std::scoped_lock lock{ server->Mutex };
-			expect(server->StagedWrites == 0, "existing website pending review is neither adopted nor modified");
+			editor.show_publication(true);
+			wait([&] { return banner->isVisibleTo(&editor) && banner->title()->text() == QStringLiteral("Submit or discard your unsent review to publish this tour") && banner->buttons().size() == 3U; }, "the banner leads with what to do, and offers three things");
+			const auto said = banner->title()->text() + banner->why()->text() + banner->choices()->text() + banner->on_github()->text();
+			std::cout << "leftover-banner: " << banner->title()->text().toStdString() << " | " << banner->why()->text().toStdString() << " | " << banner->choices()->text().toStdString() << " | " << banner->on_github()->text().toStdString() << '\n';
+			expect(working->isHidden() && banner->why()->text() == QStringLiteral("You started a review of this pull request on GitHub and have not sent it. It holds 2 comments that only you can see. GitHub keeps one unsent review per person on a pull request, and a tour is published as a review."), "why says what the review holds and why it is in the way");
+			expect(banner->choices()->isVisibleTo(&editor) && banner->choices()->text() == QStringLiteral("Submit posts its 2 comments for everyone to see, as a comment review with no approval and no request for changes. Discard deletes them. Either way the tour is published straight after."), "each choice says what it does");
+			expect(banner->on_github()->text() == QStringLiteral("Nothing of the tour was sent. Your tour draft is kept.") && !said.contains(QStringLiteral("PRR_")) && !said.contains(QStringLiteral("99")), "nothing was sent, and no identifier is shown");
+			auto texts = QStringList{ };
+			for (const auto* const offered : banner->buttons()) {
+				texts.push_back(offered->text());
+			}
+			expect(texts == QStringList{ QStringLiteral("Submit review and publish"), QStringLiteral("Discard review and publish\u2026"), QStringLiteral("Open my review on GitHub") }, "Submit, Discard and the way to it on GitHub are offered: " + texts.join(QStringLiteral(" | ")).toStdString());
+			expect(button("tourPublish")->text() == QStringLiteral("Publish tour") && !button("tourStop")->isEnabled() && !button("tourReconcile")->isEnabled(), "nothing is working, and there is no status to check");
+			{
+				const auto lock = std::scoped_lock{ server->Mutex };
+				expect(server->StagedWrites == 0 && server->LeftoverSubmits == 0U && server->LeftoverDiscards == 0U, "the pending review is found before any write and is not touched");
+			}
+			const auto capture = [&](const char* aSuffix) {
+				if (argc > 2) {
+					// The card's wrapped words settle over a few layout passes.
+					for (auto pass = 0; pass < 8; ++pass) {
+						QApplication::processEvents();
+					}
+					expect(application->window().grab().save(QString::fromUtf8(argv[2]) + QString::fromUtf8(aSuffix)), "leftover capture saved");
+				}
+			};
+			capture("-banner.png");
+			// Discard asks first, and says what is lost; Cancel deletes nothing.
+			const auto ask = [&] {
+				button("tourBannerDiscardPending")->click();
+				auto* const question = editor.discard_pending_question();
+				expect(question != nullptr && question->isVisible(), "Discard asks before anything is deleted");
+				return question;
+			};
+			auto* question = ask();
+			std::cout << "leftover-question: " << question->question().toStdString() << " | " << question->detail().replace(QLatin1Char{ '\n' }, QStringLiteral(" / ")).toStdString() << " | " << question->confirm_button()->text().toStdString() << '\n';
+			expect(question->question() == QStringLiteral("Discard your unsent review and its 2 comments?") && question->confirm_button()->text() == QStringLiteral("Discard review and publish"), "the question counts what is deleted and its button says what follows");
+			expect(question->detail().contains(QStringLiteral("\u201cnit: this name hides what it counts\u201d")) && question->detail().contains(QStringLiteral("\u201cWhy is the limit 8 here?\u201d")) && question->detail().endsWith(QStringLiteral("They are deleted from GitHub. Nobody else has seen them. The tour is published straight after. This cannot be undone.")), "it quotes the comments that are lost and says they cannot be brought back");
+			expect(question->cancel_button()->isDefault() || question->cancel_button()->hasFocus(), "Cancel is under the keyboard");
+			if (argc > 2) {
+				QApplication::processEvents();
+				expect(question->grab().save(QString::fromUtf8(argv[2]) + QStringLiteral("-question.png")), "question capture saved");
+			}
+			question->cancel_button()->click();
+			QApplication::processEvents();
+			{
+				const auto lock = std::scoped_lock{ server->Mutex };
+				expect(server->LeftoverDiscards == 0U && server->StagedConflict && !banner->isHidden(), "Cancel deletes nothing and the banner stays");
+				server->RefuseLeftover = true;
+			}
+			// GitHub refuses once: the review is still there, and the banner says so.
+			ask()->confirm_button()->click();
+			wait([&] { return !banner->isHidden() && banner->why()->text().startsWith(QStringLiteral("GitHub refused to discard your review. It is still there.")) && banner->buttons().size() == 3U; }, "a refusal says the review is still there, and the choices are offered again");
+			{
+				const auto lock = std::scoped_lock{ server->Mutex };
+				expect(server->LeftoverDiscards == 0U && server->StagedWrites == 0, "nothing was deleted or sent");
+			}
+			// Confirmed: the review is deleted and the same publication goes on.
+			ask()->confirm_button()->click();
+			expect(!working->isHidden() && banner->isHidden() && button("tourStop")->isEnabled() && editor.findChild<QLabel*>(QStringLiteral("tourPublicationWorkingTitle"))->text() == QStringLiteral("Discarding your unsent review\u2026"), "while it is discarded the panel says so, with Stop");
+			capture("-discarding.png");
+			wait([&] { return status->text().startsWith(QStringLiteral("Published:")); }, "the tour is published with no further press");
+			expect(working->isHidden() && banner->isHidden() && button("tourPublish")->text() == QStringLiteral("Published"), "and reads as published");
+			const auto lock = std::scoped_lock{ server->Mutex };
+			expect(server->LeftoverDiscards == 1U && server->LeftoverSubmits == 0U && !server->StagedConflict, "the unsent review was deleted once and never submitted");
 		} else {
 			if (mode == "compat" && !cliMode) {
 				wait([&] { return !button("tourStop")->isEnabled(); }, "post-write read failure terminates with its witness");
@@ -1590,7 +1656,7 @@ auto main(int argc, char** argv) -> int
 			wait([&] { return status->text().startsWith(mode == "compat" ? QStringLiteral("Published as compatibility") : QStringLiteral("Published:")); }, "normal Publish reaches verified success");
 			expect(working->isHidden() && !status->isHidden() && button("tourPublish")->text() == QStringLiteral("Published") && !button("tourStop")->isEnabled() && editor.findChild<QLabel*>(QStringLiteral("tourPublicationLink"))->text().contains(mode == "compat" ? QStringLiteral("#issuecomment-") : QStringLiteral("#pullrequestreview-")), "success says Published with where GitHub shows it");
 		}
-		if (mode != "conflict") {
+		{
 			std::scoped_lock lock{ server->Mutex };
 			if (mode == "compat") {
 				expect(server->StagedCreates == 0 && server->StagedSubmits == 0 && server->CompatibilityComments.size() == 3 && server->StagedWrites == 5, "explicit compatibility emits three visible comments and two link edits, and [[BPR-2274]] no description");

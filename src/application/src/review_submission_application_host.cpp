@@ -123,6 +123,7 @@ namespace bpr::application {
 							   discover_tours,
 							   publish_tour,
 							   reconcile_tour,
+							   settle_leftover_review,
 							   lookup };
 		struct record
 		{
@@ -131,9 +132,12 @@ namespace bpr::application {
 			std::optional<review_submission_request> Request;
 			std::optional<staged_review_plan>        Plan;
 			std::optional<core::review_tour>         DestinationQuery;
-			review_submission_execution_grant        Grant;
-			std::stop_source                         Stop;
-			std::string                              Key;
+			/// [[BPR-2680]]. The leftover review to settle, and how.
+			std::optional<staged_leftover_review> Leftover;
+			core::leftover_review_choice          Choice = core::leftover_review_choice::discard;
+			review_submission_execution_grant     Grant;
+			std::stop_source                      Stop;
+			std::string                           Key;
 			/// [[RFC-BPR-0105]]. Guarded by the host mutex: the effect began on
 			/// its lane, or it was abandoned before it could begin and its
 			/// terminal was already delivered.
@@ -168,9 +172,11 @@ namespace bpr::application {
 			, Log{ std::move(aLog) }
 		{ }
 
+		/// A leftover review's own requests are traced by the session that
+		/// makes them; it is no step of the publication it precedes.
 		static auto tour(const record& aRecord) -> bool
 		{
-			return aRecord.Operation == operation::discover_tours || (aRecord.Plan && !aRecord.Plan->ConversationReply);
+			return aRecord.Operation == operation::discover_tours || (aRecord.Plan && !aRecord.Plan->ConversationReply && aRecord.Operation != operation::settle_leftover_review);
 		}
 		static auto refused(const record& aRecord, review_mutation_failure aFailure, bool aBeforeEffect, const core::review_submission_refusal_reason aReason = core::review_submission_refusal_reason::request_stopped) -> review_submission_host_terminal
 		{
@@ -179,6 +185,15 @@ namespace bpr::application {
 			}
 			if (aRecord.Operation == operation::discover_tours || aRecord.Operation == operation::discover_conversation_replies) {
 				return { aRecord.Context, staged_review_discovery{ std::unexpected(aFailure) } };
+			}
+			if (aRecord.Operation == operation::settle_leftover_review) {
+				// Refused here, nothing was sent: before the effect, or by a
+				// provider whose answer could not be used, which sends
+				// nothing it does not answer for.
+				return { aRecord.Context, staged_leftover_result{ .Choice = aRecord.Choice, .Outcome = !aBeforeEffect ? core::leftover_review_outcome::unknown : aFailure == review_mutation_failure::cancelled ? core::leftover_review_outcome::stopped
+																																																				: core::leftover_review_outcome::unavailable,
+																  .Review  = aRecord.Leftover,
+																  .Failure = aFailure } };
 			}
 			if (aRecord.Plan) {
 				return { aRecord.Context, staged_publication_result{ .State = aBeforeEffect ? staged_publication_state::unavailable : staged_publication_state::outcome_unknown, .Failure = aFailure, .Diagnosis = aBeforeEffect ? std::optional{ staged_publication_diagnosis{ staged_publication_step::authority, { }, { } } } : std::nullopt } };
@@ -384,6 +399,16 @@ namespace bpr::application {
 				}
 				return { aRecord->Context, std::move(pending) };
 			}
+			if (aRecord->Operation == operation::settle_leftover_review) {
+				// [[BPR-2680]]. The grant is asked once more at the write
+				// itself, so a stop or a revocation between the reads and the
+				// write sends nothing.
+				auto result = provider->settle_leftover_review(*aRecord->Plan, *aRecord->Leftover, aRecord->Choice, aRecord->Stop.get_token(), [aRecord] { return aRecord->Grant && aRecord->Grant->active() && !aRecord->Stop.stop_requested(); });
+				if (result.Choice != aRecord->Choice) {
+					return refused(*aRecord, review_mutation_failure::unavailable, false);
+				}
+				return { aRecord->Context, std::move(result) };
+			}
 			if (aRecord->Plan) {
 				auto result = aRecord->Operation == operation::save_conversation_reply ? provider->save_conversation_reply(*aRecord->Plan) : aRecord->Operation == operation::publish_tour ? provider->publish_tour(*aRecord->Plan, aRecord->Stop.get_token(), [this, aRecord](const auto& aChild) { return authorize_child(aRecord, aChild); })
 																																														   : provider->reconcile_tour(*aRecord->Plan, aRecord->Stop.get_token());
@@ -453,15 +478,18 @@ namespace bpr::application {
 			}
 			return { aRecord->Context, std::move(result) };
 		}
-		auto enqueue(operation aOperation, const review_submission_request* aRequest, review_submission_execution_grant aGrant, const staged_review_plan* aPlan = nullptr, std::string aKey = { }, const core::review_tour* aDestinationQuery = nullptr) -> std::optional<review_submission_host_context>
+		auto enqueue(operation aOperation, const review_submission_request* aRequest, review_submission_execution_grant aGrant, const staged_review_plan* aPlan = nullptr, std::string aKey = { }, const core::review_tour* aDestinationQuery = nullptr, const staged_leftover_review* aLeftover = nullptr, const core::leftover_review_choice aChoice = core::leftover_review_choice::discard) -> std::optional<review_submission_host_context>
 		{
+			// [[BPR-2680]]. A leftover review's requests are traced by the
+			// session; its admission is no stage of the tour's publication.
+			const auto traced           = aPlan && !aPlan->ConversationReply && aOperation != operation::settle_leftover_review;
 			const auto admissionRefused = [&]() -> std::optional<review_submission_host_context> {
-				if (aPlan && !aPlan->ConversationReply) {
+				if (traced) {
 					record_tour_publication(Log.get(), core::tour_publication_stage::admission, aPlan, nullptr, false, core::operation_failure::refused);
 				}
 				return std::nullopt;
 			};
-			if (aPlan && !aPlan->ConversationReply) {
+			if (traced) {
 				record_tour_publication(Log.get(), core::tour_publication_stage::admission, aPlan, nullptr, true);
 			}
 			std::shared_ptr<record> request;
@@ -483,7 +511,11 @@ namespace bpr::application {
 					if (!valid(*aPlan) || (aOperation == operation::publish_tour ? *aPlan->Submission.LiveBinding != Binding : !same_review_submission_identity(*aPlan->Submission.LiveBinding, Binding))) {
 						return admissionRefused();
 					}
-					if (aOperation == operation::publish_tour && (!aGrant || !aGrant->consume(Session, Generation, *aPlan))) {
+					const auto writes = aOperation == operation::publish_tour || aOperation == operation::settle_leftover_review;
+					if (aOperation == operation::settle_leftover_review && (*aPlan->Submission.LiveBinding != Binding || aPlan->ConversationReply || aLeftover == nullptr || aLeftover->Id.value() == 0U)) {
+						return admissionRefused();
+					}
+					if (writes && (!aGrant || !aGrant->consume(Session, Generation, *aPlan))) {
 						return admissionRefused();
 					}
 				}
@@ -512,11 +544,15 @@ namespace bpr::application {
 				if (aDestinationQuery) {
 					request->DestinationQuery = *aDestinationQuery;
 				}
+				if (aLeftover) {
+					request->Leftover = *aLeftover;
+					request->Choice   = aChoice;
+				}
 				request->Grant = std::move(aGrant);
 				request->Key   = std::move(aKey);
 				Active         = request;
 			}
-			if (aPlan && !aPlan->ConversationReply) {
+			if (traced) {
 				record_tour_publication(Log.get(), core::tour_publication_stage::admission, aPlan);
 			}
 			auto self = shared_from_this();
@@ -554,6 +590,7 @@ namespace bpr::application {
 	auto review_submission_application_host::discover_tours() -> std::optional<review_submission_host_context> { return Implementation->enqueue(implementation::operation::discover_tours, nullptr, { }); }
 	auto review_submission_application_host::publish_tour(const staged_review_plan& aPlan, review_submission_execution_grant aGrant) -> std::optional<review_submission_host_context> { return Implementation->enqueue(implementation::operation::publish_tour, nullptr, std::move(aGrant), &aPlan); }
 	auto review_submission_application_host::reconcile_tour(const staged_review_plan& aPlan) -> std::optional<review_submission_host_context> { return Implementation->enqueue(implementation::operation::reconcile_tour, nullptr, { }, &aPlan); }
+	auto review_submission_application_host::settle_leftover_review(const staged_review_plan& aPlan, const staged_leftover_review& aReview, const core::leftover_review_choice aChoice, review_submission_execution_grant aGrant) -> std::optional<review_submission_host_context> { return Implementation->enqueue(implementation::operation::settle_leftover_review, nullptr, std::move(aGrant), &aPlan, { }, nullptr, &aReview, aChoice); }
 	auto review_submission_application_host::lookup(std::string aKey) -> std::optional<review_submission_host_context> { return Implementation->enqueue(implementation::operation::lookup, nullptr, { }, nullptr, std::move(aKey)); }
 	void review_submission_application_host::cancel(review_submission_host_context aContext) noexcept
 	{

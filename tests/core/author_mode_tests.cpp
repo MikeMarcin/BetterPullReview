@@ -119,13 +119,26 @@ namespace {
 	void test_the_opening_mode_per_case()
 	{
 		expect(core::opening_mode(author_case::local_draft, std::nullopt, author_mode::overview) == author_mode::author, "a local draft opens in Author");
-		expect(core::opening_mode(author_case::draft_pull_request, std::nullopt, author_mode::overview) == author_mode::author, "my draft pull request opens in Author");
+		expect(core::opening_mode(author_case::draft_pull_request, std::nullopt, author_mode::overview) == author_mode::author, "a linked local draft opens in Author");
 		expect(core::opening_mode(author_case::open_pull_request, std::nullopt, author_mode::overview) == author_mode::overview, "my open pull request opens on Overview");
 		expect(core::opening_mode(std::nullopt, std::nullopt, author_mode::review) == author_mode::review, "anyone else's opens as the setting says");
 		expect(core::opening_mode(author_case::open_pull_request, author_mode::author, author_mode::overview) == author_mode::author, "a window reopens in the mode it was left in");
 		expect(core::opening_mode(author_case::local_draft, author_mode::review, author_mode::overview) == author_mode::review, "a draft left in Review reopens there");
 		expect(core::opening_mode(std::nullopt, author_mode::author, author_mode::overview) == author_mode::overview, "Author left in, and no longer offered, is not reopened");
 		expect(core::opening_mode(author_case::local_draft, author_mode::discuss, author_mode::overview) == author_mode::author, "a draft has no Discuss");
+	}
+
+	/// [[BPR-2689]]. A pull request read from GitHub opens as the setting
+	/// says, mine or not: never in Author unless the setting is Author.
+	void test_a_pull_request_opens_as_the_setting_says()
+	{
+		for (const auto shown : { std::optional{ author_case::draft_pull_request }, std::optional{ author_case::open_pull_request }, std::optional<author_case>{ } }) {
+			expect(core::pull_request_opening_mode(shown, author_mode::overview) == author_mode::overview, "Overview set: my draft, my open pull request and anyone else's open on Overview");
+			expect(core::pull_request_opening_mode(shown, author_mode::review) == author_mode::review, "Review set: each opens in Review");
+		}
+		expect(core::pull_request_opening_mode(author_case::draft_pull_request, author_mode::author) == author_mode::author, "Author set: my draft pull request opens in Author");
+		expect(core::pull_request_opening_mode(author_case::open_pull_request, author_mode::author) == author_mode::author, "Author set: my open pull request opens in Author");
+		expect(core::pull_request_opening_mode(std::nullopt, author_mode::author) == author_mode::overview, "Author set, not offered: Overview");
 	}
 
 	/// [[BPR-2652]]. Discuss is the pull request's conversation: a pull
@@ -586,6 +599,7 @@ auto main() -> int
 {
 	test_author_is_offered_to_the_owner_alone();
 	test_the_opening_mode_per_case();
+	test_a_pull_request_opens_as_the_setting_says();
 	test_discuss_is_offered_where_a_conversation_is_read();
 	test_a_pull_request_on_github_is_never_a_local_draft();
 	test_a_published_pull_request_is_not_called_a_draft();

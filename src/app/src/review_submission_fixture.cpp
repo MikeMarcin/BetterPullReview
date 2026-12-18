@@ -264,6 +264,22 @@ namespace bpr::app::detail {
 				}
 				return "COMMENTED";
 			}
+			/// [[BPR-2680]]. The account's own review left pending before the
+			/// tour, and its comments as its own list gives them.
+			auto leftover() const -> application::staged_review_entity
+			{
+				return { application::review_database_id{ 99 }, "PRR_99", root() + "#pullrequestreview-99", actor(), Binding.Target.Semantic.ExpectedHead, State->LeftoverSummary, State->LeftoverSubmitted ? application::staged_review_state::commented : application::staged_review_state::pending };
+			}
+			auto leftover_comments() const -> std::vector<application::staged_review_comment>
+			{
+				auto result = std::vector<application::staged_review_comment>{ };
+				for (std::size_t i = 0U; i < State->LeftoverComments.size(); ++i) {
+					const auto id   = std::uint64_t{ 9901U } + i;
+					const auto line = static_cast<std::uint32_t>(i);
+					result.push_back({ id, "PRRC_" + std::to_string(id), root() + "#discussion_r" + std::to_string(id), actor(), application::review_database_id{ 99 }, core::tour_code_destination{ .Commit = Binding.Target.Semantic.ExpectedHead, .Path = "review.cpp", .Side = core::diff_side::right, .FirstLine = line, .LastLine = line }, State->LeftoverComments[i], false });
+				}
+				return result;
+			}
 			/// [[BPR-1552]]. The head \p aReview was submitted at; the bound head
 			/// for a review this server does not hold.
 			auto written_head(const application::review_database_id aReview) const -> core::git_commit_oid
@@ -486,11 +502,12 @@ namespace bpr::app::detail {
 						return success(all + "]");
 					}
 					if (w.Path == pull() + "/reviews?per_page=100&page=1") {
-						if (State->StagedConflict) {
-							application::staged_review_entity existing{ application::review_database_id{ 99 }, "PRR_99", root() + "#pullrequestreview-99", actor(), Binding.Target.Semantic.ExpectedHead, "Existing website review", application::staged_review_state::pending };
-							return success("[" + review_json(existing) + "]");
-						}
 						std::string all = "[";
+						// [[BPR-2680]]. The account's own review, pending or,
+						// once submitted here, as any earlier review.
+						if (State->StagedConflict || State->LeftoverSubmitted) {
+							all += review_json(leftover());
+						}
 						for (const auto& review : State->PreviousReviews) {
 							if (all.size() > 1) {
 								all += ",";
@@ -511,6 +528,15 @@ namespace bpr::app::detail {
 							all += review_json(standalone);
 						}
 						return success(all + "]");
+					}
+					if (State->StagedConflict || State->LeftoverSubmitted) {
+						const auto r = pull() + "/reviews/99";
+						if (w.Path == r) {
+							return success(review_json(leftover()));
+						}
+						if (w.Path == r + "/comments?per_page=100&page=1") {
+							return success(comments_json(leftover_comments()));
+						}
 					}
 					if (State->StagedReview) {
 						const auto r = pull() + "/reviews/" + std::to_string(State->StagedReview->Id.value());
@@ -573,6 +599,10 @@ namespace bpr::app::detail {
 							listed.insert(listed.end(), State->StagedComments.begin(), State->StagedComments.end());
 						}
 						listed.insert(listed.end(), State->FileComments.begin(), State->FileComments.end());
+						if (State->LeftoverSubmitted) {
+							const auto mine = leftover_comments();
+							listed.insert(listed.end(), mine.begin(), mine.end());
+						}
 						const auto page  = static_cast<std::size_t>(std::stoul(w.Path.substr(collection.size())));
 						const auto first = std::min(listed.size(), (page - 1U) * 100U);
 						const auto last  = std::min(listed.size(), first + 100U);
@@ -600,6 +630,32 @@ namespace bpr::app::detail {
 				const auto  object = QJsonDocument::fromJson(QByteArray::fromStdString(w.Body)).object();
 				const auto  body   = object["body"].toString().toStdString();
 				std::string answer = "{}";
+				// [[BPR-2680]]. The account's own leftover review, submitted as
+				// a comment review with its own summary, or deleted.
+				if (State->StagedConflict && (w.Path == pull() + "/reviews/99/events" || w.Path == pull() + "/reviews/99")) {
+					const auto submit = w.Method == wire::http_method::post && w.Path.ends_with("/events");
+					if (!submit && w.Method != wire::http_method::delete_) {
+						return wire::github_mutation_wire_error{ };
+					}
+					if (std::exchange(State->RefuseLeftover, false)) {
+						return wire::github_mutation_wire_success{ .Response = { .Status = 422, .Body = R"({"message":"Validation Failed","errors":["Could not comment pull request review."],"status":"422"})" } };
+					}
+					if (submit) {
+						// GitHub refuses a review with no comment and no summary.
+						if (object["event"] != "COMMENT" || object.size() != 2 || body != State->LeftoverSummary || (State->LeftoverComments.empty() && State->LeftoverSummary.empty())) {
+							return wire::github_mutation_wire_success{ .Response = { .Status = 422, .Body = R"({"message":"Validation Failed","errors":["Could not comment for pull request review. You need to leave a comment indicating the requested changes."],"status":"422"})" } };
+						}
+						State->StagedConflict    = false;
+						State->LeftoverSubmitted = true;
+						++State->LeftoverSubmits;
+						return success(review_json(leftover()));
+					}
+					// GitHub answers a deletion with the review as it was.
+					auto deleted          = review_json(leftover());
+					State->StagedConflict = false;
+					++State->LeftoverDiscards;
+					return success(std::move(deleted));
+				}
 				if (auto pending = pending_review_write(w, object, body)) {
 					return std::move(*pending);
 				}
@@ -808,6 +864,7 @@ namespace bpr::app::detail {
 			auto pending_tours(std::stop_token aStop) -> std::expected<std::vector<application::staged_review_plan>, application::review_mutation_failure> override { return Session.pending_tours(aStop); }
 			auto publish_tour(const application::staged_review_plan& aPlan, std::stop_token aStop, application::staged_child_authorizer aUthorize) -> application::staged_publication_result override { return Session.publish_tour(aPlan, aStop, std::move(aUthorize)); }
 			auto reconcile_tour(const application::staged_review_plan& aPlan, std::stop_token aStop) -> application::staged_publication_result override { return Session.reconcile_tour(aPlan, aStop); }
+			auto settle_leftover_review(const application::staged_review_plan& aPlan, const application::staged_leftover_review& aReview, const core::leftover_review_choice aChoice, std::stop_token aStop, std::function<bool()> aUthorize) -> application::staged_leftover_result override { return Session.settle_leftover_review(aPlan, aReview, aChoice, aStop, std::move(aUthorize)); }
 		};
 	}
 	auto make_staged_review_fixture_provider(std::shared_ptr<review_submission_fixture_state> aState, std::unique_ptr<application::review_submission_recovery_port> aStore, application::review_submission_live_binding aBinding, std::string aDescription, std::shared_ptr<application::diagnostic_log_port> aLog, application::review_mutation_transport aLease) -> std::unique_ptr<application::review_submission_port> { return std::make_unique<staged_fixture_provider>(std::move(aState), std::move(aStore), std::move(aBinding), std::move(aDescription), std::move(aLog), std::move(aLease)); }

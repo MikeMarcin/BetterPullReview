@@ -4,6 +4,7 @@
 #include "bpr/qt/tour_side_chat.hpp"
 
 #include "bpr/core/tour_stop_acceptance.hpp"
+#include "bpr/qt/destructive_question.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/appearance_profile.hpp"
@@ -2291,13 +2292,38 @@ namespace bpr::qt {
 		// [[BPR-1782]]. As Compose review waits for GitHub: the panel says it,
 		// the status line steps aside, and nothing that would change what is
 		// being sent can be used meanwhile. Stop stays.
-		const auto publishing = aProjection.Phase == phase::publishing;
+		// [[BPR-2680]]. While the account's unsent review is submitted or
+		// discarded the panel waits the same way, under the core's words, and
+		// the tour's own steps wait below it.
+		const auto clearing   = aProjection.Phase == phase::clearing;
+		const auto publishing = aProjection.Phase == phase::publishing || clearing;
 		// [[BPR-1992]]. A refusal or failure is the banner, never the status
 		// line; while it runs, the waiting panel says so and the checklist
 		// advances step by step.
 		Banner->present(aProjection.Banner);
 		const auto banner = aProjection.Banner.has_value();
-		WorkingTitle->setText(tr("Publishing the tour to GitHub\u2026"));
+		// [[BPR-2680]]. A banner that has just arrived asks for a decision:
+		// it is brought into view, since Publish stands at the section's foot
+		// and the banner at its head, which a tall preview puts a screen apart.
+		if (banner && PublicationOpen && Mode == tour_editor_mode::document && (!ShownPublication.Banner || ShownPublication.Banner->Title != aProjection.Banner->Title)) {
+			QMetaObject::invokeMethod(
+				this,
+				[this] {
+					if (Banner->isVisibleTo(this)) {
+						if (auto* const page = RouteScroll->widget(); page != nullptr && page->layout() != nullptr) {
+							page->layout()->activate();
+						}
+						RouteScroll->ensureWidgetVisible(Banner, 0, 24);
+					}
+				},
+				Qt::QueuedConnection);
+		}
+		// A question about a banner that changed or went is no longer the
+		// one to answer.
+		if (DiscardPendingQuestion != nullptr && DiscardPendingQuestion->isVisible() && (!aProjection.Banner || aProjection.Banner->Discard != DiscardPendingAsked)) {
+			DiscardPendingQuestion->reject();
+		}
+		WorkingTitle->setText(clearing && !aProjection.Working.empty() ? QString::fromStdString(aProjection.Working) : tr("Publishing the tour to GitHub\u2026"));
 		WorkingStages->hide();
 		WorkingStatus->setText(status);
 		PublicationWorking->setVisible(publishing);
@@ -2317,7 +2343,7 @@ namespace bpr::qt {
 			KeepOneReview->setChecked(false);
 		}
 		KeepOneReviewList->setVisible(KeepOneReview->isVisibleTo(PublicationPanel) && KeepOneReview->isChecked());
-		const auto counted = aProjection.Total > 0U && (publishing || aProjection.Phase == phase::stopped);
+		const auto counted = aProjection.Total > 0U && !clearing && (publishing || aProjection.Phase == phase::stopped);
 		StepCount->setText(counted ? tr("Step %1 of %2").arg(aProjection.Step).arg(aProjection.Total) : QString{ });
 		StepCount->setVisible(counted);
 		StepList->present(aProjection.Steps);
@@ -2333,9 +2359,9 @@ namespace bpr::qt {
 		// [[BPR-2676]]. The button says what it sends: a published tour's
 		// is an update.
 		const auto update = Shown.Draft && Shown.Draft->Remote.has_value();
-		PublishTour->setText(publishing ? tr("Publishing\u2026") : aProjection.Phase == phase::published ? tr("Published")
-								 : update                                                                ? tr("Publish update")
-																										 : tr("Publish tour"));
+		PublishTour->setText(publishing && !clearing ? tr("Publishing\u2026") : aProjection.Phase == phase::published ? tr("Published")
+								 : update                                                                             ? tr("Publish update")
+																													  : tr("Publish tour"));
 		PublishTour->setEnabled(aProjection.Publish && !publishing);
 		PublishTour->setToolTip(aProjection.Publish || publishing || Blockers.Summary.empty() ? QString{ } : QString::fromStdString(Blockers.Summary));
 		PreparePublication->setEnabled(!publishing);
@@ -6266,8 +6292,48 @@ namespace bpr::qt {
 			return;
 		case remedy::other_connection: trigger(tour_editor_action::choose_connection); return;
 		case remedy::open_pending:     trigger(tour_editor_action::open_pending_review); return;
+		// [[BPR-2680]]. Submit says what it does on its face; Discard asks.
+		case remedy::submit_pending:  trigger(tour_editor_action::submit_pending_review); return;
+		case remedy::discard_pending: ask_discard_pending(); return;
 		}
 	}
+	/// [[BPR-2680]]. Deleting the unsent review cannot be undone: the
+	/// application's own destructive question says what is lost, in the
+	/// core's words, with Cancel under the keyboard.
+	void review_tour_editor::ask_discard_pending()
+	{
+		if (!ShownPublication.Banner || !ShownPublication.Banner->Discard) {
+			return;
+		}
+		if (DiscardPendingQuestion != nullptr && DiscardPendingQuestion->isVisible()) {
+			DiscardPendingQuestion->reject();
+		}
+		const auto asked  = *ShownPublication.Banner->Discard;
+		auto       detail = QStringList{ };
+		for (const auto& lost : asked.Lost) {
+			detail.push_back(QString::fromStdString(lost));
+		}
+		if (!detail.isEmpty()) {
+			detail.push_back(QString{ });
+		}
+		detail.push_back(QString::fromStdString(asked.Detail));
+		auto* const box        = new destructive_question{ *window(), QStringLiteral("tourDiscardPendingConfirmation"), QString::fromStdString(asked.Question), detail.join(QLatin1Char{ '\n' }), QString::fromStdString(asked.Confirm) };
+		DiscardPendingQuestion = box;
+		DiscardPendingAsked    = asked;
+		connect(box, &QDialog::accepted, this, [this, asked] {
+			// Only the review the question was about is discarded.
+			if (ShownPublication.Banner && ShownPublication.Banner->Discard == std::optional{ asked }) {
+				trigger(tour_editor_action::discard_pending_review);
+			}
+		});
+		connect(box, &QDialog::finished, this, [this, box] {
+			if (DiscardPendingQuestion == box) {
+				DiscardPendingAsked.reset();
+			}
+		});
+		box->open();
+	}
+	auto review_tour_editor::discard_pending_question() const -> destructive_question* { return DiscardPendingQuestion.data(); }
 
 	void review_tour_editor::resizeEvent(QResizeEvent* aEvent)
 	{

@@ -73,7 +73,7 @@ namespace bpr::application {
 		{
 			return core::review_choice_names(aSetting).size() == static_cast<std::size_t>(aLast) + 1U;
 		}
-		static_assert(names_match(core::review_setting::open_in, review_open_modality::last_used));
+		static_assert(names_match(core::review_setting::open_in, review_open_modality::author));
 		static_assert(names_match(core::review_setting::mark_read, review_mark_read_behaviour::when_fully_seen));
 		static_assert(names_match(core::review_setting::return_comparison, review_return_comparison::since_last_upload));
 		static_assert(names_match(core::review_setting::comments_filter, review_comments_filter::unresolved));

@@ -34,8 +34,8 @@ namespace bpr::application {
 	};
 	struct review_submission_host_terminal
 	{
-		review_submission_host_context                                                                                                                                                   Context;
-		std::variant<review_submission_discovery, review_submission_result, staged_review_discovery, staged_publication_result, review_submission_lookup, tour_destination_observations> Outcome;
+		review_submission_host_context                                                                                                                                                                           Context;
+		std::variant<review_submission_discovery, review_submission_result, staged_review_discovery, staged_publication_result, review_submission_lookup, tour_destination_observations, staged_leftover_result> Outcome;
 		/// [[BPR-1541]]. With a discovery: why each discovered attempt was
 		/// last left unknown, by its key, as its record keeps it.
 		std::map<std::string, core::review_submission_unknown_diagnosis> Unknown = { };
@@ -93,6 +93,11 @@ namespace bpr::application {
 		[[nodiscard]] auto discover_tours() -> std::optional<review_submission_host_context>;
 		[[nodiscard]] auto publish_tour(const staged_review_plan& aPlan, review_submission_execution_grant aGrant) -> std::optional<review_submission_host_context>;
 		[[nodiscard]] auto reconcile_tour(const staged_review_plan& aPlan) -> std::optional<review_submission_host_context>;
+		/// \brief [[BPR-2680]]. Submits or deletes the account's own pending
+		/// review found in the way of `aPlan`. A write: it takes a grant for
+		/// `aPlan`, as `publish_tour` does, and the same exact binding. Its
+		/// terminal carries a `staged_leftover_result`.
+		[[nodiscard]] auto settle_leftover_review(const staged_review_plan& aPlan, const staged_leftover_review& aReview, core::leftover_review_choice aChoice, review_submission_execution_grant aGrant) -> std::optional<review_submission_host_context>;
 		/// \brief [[BPR-1345]]. Reads what was admitted under `aKey`; never
 		/// submits. A found request is reconciled with `reconcile`.
 		[[nodiscard]] auto lookup(std::string aKey) -> std::optional<review_submission_host_context>;
