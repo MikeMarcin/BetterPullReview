@@ -80,3 +80,19 @@ Implement, Fix and Iterate… start its turns.
 - **AC3** The session's chat and its row fit the drawer at every width and
   scale (`qt_drawer_surfaces_fit_scale_100`, `_125`, `_200`).
 - **AC4** Format, tidy and the documentation gate pass.
+
+## Awaiting the owner's look (2026-12-17)
+
+Attended-review session `071024a4e5b71447fbfa3eccc7597022`, external state
+directory `/Users/jaeger/bpr-attended-review/fix-run-visibility-v001/attended-review`.
+Lifecycle: initialized, three candidates ready and protected, none answered,
+not served. Its offline page is `review.html` in the state directory.
+
+The frozen tests-on build is
+`/Users/jaeger/bpr-2664-fix-run-visibility-v001.xrclhubl`, frozen from
+50a2a55fa213 (the lane's HEAD at the freeze) and checked by each launcher's
+own `--check`: Fixture agent only, a local Git repository, nothing reaches
+GitHub.
+
+This card's candidate is `fix-run-chat-session` (launcher
+`launch-response-plan.py`): the fix run as a session in the chats drawer.
