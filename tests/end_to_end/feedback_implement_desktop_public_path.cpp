@@ -35,11 +35,13 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /// \file
@@ -203,7 +205,10 @@ namespace {
 		std::unique_ptr<app::local_draft_desktop>       Drafts;
 		std::vector<application::local_draft_agent_run> Runs;
 		std::optional<std::string>                      Canned;
-		bool                                            AgentChosen = true;
+		/// The replies the agent drafted, by conversation: where the
+		/// composition keeps them as the pull request's own drafts.
+		std::vector<std::pair<std::string, std::string>> Replies;
+		bool                                             AgentChosen = true;
 
 		session(const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const std::filesystem::path& aWorktree, const QString& aAgent)
 		{
@@ -324,6 +329,33 @@ namespace {
 		tests::open_feedback_report(window);
 		settle(s.Lanes);
 		expect(window.feedback_report_shown() && window.author_feedback_page()->isVisible() && window.feedback_shown().Items.size() == 8U, "the report is in front with the reviewer's eight points");
+		// Where the drafted replies go: the pull request's own drafts, which
+		// this course keeps as the composition does.
+		window.set_replies_context({ .Number = 7U, .Viewer = "author", .Threads = source().Threads });
+		window.set_feedback_reply_dispatch([&s, &window](std::vector<std::pair<std::string, std::string>> aReplies, const bool aReplace, std::function<void(std::optional<std::size_t>)> aDone) {
+			auto drafted = std::size_t{ 0U };
+			for (auto& [thread, body] : aReplies) {
+				const auto found = std::ranges::find(s.Replies, thread, &std::pair<std::string, std::string>::first);
+				if (found == s.Replies.end()) {
+					s.Replies.emplace_back(thread, body);
+					++drafted;
+				} else if (aReplace) {
+					found->second = body;
+					++drafted;
+				}
+			}
+			auto roster = core::draft_roster{ };
+			for (std::size_t index = 0U; index < s.Replies.size(); ++index) {
+				roster.Entries.push_back({ .Id            = core::review_draft_id{ 100U + index },
+										   .Revision      = 1U,
+										   .Standing      = core::draft_standing::reply,
+										   .Path          = "src/parser.cpp",
+										   .ReplyToThread = s.Replies[index].first,
+										   .Body          = s.Replies[index].second });
+			}
+			window.present_draft_roster(std::move(roster));
+			aDone(drafted);
+		});
 		s.Canned = std::move(aEvaluation);
 		window.feedback_address_button()->click();
 		settle(s.Lanes);
@@ -576,6 +608,7 @@ namespace {
 			   "the fix run is briefed with the four items and my answer to the one I decided to fix");
 		expect(!s.Runs[2].Change && s.Runs[2].Prompt.find("Draft a reply to the review feedback on this pull request: 8 items.") != std::string::npos && s.Runs[2].Prompt.find("Keep it a constant for now.") != std::string::npos,
 			   "the replies are drafted for all eight, with my answers");
+		expect(s.Replies.size() == 8U && window.feedback_implement_shown().Replies.empty(), "a reply is kept for each of the eight, and none is left to draft");
 		expect(s.draft().FeedbackFix && s.draft().FeedbackFix->Items.size() == 4U && window.feedback_stage_shown() == core::feedback_stage::changes_and_replies && !implement->isVisibleTo(feedback) && !why->isVisibleTo(feedback),
 			   "the run's report is kept and the report moves on to its changes and replies");
 		capture(window, QStringLiteral("feedback-implement-run"));
@@ -601,6 +634,7 @@ namespace {
 		implement->click();
 		settle(s.Lanes);
 		expect(s.Runs.size() == 2U && !s.Runs[1].Change && s.Runs[1].Prompt.find("Draft a reply to the review feedback on this pull request: 8 items.") != std::string::npos, "the press drafts the eight replies, and starts no fix run");
+		expect(s.Replies.size() == 8U, "a reply is kept for each of the eight");
 		return EXIT_SUCCESS;
 	}
 
