@@ -268,3 +268,9 @@ Ten questions, one Accept or Reject each, in a session of their own.
   judge what follows a real update.
 - Remove both roots with `scripts/freeze_attended_build.py remove` once the
   look is taken.
+
+## Owner verdict
+
+Attended session `098db4a7e758065229a6b7489ecaa468` (state `~/.mask/attended-review/owner-review-20261218-bpr2679-tour-fix-v001`), handed back 2026-12-18. All ten candidates accepted, including accept-counts-as-yours, trash-first, trash-asks, trash-shift and live-update. The live wizard was not walked. Host and wizard stopped; both frozen roots removed.
+
+- `pick-lines-ways-out`: accepted, with a note. In Edit mode, the stop's "Use selected lines" / "Link selected lines" pair is "pretty useless". Pick new lines should also be in the stop's edit menu, even when the stop is already good. Follow-up: BPR-2686.
