@@ -468,10 +468,14 @@ namespace bpr::app {
 		/// [[BPR-2460]]. Author's worktree for a pull request read from GitHub:
 		/// reads on the workbench's effect lane, the author's Git on its own.
 		std::unique_ptr<application::author_worktree_host> Worktrees;
-		application::local_draft_home_projection           HomeSeen;
-		void                                               follow_worktree_association();
-		agent_chooser                                      AgentChooser;
-		std::function<bool()>                              AgentReady;
+		/// [[BPR-2664]]. What a feedback fix's start waits for: one read of
+		/// GitHub's branch by the Changes host.
+		std::function<void()>                    HostedRecheck;
+		void                                     recheck_hosted_branch(std::function<void()> aThen);
+		application::local_draft_home_projection HomeSeen;
+		void                                     follow_worktree_association();
+		agent_chooser                            AgentChooser;
+		std::function<bool()>                    AgentReady;
 		/// The page comes forward only when the author asked for it.
 		/// A local text classified by the window's own definitions.
 		struct wanted_syntax

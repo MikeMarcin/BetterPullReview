@@ -269,6 +269,17 @@ namespace bpr::application {
 		/// \brief [[BPR-2633]]. Fetch and Update: runs the update the last
 		/// refusal planned, then judges the folder again.
 		void update();
+		/// \brief [[BPR-2664]]. Fetch and Update for a worktree already this
+		/// pull request's, which GitHub has since moved ahead of: judges
+		/// `aLocation`, runs the update the core plans for a refusal it
+		/// mends (the same fetch and fast-forward), and judges it again. A
+		/// worktree that needs nothing is handed back as it is; every
+		/// refusal is `update`'s, and leaves the worktree as it was.
+		void update_existing(std::string aLocation);
+		/// \brief [[BPR-2664]]. The worktree already this pull request's, at
+		/// `aLocation`, is behind it on GitHub (none: it is not): Fetch and
+		/// Update is offered beside Open, and `update` runs it there.
+		void set_behind(std::optional<std::string> aLocation);
 		/// \brief The dialog was closed: the plan and a refusal shown in it are dropped.
 		void dismiss_plan();
 		/// \brief Stops what is running; what happened is then reported.

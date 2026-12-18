@@ -195,9 +195,9 @@ namespace bpr::application {
 		virtual auto branch_upstreams(const std::string& aClone, std::stop_token aStop) -> author_git_result<std::vector<core::local_branch_upstream>> = 0;
 
 		// [[BPR-2068]], RFC-BPR-0115. What a change run is recorded and observed by: reads only.
-		/// \brief Every branch and tag (`refs/heads/`, `refs/tags/`) and the
-		/// object it names, as `for-each-ref` reads them. Refused as bounds
-		/// past `core::maximum_recorded_refs`.
+		/// \brief Every branch and tag (`refs/heads/`, `refs/tags/`), and the
+		/// stash, with the object each names, as `for-each-ref` reads them.
+		/// Refused as bounds past `core::maximum_read_refs`.
 		virtual auto refs(const std::string& aWorktree, std::stop_token aStop) -> author_git_result<std::vector<core::worktree_ref>>
 		{
 			static_cast<void>(aWorktree);

@@ -128,8 +128,42 @@ namespace {
 		expect(record->Refs.front().Name == "refs/heads/feature", "refs sorted");
 		expect(holds(core::uncaptured_question(record->Uncaptured), "big.bin, link") && holds(core::uncaptured_question(record->Uncaptured), "will not be able to revert"),
 			   "the question names them");
-		auto many = std::vector<core::worktree_ref>(core::maximum_recorded_refs + 1U, core::worktree_ref{ .Name = "x", .Tip = commit('a') });
-		expect(!core::record_worktree("feature", commit('a'), many, { }), "too many refs refuses");
+		// [[BPR-2664]]. More refs than are kept by name no longer refuse the
+		// run: they are kept as a count and a digest, and a move is found.
+		auto many = std::vector<core::worktree_ref>{ };
+		for (auto index = std::size_t{ 0U }; index <= core::maximum_recorded_refs; ++index) {
+			many.push_back({ .Name = "refs/tags/t" + std::to_string(index), .Tip = commit('a') });
+		}
+		many.push_back({ .Name = "refs/heads/feature", .Tip = commit('a') });
+		const auto digested = core::record_worktree("feature", commit('a'), many, { });
+		expect(digested && digested->Refs.empty() && digested->RefDigest && digested->RefCount == many.size(), "more refs than are named are kept as a count and a digest");
+		const auto still = core::report_ref_changes(*digested, "feature", "feature", commit('a'), many);
+		expect(!still.UnnamedMoved && !core::reports_unasked(core::change_run_kind::fix_feedback, still), "the same refs match the digest");
+		auto own        = many;
+		own.back().Tip  = commit('b');
+		const auto head = core::report_ref_changes(*digested, "feature", "feature", commit('b'), own);
+		expect(head.HeadMoved && !head.UnnamedMoved, "the branch's own head is said by itself, not as an unnamed move");
+		auto moved         = many;
+		moved.front().Tip  = commit('b');
+		const auto unnamed = core::report_ref_changes(*digested, "feature", "feature", commit('a'), moved);
+		expect(unnamed.UnnamedMoved && core::reports_unasked(core::change_run_kind::fix_feedback, unnamed), "a moved tag is found");
+		const auto lines = core::ref_report_lines(core::change_run_kind::fix_feedback, unnamed);
+		expect(lines.size() == 1U && holds(lines.front(), std::to_string(many.size())) && holds(lines.front(), "git stash list"), "and said, with how many there are");
+		auto beyond = std::vector<core::worktree_ref>(core::maximum_read_refs + 1U, core::worktree_ref{ .Name = "refs/tags/x", .Tip = commit('a') });
+		expect(!core::record_worktree("feature", commit('a'), beyond, { }), "past the read bound refuses");
+		// The stash is recorded with them: changes put away leave no file changed.
+		const auto parsed = core::parse_worktree_refs(std::string{ "refs/stash" } + '\0' + std::string(40U, 'c') + "\n");
+		expect(parsed && parsed->size() == 1U && parsed->front().Name == core::stash_ref, "refs/stash is read");
+		const auto before  = *core::record_worktree("feature", commit('a'), { { .Name = "refs/heads/feature", .Tip = commit('a') } }, { });
+		const auto stashed = core::report_ref_changes(before, "feature", "feature", commit('a'), std::vector<core::worktree_ref>{ { .Name = "refs/heads/feature", .Tip = commit('a') }, { .Name = "refs/stash", .Tip = commit('c') } });
+		const auto said    = core::ref_report_lines(core::change_run_kind::fix_feedback, stashed);
+		expect(core::reports_unasked(core::change_run_kind::fix_feedback, stashed) && said.size() == 1U && holds(said.front(), "The stash changed during the run") && holds(said.front(), "git stash list"),
+			   "a stash made during the run is reported");
+		// A fix on a branch GitHub's is ahead of does not start.
+		expect(core::decide_change_run(core::change_run_kind::fix_feedback, { .Branch = "feature", .SourceBranch = "feature", .PullRequestAhead = true }) == core::change_run_block::pull_request_ahead
+				   && core::decide_change_run(core::change_run_kind::ask_for_change, { .Branch = "feature", .SourceBranch = "feature", .PullRequestAhead = true }) == core::change_run_block::none
+				   && holds(core::change_run_block_words(core::change_run_block::pull_request_ahead), "Fetch and update first"),
+			   "a feedback fix waits for a branch GitHub's is ahead of; another run does not");
 	}
 
 	void changes_are_compared()

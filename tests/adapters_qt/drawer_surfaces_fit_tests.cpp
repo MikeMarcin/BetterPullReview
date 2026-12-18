@@ -50,6 +50,7 @@
 
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/local_changes_host.hpp"
+#include "bpr/application/local_draft_change_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/application/workbench_runtime_ports.hpp"
@@ -57,10 +58,12 @@
 #include "bpr/core/agent_session.hpp"
 #include "bpr/core/appearance_model.hpp"
 #include "bpr/core/author_mode.hpp"
+#include "bpr/core/change_session_chat.hpp"
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/feedback_report.hpp"
 #include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
+#include "bpr/core/local_draft_tour.hpp"
 #include "bpr/core/review_preflight.hpp"
 #include "bpr/core/review_submission.hpp"
 #include "bpr/core/tour_authoring.hpp"
@@ -70,6 +73,7 @@
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/appearance_profile.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -1706,6 +1710,150 @@ namespace {
 									require_whole(*page, "Feedback's report with a fix reported" + at, &principles);
 									require_drawer(*drawer, "the chats beside Feedback's report with a fix reported" + at);
 									save(window, QStringLiteral("author-feedback-fixed-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+									// [[BPR-2663]] (owner, 2026-12-17: "This should start a
+									// session in the chats drawer so I can follow the
+									// transcript"). A fix run is a session of the drawer's chats:
+									// it opens there while it goes, with the agent's live work
+									// and Stop; ended, its turn holds the account; closed, it is
+									// the list's first row.
+									{
+										auto* const session  = window.change_session_chat();
+										const auto  question = std::string{ "Fix the review feedback accepted on this pull request: 1 item." };
+										auto        going    = application::local_change_projection{ };
+										going.Active         = true;
+										going.Stage          = application::local_change_stage::running;
+										going.Kind           = core::change_run_kind::fix_feedback;
+										going.Question       = question;
+										going.AgentName      = "Synthetic agent with a long display name";
+										going.Subject.Draft  = fixed.Id.Value;
+										going.Activity       = core::agent_turn_activity{
+											.Doing       = core::agent_doing::running,
+											.Subject     = "ctest --preset dev --output-on-failure -R '^qt_renderer_budget_after_settle_at_every_scale$'",
+											.Helpers     = { { .Id = "h1", .Description = "Look for every caller of the frame budget in the renderer", .Last = "Reading src/renderer/frame_budget_with_a_long_name.cpp" } },
+											.FilesRead   = 14U,
+											.Commands    = 2U,
+											.CommandsRun = { "cmake --build --preset dev --target test_better_pull_review_renderer_budget_with_a_long_target_name" },
+										};
+										expect(session != nullptr && !session->open() && window.report_chats()->page() != core::report_chats_page::chat, "no session shows before a fix run" + at);
+										window.present_feedback_fix(going, true, { });
+										settle();
+										expect(session->open() && session->isVisibleTo(drawer) && session->running() && window.report_chats()->page() == core::report_chats_page::chat,
+											   "a fix run that starts opens its session in the drawer" + at);
+										expect(session->questions() == QStringList{ QString::fromStdString(question) } && session->stop_button()->isVisibleTo(session)
+												   && session->header()->isVisibleTo(session) && !session->invitation()->isVisibleTo(session),
+											   "the running turn says what was asked, with Stop under it" + at);
+										require_whole(*page, "Feedback's report while a fix run goes" + at, &principles);
+										require_drawer(*drawer, "the Changes session while a fix run goes" + at);
+										save(window, QStringLiteral("author-feedback-session-running-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+										// The host reads what changed: the turn still runs.
+										going.Stage = application::local_change_stage::observing;
+										window.present_feedback_fix(going, true, { });
+										settle();
+										expect(session->step_label()->isVisibleTo(session) && session->running(), "reading what changed is said beside Stop" + at);
+										require_drawer(*drawer, "the Changes session while what changed is read" + at);
+										// Ended, and the draft keeps the run as the session's turn.
+										const auto account = std::string{ "Reads the budget after `settle()`, so the first frame after a resize uses the new size.\n\n- `src/renderer/frame_budget_with_a_long_name.cpp`: the read moved\n- `tests/renderer/frame_budget_tests.cpp`: a resize case" };
+										auto       asked   = core::append_turn(fixed, fixed.Version, core::local_changes_thread, "synthetic-agent", "Synthetic agent with a long display name", core::local_turn{ .Author = true, .Text = question }, 3);
+										expect(asked.has_value(), "the draft keeps the run's question" + at);
+										auto answered = core::append_turn(asked->first, asked->first.Version, core::local_changes_thread, "synthetic-agent", "Synthetic agent with a long display name",
+																		  core::local_turn{ .Author = false, .Text = account, .CostMicros = 412000U }, 3);
+										expect(answered.has_value(), "and its account" + at);
+										auto ended  = going;
+										ended.Stage = application::local_change_stage::idle;
+										ended.Kind.reset();
+										ended.Activity.reset();
+										ended.Ended  = core::change_run_kind::fix_feedback;
+										ended.Answer = account;
+										window.present_feedback_fix(ended, true, { });
+										settle();
+										// [[BPR-2664]]. Under the account, what was found after the run.
+										expect(session->questions().size() == 1 && session->answers().size() == 1 && session->answers().front().startsWith(QString::fromStdString(account))
+												   && session->answers().front().contains(QStringLiteral("What BetterPullReview found after the run")) && !session->running() && !session->stop_button()->isVisibleTo(session),
+											   "the ended run's account is its turn, with what was found after it" + at);
+										evaluated.Draft = answered->first;
+										window.present_local_draft(evaluated);
+										settle();
+										expect(session->open() && session->questions().size() == 1 && session->answers().size() == 1 && session->live_turn() == "changes-turn-1",
+											   "the run the draft keeps is the same one turn" + at);
+										require_whole(*page, "Feedback's report after a fix run" + at, &principles);
+										require_drawer(*drawer, "the Changes session after a fix run" + at);
+										save(window, QStringLiteral("author-feedback-session-ended-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+										// Close comes back to the list, whose first row is the session.
+										session->close_button()->click();
+										settle();
+										const auto& listed = window.report_chats()->rows();
+										expect(!session->open() && window.report_chats()->page() == core::report_chats_page::list && listed.size() == 1U && listed.front().Key == core::change_session_chat_key
+												   && listed.front().Kind == core::report_chat_kind::changes && listed.front().Rounds == 1U && listed.front().Activity == core::item_chat_activity::read,
+											   "closed, the session is a row of the report's chats, read" + at);
+										expect(window.report_chats()->row_button(0U) != nullptr && window.report_chats()->row_button(0U)->accessibleName() == QStringLiteral("Session: Changes to this worktree"),
+											   "the row is named as a session" + at);
+										require_drawer(*drawer, "the Changes session's row among the report's chats" + at);
+										save(window, QStringLiteral("author-feedback-session-row-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+										// A further run while the list shows: the row says so, and the session comes in front.
+										going.Stage = application::local_change_stage::recording;
+										going.Activity.reset();
+										window.present_feedback_fix(going, true, { });
+										settle();
+										expect(session->open() && session->isVisibleTo(drawer) && session->step_label()->isVisibleTo(session) && session->questions().size() == 1,
+											   "the next run opens the session again while the worktree is recorded" + at);
+										require_drawer(*drawer, "the Changes session while the worktree is recorded" + at);
+										window.present_feedback_fix(ended, true, { });
+										settle();
+										session->close_button()->click();
+										settle();
+										window.report_chats()->row_button(0U)->click();
+										settle();
+										expect(session->open() && window.report_chats()->page() == core::report_chats_page::chat, "the row opens the session again" + at);
+										session->close_button()->click();
+										evaluated.Draft = fixed;
+										window.present_local_draft(evaluated);
+										window.present_feedback_fix({ }, true, { });
+										settle();
+										expect(!session->open() && window.report_chats()->rows().empty(), "a draft that kept no run lists no session" + at);
+									}
+									// [[BPR-2664]] (owner, 2026-12-17: "just a black hole of
+									// visibility"). The pull request moved ahead: This update
+									// says the branch's standing and offers Fetch and Update
+									// under it, and its longest refusal still fits.
+									{
+										auto behind              = apart;
+										behind.Hosted.Ahead      = 0U;
+										behind.Hosted.Behind     = 3U;
+										behind.Push.State        = core::local_push_state::behind;
+										auto read                = refused_worktree();
+										read.PullRequest->Number = 4096U;
+										read.Outcome->Location   = draft.Worktree.Location;
+										read.Offer               = { };
+										window.set_author_worktree_dispatch({ .UpdateExisting = [](const std::string&) { } });
+										window.present_author_worktree(read);
+										window.present_local_changes(behind);
+										settle();
+										auto* const panel = window.local_draft()->local_changes();
+										expect(window.feedback_recovery_shown().Step == core::feedback_recovery_step::fetch_and_update && window.feedback_recovery_shown().BlocksRun,
+											   "a branch behind its pull request is to be fetched and updated before a run" + at);
+										expect(panel->update_button()->text() == QStringLiteral("Fetch and Update") && !panel->banner()->text().contains(QStringLiteral("Push refused"))
+												   && panel->banner()->text().contains(QStringLiteral("has commits this branch does not")),
+											   "This update says the standing, not a refused push" + at);
+										for (int index = 0; index < tabs->count(); ++index) {
+											if (!tabs->isTabVisible(index)) {
+												continue;
+											}
+											tabs->setCurrentIndex(index);
+											settle();
+											require_drawer(*drawer, "Author's " + tabs->tabText(index).toStdString() + " with a branch behind its pull request" + at);
+											if (panel->isVisibleTo(drawer)) {
+												expect(panel->update_button()->isVisibleTo(panel), "Fetch and Update shows under the standing line" + at);
+												require_whole(*panel->update_button(), "This update's Fetch and Update" + at);
+												save(window, QStringLiteral("author-update-behind-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+											}
+										}
+										expect(window.feedback_update_outcome()->text().contains(QStringLiteral("403")), "the report's head says the last refusal in Git's words" + at);
+										window.set_author_worktree_dispatch({ });
+										window.present_author_worktree({ });
+										window.present_local_changes(apart);
+										tabs->setCurrentIndex(0);
+										settle();
+									}
 									// [[BPR-2639]]. The owner: "why does this feedback document
 									// table follow me out of author into discuss and review? I
 									// can't even figure out how to close it." The report's tab

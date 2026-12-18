@@ -92,8 +92,12 @@ namespace bpr::qt {
 		/// empty for one read.
 		[[nodiscard]] static auto activity_words(core::item_chat_activity aActivity) -> QString;
 		[[nodiscard]] static auto activity_words(core::item_chat_activity aActivity, const report_chats_words& aWords) -> QString;
+		/// \brief [[BPR-2663]]. What the Changes session's row
+		/// (`core::report_chat_kind::changes`) says of its runs: "Changing
+		/// files…" while one goes, "Run finished" for one not read yet.
+		[[nodiscard]] static auto session_activity_words(core::item_chat_activity aActivity) -> QString;
 		/// \brief The finding's place: "renderer.cpp:12–13", and how many
-		/// questions its chat holds.
+		/// questions its chat holds. The Changes session says its runs: "2 runs".
 		[[nodiscard]] static auto place_words(const core::report_chat_row& aRow) -> QString;
 		[[nodiscard]] static auto place_words(const core::report_chat_row& aRow, const report_chats_words& aWords) -> QString;
 

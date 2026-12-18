@@ -409,7 +409,7 @@ echo "ATTENDED_RESPONSE_$6"
 """)
         program.chmod(0o700)
         images = freeze.desktop_images(response / "src", plan, history=False)
-        for step in ("plan", "published", "refused", "replies", "raised-proposal", "raised-result"):
+        for step in ("plan", "published", "refused", "replies", "raised-proposal", "raised-result", "behind", "no-change"):
             (response / "launch.py").write_text(freeze.render_launcher(
                 root=response, title="Feedback", commit="0" * 40, fixture="parser", open_file=None,
                 required=[], next_push=False, ready="ATTENDED_RESPONSE_" + step, response={**images, "step": step}))

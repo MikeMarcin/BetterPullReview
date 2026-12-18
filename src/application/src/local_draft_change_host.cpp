@@ -23,6 +23,26 @@ namespace bpr::application {
 			bool                 Known = true;
 		};
 
+		/// [[BPR-2664]]. Why Git's read failed, after the sentence that says
+		/// what could not be read: the actual reason, never only "could not".
+		[[nodiscard]] auto said(const author_git_error& aError) -> std::string
+		{
+			switch (aError.Failure) {
+			case author_git_failure::timeout:     return " Git did not answer in time.";
+			case author_git_failure::cancelled:   return " The read was stopped.";
+			case author_git_failure::bounds:      return " Git's answer was larger than can be read.";
+			case author_git_failure::unavailable:
+			case author_git_failure::start:       return " Git could not be started.";
+			case author_git_failure::malformed:   return " Git's answer could not be understood.";
+			case author_git_failure::failed:      break;
+			}
+			auto message = aError.Message.substr(0U, aError.Message.find('\n'));
+			if (message.size() > 300U) {
+				message.resize(300U);
+			}
+			return message.empty() ? std::string{ " Git failed." } : " Git said: " + message;
+		}
+
 		[[nodiscard]] auto read_disk(worktree_file_port& aFiles, const std::string& aRoot, const std::string& aPath) -> read_side
 		{
 			auto file = aFiles.read(aRoot, aPath, core::maximum_recorded_file_bytes);
@@ -152,6 +172,7 @@ namespace bpr::application {
 		local_draft_agent_runner                Runner;
 		effect_executor*                        AgentLane = nullptr;
 		local_change_facts                      Facts;
+		local_change_recheck                    Recheck;
 
 		local_change_projection    Projection;
 		std::uint64_t              Generation = 0U;
@@ -173,6 +194,57 @@ namespace bpr::application {
 		{
 			++Projection.Revision;
 			Port.publish(Projection);
+		}
+
+		/// [[BPR-2664]]. What the run would have been asked, for a run that
+		/// never reached the agent.
+		[[nodiscard]] auto request_of(const local_change_ask& aAsk, const local_change_agent& aAgent) const -> core::change_run_request
+		{
+			return core::compose_change_run_request({ .Kind             = aAsk.Kind,
+													  .Title            = Projection.Subject.Title,
+													  .SourceBranch     = Projection.Subject.SourceBranch,
+													  .Words            = aAsk.Words,
+													  .Subject          = aAsk.Subject,
+													  .Path             = aAsk.Path,
+													  .FirstLine        = aAsk.FirstLine,
+													  .LastLine         = aAsk.LastLine,
+													  .Builds           = aAgent.Builds,
+													  .PullRequest      = aAsk.PullRequest,
+													  .TargetRepository = aAsk.TargetRepository,
+													  .TargetRef        = aAsk.TargetRef,
+													  .ExpectedHead     = aAsk.ExpectedHead,
+													  .Guidance         = aAsk.Guidance,
+													  .Data             = aAsk.Data });
+		}
+
+		/// [[BPR-2664]]. A run that was asked and did not start: shown as
+		/// such, with the reason, and kept as a turn of the draft's changes
+		/// where an agent was chosen. Before, only `Failure` was set, and
+		/// nothing showed it.
+		void refuse(const local_change_ask& aAsk, const local_change_agent& aAgent, std::string aFailure)
+		{
+			const auto kind     = aAsk.Kind;
+			auto       question = request_of(aAsk, aAgent).Question;
+			auto       turn     = local_change_turn{ .Agent      = aAgent.Agent,
+													 .AgentName  = aAgent.AgentName,
+													 .Question   = question,
+													 .Answer     = "BetterPullReview did not start this run. " + aFailure,
+													 .Kind       = kind,
+													 .Note       = aAsk.Note,
+													 .NotStarted = true };
+			settle(std::move(aFailure));
+			Projection.Kind     = kind;
+			Projection.Refused  = kind;
+			Projection.Question = std::move(question);
+			Projection.Answer.clear();
+			Projection.Ended.reset();
+			Projection.Changes.clear();
+			Projection.Report.clear();
+			Projection.Unasked = false;
+			if (!turn.Agent.empty()) {
+				Port.record(turn);
+			}
+			publish();
 		}
 
 		void settle(std::string aFailure = { })
@@ -229,11 +301,12 @@ namespace bpr::application {
 			facts.Agent   = facts.Agent && agent_ready() && !aAgent.Agent.empty();
 			facts.Running = facts.Running || running(Projection);
 			if (const auto block = core::decide_change_run(aAsk.Kind, facts); block != core::change_run_block::none) {
-				Projection.Failure = core::change_run_block_words(block, Projection.Subject.SourceBranch);
-				publish();
+				// [[BPR-2664]]. Said as a run that did not start, where it is read.
+				refuse(aAsk, aAgent, core::change_run_block_words(block, Projection.Subject.SourceBranch));
 				return;
 			}
 			Projection.Failure.clear();
+			Projection.Refused.reset();
 			Projection.RevertPath.clear();
 			Projection.RevertRefusal.clear();
 			if (core::history_run(aAsk.Kind) && aAsk.Kind != core::change_run_kind::update_from_target && (!aAsk.History || aAsk.History->Head != facts.CandidateHead || aAsk.History->Remote.empty() || aAsk.History->Target.empty())) {
@@ -256,6 +329,8 @@ namespace bpr::application {
 			Earlier         = aAsk.LeaveHandEdits ? Projection.Changes : std::vector<core::run_change>{ };
 			Ask             = std::move(aAsk);
 			Agent           = std::move(aAgent);
+			// [[BPR-2663]]. Whose turn the session shows.
+			Projection.AgentName = Agent.AgentName.empty() ? Agent.Agent : Agent.AgentName;
 			// The first change run for this draft and agent asks.
 			if (!Grants.Granted || !Grants.Granted(Projection.Subject.Draft, Agent.Agent)) {
 				Projection.Stage         = local_change_stage::granting;
@@ -263,7 +338,40 @@ namespace bpr::application {
 				publish();
 				return;
 			}
-			record();
+			begin();
+		}
+
+		/// [[BPR-2664]]. A feedback fix is decided once more from what is read
+		/// again now (GitHub's branch), so a pull request that moved since the
+		/// window last looked does not take a run it cannot push.
+		void begin()
+		{
+			if (!Ask || Ask->Kind != core::change_run_kind::fix_feedback || !Recheck) {
+				record();
+				return;
+			}
+			Projection.Stage = local_change_stage::recording;
+			Projection.Ended.reset();
+			Projection.Answer.clear();
+			publish();
+			auto owner = shared_from_this();
+			Recheck([owner, generation = Generation] {
+				owner->Decisions.post([host = owner, generation] {
+					if (host->Stopped || generation != host->Generation || host->Projection.Stage != local_change_stage::recording || !host->Ask) {
+						return;
+					}
+					auto facts    = host->Facts ? host->Facts() : core::change_run_facts{ };
+					facts.Agent   = facts.Agent && host->agent_ready();
+					facts.Running = false;
+					if (const auto block = core::decide_change_run(host->Ask->Kind, facts); block != core::change_run_block::none) {
+						const auto ask   = *host->Ask;
+						const auto agent = host->Agent;
+						host->refuse(ask, agent, core::change_run_block_words(block, host->Projection.Subject.SourceBranch));
+						return;
+					}
+					host->record();
+				});
+			});
 		}
 
 		void answer_grant(const bool aAllow)
@@ -281,7 +389,7 @@ namespace bpr::application {
 				Grants.Remember(Projection.Subject.Draft, Agent.Agent, true);
 			}
 			Projection.GrantQuestion.clear();
-			record();
+			begin();
 		}
 
 		/// Records the branch, its head, every branch and tag and the bytes
@@ -297,6 +405,7 @@ namespace bpr::application {
 			Projection.Settled = false;
 			Projection.Answer.clear();
 			Projection.Ended.reset();
+			Projection.Refused.reset();
 			Projection.Shown.clear();
 			Projection.Presented.reset();
 			publish();
@@ -305,7 +414,8 @@ namespace bpr::application {
 					const auto lock   = std::scoped_lock{ aSelf.EffectMutex };
 					auto       status = aSelf.Git.status(aSubject.Worktree, aStop);
 					if (!status) {
-						return { .Failure = "The worktree could not be read, so nothing ran." };
+						// [[BPR-2664]]. Git's own reason, where it gave one.
+						return { .Failure = "The worktree could not be read, so nothing ran." + said(status.error()) };
 					}
 					auto tracking = std::optional<core::git_commit_oid>{ };
 					if (history) {
@@ -329,7 +439,9 @@ namespace bpr::application {
 					}
 					auto refs = aSelf.Git.refs(aSubject.Worktree, aStop);
 					if (!refs) {
-						return { .Failure = "The worktree's branches and tags could not be read, so nothing ran." };
+						return { .Failure = refs.error().Failure == author_git_failure::bounds
+									 ? "The worktree has more than " + std::to_string(core::maximum_read_refs) + " branches and tags, more than a run can read, so nothing ran."
+									 : "The worktree's branches and tags could not be read, so nothing ran." + said(refs.error()) };
 					}
 					auto attempts = std::vector<core::capture_attempt>{ };
 					for (auto& path : core::uncommitted_paths(*status)) {
@@ -338,14 +450,15 @@ namespace bpr::application {
 					}
 					auto record = core::record_worktree(status->Branch, status->Head, std::move(*refs), std::move(attempts));
 					if (!record) {
-						return { .Failure = "The worktree has more branches and tags than a run can record, so nothing ran." };
+						return { .Failure = "The worktree has more than " + std::to_string(core::maximum_read_refs) + " branches and tags, more than a run can record, so nothing ran." };
 					}
 					return { .Record = std::move(record), .TrackingTip = tracking };
 				},
 				[aConfirmed](implementation& aSelf, recording aRecording) {
 					if (!aRecording.Record) {
-						aSelf.settle(aRecording.Failure.empty() ? std::string{ "The worktree could not be recorded, so nothing ran." } : std::move(aRecording.Failure));
-						aSelf.publish();
+						const auto ask   = *aSelf.Ask;
+						const auto agent = aSelf.Agent;
+						aSelf.refuse(ask, agent, aRecording.Failure.empty() ? std::string{ "The worktree could not be recorded, so nothing ran." } : std::move(aRecording.Failure));
 						return;
 					}
 					const auto warning = aSelf.Ask->History ? core::history_question(aSelf.Ask->Kind, *aSelf.Ask->History, aRecording.TrackingTip) : std::string{ };
@@ -395,6 +508,12 @@ namespace bpr::application {
 		void launch()
 		{
 			if (!agent_ready() || !Ask || !Recorded) {
+				if (Ask) {
+					const auto ask   = *Ask;
+					const auto agent = Agent;
+					refuse(ask, agent, "No agent can be asked now.");
+					return;
+				}
 				settle("No agent can be asked now.");
 				publish();
 				return;
@@ -408,26 +527,13 @@ namespace bpr::application {
 				Projection.Left = std::move(left);
 			}
 			Earlier.clear();
-			const auto request = core::compose_change_run_request({ .Kind             = Ask->Kind,
-																	.Title            = Projection.Subject.Title,
-																	.SourceBranch     = Projection.Subject.SourceBranch,
-																	.Words            = Ask->Words,
-																	.Subject          = Ask->Subject,
-																	.Path             = Ask->Path,
-																	.FirstLine        = Ask->FirstLine,
-																	.LastLine         = Ask->LastLine,
-																	.Builds           = Agent.Builds,
-																	.PullRequest      = Ask->PullRequest,
-																	.TargetRepository = Ask->TargetRepository,
-																	.TargetRef        = Ask->TargetRef,
-																	.ExpectedHead     = Ask->ExpectedHead,
-																	.Guidance         = Ask->Guidance,
-																	.Data             = Ask->Data });
+			const auto request = request_of(*Ask, Agent);
 			if (Ask->History) {
 				const auto facts = Facts ? Facts() : core::change_run_facts{ };
 				if (!Grants.Granted || !Grants.Granted(Projection.Subject.Draft, Agent.Agent) || core::decide_change_run(Ask->Kind, facts) != core::change_run_block::none || facts.CandidateHead != Ask->History->Head) {
-					settle("The draft changed before the run could start. Refresh and try again.");
-					publish();
+					const auto ask   = *Ask;
+					const auto agent = Agent;
+					refuse(ask, agent, "The draft changed before the run could start. Refresh and try again.");
 					return;
 				}
 			}
@@ -482,7 +588,7 @@ namespace bpr::application {
 					auto       status = aSelf.Git.status(aSubject.Worktree, none);
 					auto       refs   = aSelf.Git.refs(aSubject.Worktree, none);
 					if (!status || !refs) {
-						return { .Failure = "The worktree could not be read after the run: look at it before you refresh." };
+						return { .Failure = "The worktree could not be read after the run: look at it before you refresh." + said(!status ? status.error() : refs.error()) };
 					}
 					auto changed = std::vector<std::string>{ };
 					if (record.Head) {
@@ -697,10 +803,27 @@ namespace bpr::application {
 		self.Facts     = std::move(aFacts);
 	}
 
+	void local_draft_change_host::set_recheck(local_change_recheck aRecheck)
+	{
+		Implementation->Recheck = std::move(aRecheck);
+	}
+
 	void local_draft_change_host::open(local_change_subject aSubject)
 	{
 		auto& self = *Implementation;
 		if (self.Projection.Active && self.Projection.Subject == aSubject) {
+			return;
+		}
+		// [[BPR-2664]]. The same draft read again while its run is in flight
+		// (a title edited, a branch the run itself moved): the run is not let
+		// go with nothing said. It ends, is read and recorded, and the next
+		// open takes the subject as it is then.
+		const auto inFlight = self.Projection.Stage == local_change_stage::recording || self.Projection.Stage == local_change_stage::running || self.Projection.Stage == local_change_stage::observing;
+		if (self.Projection.Active && inFlight && self.Projection.Subject.Draft == aSubject.Draft) {
+			if (self.Projection.Subject.Worktree == aSubject.Worktree && self.Projection.Subject.SourceBranch == aSubject.SourceBranch && self.Projection.Subject.Title != aSubject.Title) {
+				self.Projection.Subject.Title = std::move(aSubject.Title);
+				self.publish();
+			}
 			return;
 		}
 		// Another draft: what was asked or running for the last one is let go.

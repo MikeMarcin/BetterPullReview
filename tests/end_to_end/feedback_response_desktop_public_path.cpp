@@ -5,16 +5,22 @@
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
+#include "bpr/application/local_changes_host.hpp"
+#include "bpr/application/local_draft_change_host.hpp"
 #include "bpr/application/manual_executor.hpp"
+#include "bpr/core/author_worktree.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
+#include "bpr/core/feedback_fix_product.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_response.hpp"
 #include "bpr/core/feedback_result.hpp"
 #include "bpr/core/feedback_workflow.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_change_card.hpp"
+#include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/replies_sheet.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
@@ -225,6 +231,8 @@ namespace {
 		/// work visible, Stop pressed) and makes it answer nothing.
 		std::function<void()> DuringChange;
 		bool                  ClaimNotes = false;
+		/// [[BPR-2664]]. The fix run's agent changes no file and says why.
+		bool NoEdit = false;
 
 		unsigned Opens     = 0U;
 		unsigned Questions = 0U;
@@ -256,6 +264,9 @@ namespace {
 					if (aRun.Change && DuringChange) {
 						std::exchange(DuringChange, nullptr)();
 						return application::local_draft_agent_answer{ .Answered = false, .Failure = "The agent stopped." };
+					}
+					if (aRun.Change && NoEdit) {
+						return application::local_draft_agent_answer{ .Answered = true, .Text = "I could not apply the fixes: the lines the reviewers name are not in this checkout." };
 					}
 					auto answer = run_fixture(aAgent, aRun);
 					if (aRun.Change && ClaimNotes) {
@@ -533,6 +544,10 @@ enum class interruption {
 	new_commit,
 	new_comment,
 	unchanged,
+	/// [[BPR-2664]]. GitHub's branch gained a commit (main merged into the
+	/// pull request there) before the fix: Fetch and Update first, then a
+	/// run that changes nothing says so.
+	behind,
 };
 
 // [[BPR-2574]] A stored evaluation, the existing author Git permission
@@ -819,6 +834,160 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 	window.feedback_address_button()->click();
 	settle(s.Lanes);
 	expect(window.feedback_stage_shown() == core::feedback_stage::proposal, "the proposal");
+	if (aCase == interruption::behind) {
+		// [[BPR-2664]] (owner, 2026-12-17: "I have no idea what it was trying
+		// to push or what it changed I never got to see any work product").
+		// The owner merged main into the pull request with GitHub's button.
+		const auto other = root / "other";
+		(*git)(root, { "clone", "--quiet", "--branch", "feature/tokens", hosted.string(), other.string() });
+		commit(*git, other, "MAIN.md", "from main\n", "Merge branch 'main' into feature/tokens");
+		(*git)(other, { "push", "--quiet", "origin", "feature/tokens" });
+		const auto ahead = github.head();
+		// The application reads the pull request, and GitHub's branch again.
+		auto read             = core::pull_request_checkout{ };
+		read.Repository.Host  = "github.com";
+		read.Repository.Owner = "acme";
+		read.Repository.Name  = "parser";
+		read.HeadRepository   = read.Repository;
+		read.Number           = 7U;
+		read.HeadRef          = "feature/tokens";
+		read.BaseRef          = "main";
+		read.Head             = core::parse_git_commit_oid(ahead);
+		s.Drafts->set_pull_request_checkout(read);
+		s.Drafts->changes().check_again();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return s.Drafts->changes().projection().Running == application::local_changes_operation::none && window.feedback_recovery_shown().BlocksRun;
+			},
+			"GitHub's moved branch is read");
+		const auto  runsBefore = s.Runs.size();
+		auto* const changes    = window.local_draft()->local_changes();
+		const auto  local      = trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch));
+		// Before any press: the standing is said as a standing, and no run starts.
+		expect(changes->banner()->text().contains(QStringLiteral("has commits this branch does not")) && !changes->banner()->text().contains(QStringLiteral("Push refused")),
+			   "This update says where the branch stands, not that a push was refused: " + changes->banner()->text().toStdString());
+		expect(window.feedback_recovery_shown().Step == core::feedback_recovery_step::fetch_and_update && window.feedback_recovery_shown().Offered, "the core offers Fetch and Update: " + std::string{ core::stable_name(window.feedback_recovery_shown().Step) });
+		expect(!window.feedback_implement_button()->isEnabled() && window.feedback_implement_button()->toolTip().contains(QStringLiteral("Fetch and Update")),
+			   "Implement waits for the branch and says why: " + window.feedback_implement_button()->toolTip().toStdString());
+		auto* const update = window.feedback_update_button();
+		expect(update != nullptr && update->isVisibleTo(&window) && update->isEnabled() && update->text() == QStringLiteral("Fetch and Update"), "the report's head offers Fetch and Update");
+		expect(changes->update_button()->isVisibleTo(changes) && changes->update_button()->isEnabled() && changes->update_button()->text() == QStringLiteral("Fetch and Update"),
+			   "and This update offers it under the standing line: hidden=" + std::to_string(changes->update_button()->isHidden()) + " enabled=" + std::to_string(changes->update_button()->isEnabled()) + " words="
+				   + changes->update_button()->text().toStdString());
+		const auto headSays = window.findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadDetail"))->text();
+		expect(headSays.contains(QStringLiteral("Fetch and Update fetches it")) && headSays.contains(QStringLiteral("needs a clean tree")) && headSays.contains(QStringLiteral("No run starts until then"))
+				   && !headSays.contains(QStringLiteral("fetches nothing")),
+			   "the head says what the press will do: " + headSays.toStdString());
+		capture(window, QStringLiteral("feedback-behind"));
+		// The looks: held where the owner judges it, with the same real run.
+		const auto hold = [&] {
+			if (aArgc == 8) {
+				return EXIT_SUCCESS;
+			}
+			auto pump = QTimer{ };
+			QObject::connect(&pump, &QTimer::timeout, &window, [&s] { s.Lanes.drain(); });
+			pump.start(16);
+			std::cout << "ATTENDED_RESPONSE_" << aLook << std::endl;
+			return QApplication::exec();
+		};
+		if (aLook == "behind") {
+			return hold();
+		}
+		window.feedback_implement_button()->click();
+		settle(s.Lanes);
+		expect(s.Runs.size() == runsBefore && window.feedback_stage_shown() == core::feedback_stage::proposal, "a press of the waiting Implement starts nothing");
+
+		// Uncommitted changes: refused by name, the worktree as it was.
+		write_file(worktree / "src" / "parser.cpp", "int count() { return 3; } // mine\n");
+		update->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return window.feedback_update_outcome()->isVisibleTo(&window);
+			},
+			"the update is refused for uncommitted changes");
+		expect(window.feedback_update_outcome()->text().contains(QStringLiteral("has changes that are not committed")) && window.feedback_update_outcome()->text().contains(QStringLiteral("then Fetch and Update again")),
+			   "refused by name, with what to do next: " + window.feedback_update_outcome()->text().toStdString());
+		expect(trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch)) == local && read_file(worktree / "src" / "parser.cpp") == "int count() { return 3; } // mine\n"
+				   && trimmed(git->output(worktree, { "stash", "list" }, scratch)).empty(),
+			   "the branch is not moved, the change is kept and nothing is stashed");
+		capture(window, QStringLiteral("feedback-behind-refused"));
+		(*git)(worktree, { "checkout", "--quiet", "--", "src/parser.cpp" });
+		s.Drafts->changes().check_again();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return s.Drafts->changes().projection().Running == application::local_changes_operation::none && window.feedback_recovery_shown().Offered;
+			},
+			"the clean worktree is read");
+
+		// The press: fetched and fast-forwarded, nothing forced, nothing sent.
+		update->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch)) == ahead && !window.feedback_recovery_shown().BlocksRun
+					&& s.Drafts->changes().projection().Running == application::local_changes_operation::none;
+			},
+			"the branch is brought up to the pull request", [&] { std::cerr << "recovery=" << core::stable_name(window.feedback_recovery_shown().Step) << " outcome=" << window.feedback_update_outcome()->text().toStdString() << '\n'; });
+		expect(github.head() == ahead && github.Calls.empty(), "nothing was pushed and GitHub was not written");
+		expect(window.feedback_implement_button()->isVisibleTo(&window), "the report stays in front after the press made in it");
+		expect(read_file(worktree / "MAIN.md") == "from main\n" && trimmed(git->output(worktree, { "rev-list", "--count", ahead + "..HEAD" }, scratch)) == "0", "a fast-forward to GitHub's commit, with no commit of its own");
+		expect(!update->isVisibleTo(&window) && changes->update_button()->isHidden() && !changes->banner()->text().contains(QStringLiteral("has commits this branch does not")),
+			   "nothing is left to recover");
+		// The branch moved, so the draft's candidate is behind the worktree:
+		// the standing rule asks for a Refresh before a run, and says so.
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return window.local_draft()->refresh_button()->isEnabled();
+			},
+			"the draft offers Refresh after the update");
+		expect(!window.feedback_implement_button()->isEnabled() && window.feedback_implement_button()->toolTip().startsWith(QStringLiteral("Refresh first")),
+			   "Implement says the draft must be refreshed first: " + window.feedback_implement_button()->toolTip().toStdString());
+		window.local_draft()->refresh_button()->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return window.feedback_implement_button()->isEnabled() && window.feedback_stage_shown() == core::feedback_stage::proposal;
+			},
+			"Implement is offered again, on the report", [&] { std::cerr << "stage=" << static_cast<int>(window.feedback_stage_shown()) << " implement visible=" << window.feedback_implement_button()->isVisibleTo(&window) << " enabled=" << window.feedback_implement_button()->isEnabled()
+																		 << " tip=" << window.feedback_implement_button()->toolTip().toStdString() << " asking=" << window.local_draft()->projection().Asking << " draft=" << window.local_draft()->projection().Draft.has_value()
+																		 << " stageOfDraft=" << static_cast<int>(window.local_draft()->projection().Stage) << " shown=" << window.showing_local_draft() << " fixFailure=" << s.Drafts->change_runs().projection().Failure << '\n'; });
+
+		// A run that changes nothing says so, item by item, with its reason.
+		s.NoEdit = true;
+		window.feedback_implement_button()->click();
+		tests::wait_for_state(
+			[&] {
+				settle(s.Lanes);
+				return s.Runs.size() > runsBefore && !application::running(s.Drafts->change_runs().projection()) && window.feedback_product_label()->isVisibleTo(&window);
+			},
+			"the fix run ended", [&] { std::cerr << "runs=" << s.Runs.size() - runsBefore << " running=" << application::running(s.Drafts->change_runs().projection()) << " refused=" << s.Drafts->change_runs().projection().Refused.has_value()
+												 << " failure=" << s.Drafts->change_runs().projection().Failure << " labelHidden=" << window.feedback_product_label()->isHidden() << " labelSeen=" << window.feedback_product_label()->isVisibleTo(&window)
+												 << " stage=" << static_cast<int>(window.feedback_stage_shown()) << " words=" << window.feedback_product_label()->text().toStdString() << '\n'; });
+		const auto said = window.feedback_product_label()->text();
+		expect(said.startsWith(QStringLiteral("The run changed no file and made no commit.")), "the report says plainly that nothing changed: " + said.toStdString());
+		const auto claims = window.findChildren<QLabel*>(QStringLiteral("localChangeClaim"));
+		expect(std::ranges::any_of(claims, [&window](const QLabel* const aClaim) { return aClaim->isVisibleTo(&window) && aClaim->text().contains(QStringLiteral("the lines the reviewers name are not in this checkout")); }),
+			   "with the agent's own reason under it");
+		expect(said.count(QStringLiteral("Fixture agent said nothing of this item.")) >= 1, "and each item the run was asked: " + said.toStdString());
+		expect(!changes->banner()->text().contains(QStringLiteral("Push refused")) && github.head() == ahead && github.Calls.empty(), "no push was tried and none is said to have been refused");
+		expect(trimmed(git->output(worktree, { "status", "--porcelain" }, scratch)).empty() && trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch)) == ahead, "the worktree holds no change and no commit of the run");
+		const auto* const turns = core::current_conversation(s.draft(), core::local_changes_thread, "fixture-claude");
+		expect(turns != nullptr && turns->Turns.size() >= 2U && turns->Turns.back().Text.find("could not apply the fixes") != std::string::npos, "the run is kept as a turn of the draft's changes");
+		expect(window.open_change_session_chat(), "the run's session opens");
+		settle(s.Lanes);
+		const auto transcript = window.change_session_chat()->chat_text();
+		expect(transcript.contains(QStringLiteral("What BetterPullReview found after the run")) && transcript.contains(QStringLiteral("The run changed no file and made no commit.")),
+			   "and the session says what was found after it: " + transcript.toStdString());
+		capture(window, QStringLiteral("feedback-behind-no-change"));
+		if (aLook == "no-change") {
+			return hold();
+		}
+		return EXIT_SUCCESS;
+	}
 	if (aCase == interruption::from_home) {
 		return_from_home(s, pushedBefore, aCase);
 	} else if (aCase == interruption::raised_proposal) {
@@ -1201,18 +1370,21 @@ try {
 			return EXIT_FAILURE;
 		}
 		const auto look = std::string_view{ aArgv[6] };
-		if (look != "refused" && look != "published" && look != "plan" && look != "replies" && look != "raised-proposal" && look != "raised-result") {
+		// [[BPR-2664]]. `behind`: the pull request moved ahead, before any
+		// press. `no-change`: after Fetch and Update, a fix run that changed nothing.
+		if (look != "refused" && look != "published" && look != "plan" && look != "replies" && look != "raised-proposal" && look != "raised-result" && look != "behind" && look != "no-change") {
 			return EXIT_FAILURE;
 		}
-		const auto result = course(aArgc, aArgv, look == "raised-proposal" ? interruption::raised_proposal : look == "raised-result" ? interruption::raised_result
-																																	 : interruption::unchanged,
-								   look);
+		const auto scenario = look == "behind" || look == "no-change" ? interruption::behind : look == "raised-proposal" ? interruption::raised_proposal
+			: look == "raised-result"                                                                                    ? interruption::raised_result
+																														 : interruption::unchanged;
+		const auto result   = course(aArgc, aArgv, scenario, look);
 		if (result == EXIT_SUCCESS && aArgc == 8) {
 			std::cout << "ATTENDED_RESPONSE_" << look << std::endl;
 		}
 		return result;
 	}
-	for (const auto scenario : { interruption::conflict, interruption::manual, interruption::from_home, interruption::raised_proposal, interruption::raised_result, interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
+	for (const auto scenario : { interruption::behind, interruption::conflict, interruption::manual, interruption::from_home, interruption::raised_proposal, interruption::raised_result, interruption::journal_failure, interruption::new_commit, interruption::new_comment, interruption::unchanged }) {
 		if (course(aArgc, aArgv, scenario) != EXIT_SUCCESS) {
 			return EXIT_FAILURE;
 		}
