@@ -3,6 +3,7 @@
 
 #include <QLayout>
 #include <QList>
+#include <QMargins>
 
 /// \file
 /// \brief A row of a drawer's controls that wraps inside the drawer's width
@@ -24,6 +25,10 @@ namespace bpr::qt::detail {
 	/// Each item is centred on the height of its row. An item aligned to the
 	/// top (`setAlignment(widget, Qt::AlignTop)`) keeps the row's top instead:
 	/// what stands at a card's corner beside a taller block ([[BPR-2639]]).
+	///
+	/// A widget that paints past the rect it is laid out by (a push button
+	/// under the macOS style) widens the row's margins by that much, as a box
+	/// layout's do, so the row's container does not cut it ([[BPR-2692]]).
 	///
 	/// A row of a part's quiet choices that ends in its one primary action
 	/// says so (`set_last_trails`): the last item then keeps the row's right
@@ -59,6 +64,9 @@ namespace bpr::qt::detail {
 		void               setGeometry(const QRect& aRect) override;
 
 	private:
+		/// \brief The contents margins, widened to what an item's widget
+		/// paints outside the rect it is laid out by.
+		[[nodiscard]] auto effective_margins() const -> QMargins;
 		/// \brief Places the items in \p aRect (or only measures, when \p
 		/// aPlace is false) and returns the height they take.
 		auto arrange(const QRect& aRect, bool aPlace) const -> int;
