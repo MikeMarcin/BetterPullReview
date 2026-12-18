@@ -77,8 +77,10 @@ arguments only.
 Paused: the shared disk fell below 5 GiB (4.7 GiB free) while the first
 targeted build waited for a jobserver token, so building stopped as
 instructed. Nothing has been compiled yet. Passing so far without a build:
-`architecture_boundaries` and `core_dependency_boundary` (0 violations) and
-clang-format 22 on every changed C++ file.
+`architecture_boundaries` and `core_dependency_boundary` (0 violations),
+`architecture_boundary_contract` (190 tests OK, every rule covered, with a
+new case for `arch.file-manager-launcher`), clang-format 22 on every changed
+C++ file, and the documentation gate (`DOCUMENTATION_OK`).
 
 Next: with disk restored, `cmake --build --preset dev --target
 test_better_pull_review_file_manager_reveal_core_tests test_file_reveal_host
