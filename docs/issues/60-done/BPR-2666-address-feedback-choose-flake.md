@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2666"
 title: "application_address_feedback_public_path reads Choose Existing… as hidden when its step tick lands in the pass that rebuilt the worktree row"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release build 176, macOS Release qu
 acceptance: [{"criterion":"AC1","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"A diagnostic build that runs the look's press in the same tick as its stage 0 prints ATTENDED_ADDRESS_FEEDBACK_ASKED ... choose=0 in five of six cases (the reported failure); with the fix and the press and the read forced into one tick, all six cases wait one pass and pass with choose=1."}},{"criterion":"AC2","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"address_feedback_public_path.py passes ten of ten runs beside eight CPU-bound processes on the macOS dev preset, and once through ctest."}},{"criterion":"AC3","outcome":"pass","revision":"this branch","evidence":{"kind":"command","detail":"coding-format-check (clang-format 22.1.8), application_composition_source_contract, application_review_round_trip_composition_contract (resealed manifest b6352d97...) and test_waits_contract pass."}}]
 ---
 
-# BPR-NNNN: Address feedback's course reads Choose Existing… before Qt shows it
+# BPR-2666: Address feedback's course reads Choose Existing… before Qt shows it
 
 ## Finding
 

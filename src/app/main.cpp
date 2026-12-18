@@ -5786,7 +5786,7 @@ namespace {
 			&& action->palette().color(QPalette::Active, QPalette::ButtonText) == bpr::qt::agent_accent(page->palette());
 	}
 
-	/// \brief [[BPR-NNNN]]. Whether Qt still owes `aControl`, or a widget
+	/// \brief [[BPR-2666]]. Whether Qt still owes `aControl`, or a widget
 	/// between it and `aWindow`, the show it queued when the widget was laid
 	/// out under a parent already on screen.
 	///
@@ -5986,7 +5986,7 @@ namespace {
 			return false;
 		}
 		case 27: {
-			// [[BPR-NNNN]]. What the press opened, read once Qt has shown the
+			// [[BPR-2666]]. What the press opened, read once Qt has shown the
 			// worktree row: one the window rebuilt while Workflow was showing
 			// is hidden until the event loop's next pass, and this tick can
 			// come in the same pass as that rebuild.

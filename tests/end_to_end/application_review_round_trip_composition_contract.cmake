@@ -4988,7 +4988,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # the tests-on observed_completion_lane.hpp counts it as outstanding.
     # Decision-lane scheduling only; no grant, provider, credential,
     # transport, mutation or publication path changes.
-    # [[BPR-NNNN]] reseal over 8046a7dcc. main.cpp's tests-on
+    # [[BPR-2666]] reseal over its own commit. main.cpp's tests-on
     # author-worktree look reads Address feedback's ASKED marker on a later
     # tick, once Qt has delivered the worktree row's queued show. Tests-on
     # look only; no grant, provider, credential, transport, mutation or
