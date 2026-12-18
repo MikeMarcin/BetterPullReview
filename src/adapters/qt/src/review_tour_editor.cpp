@@ -20,6 +20,7 @@
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 
+#include "button_surface.hpp"
 #include "conversation_glyphs.hpp"
 #include "name_controls_row.hpp"
 #include "waiting_panel.hpp"
@@ -73,6 +74,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <set>
 #include <vector>
 namespace bpr::qt {
@@ -559,6 +561,119 @@ namespace bpr::qt {
 			markdown_body_view* Reader;
 		};
 
+		/// \brief [[BPR-2690]], owner on BPR-2687's look, 2026-12-18: "the
+		/// enhance button should get sized to match the trash button, so all
+		/// 3 match style". The side of each of the written stop's right-hand
+		/// tools (Enhance, More and the trash): one square, the trash's.
+		inline constexpr int stop_tool_side = 26;
+
+		/// \brief [[BPR-2690]]. The one face those three tools wear, the
+		/// trash's since [[BPR-1936]] v003: the glyph on no frame, a quiet
+		/// rounded square behind it under the pointer or while pressed, and a
+		/// focus ring while the keyboard is on it. `aTone` tints the square
+		/// (the trash's danger red while Shift is held); otherwise it is mixed
+		/// toward the ink.
+		void paint_stop_tool(QPainter& aPainter, const QAbstractButton& aButton, const QIcon& aGlyph, const std::optional<QColor>& aTone)
+		{
+			aPainter.setRenderHint(QPainter::Antialiasing, true);
+			const auto& palette = aButton.palette();
+			const auto  window  = palette.color(QPalette::Active, QPalette::Window);
+			const auto  ink     = palette.color(QPalette::Active, QPalette::WindowText);
+			const auto  box     = QRectF{ aButton.rect() }.adjusted(1.0, 1.0, -1.0, -1.0);
+			if (aButton.isEnabled() && (aButton.underMouse() || aButton.isDown() || aButton.isChecked())) {
+				aPainter.setPen(Qt::NoPen);
+				aPainter.setBrush(aTone ? mixed(window, *aTone, aButton.isDown() ? 0.26 : 0.16) : mixed(window, ink, aButton.isDown() ? 0.14 : 0.08));
+				aPainter.drawRoundedRect(box, 5.0, 5.0);
+			}
+			const auto size  = aButton.iconSize();
+			const auto glyph = aGlyph.pixmap(size, aButton.devicePixelRatioF(), aButton.isEnabled() ? QIcon::Normal : QIcon::Disabled);
+			aPainter.drawPixmap(QPointF{ (aButton.width() - size.width()) / 2.0, (aButton.height() - size.height()) / 2.0 }, glyph);
+			if (aButton.hasFocus()) {
+				aPainter.setPen(QPen{ palette.color(QPalette::Active, QPalette::Highlight), 1.5 });
+				aPainter.setBrush(Qt::NoBrush);
+				aPainter.drawRoundedRect(box, 5.0, 5.0);
+			}
+		}
+
+		/// \brief [[BPR-2690]]. More on the written stop: its glyph in the
+		/// trash's face and square, so it and the trash read as one kind.
+		class stop_tool_button final : public QToolButton
+		{
+		public:
+			explicit stop_tool_button(QWidget* aParent)
+				: QToolButton{ aParent }
+			{
+				setAttribute(Qt::WA_Hover, true);
+				setIconSize(QSize{ 16, 16 });
+				setToolButtonStyle(Qt::ToolButtonIconOnly);
+				setAutoRaise(true);
+				setFocusPolicy(Qt::StrongFocus);
+			}
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { stop_tool_side, stop_tool_side }; }
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return sizeHint(); }
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				paint_stop_tool(painter, *this, icon(), std::nullopt);
+			}
+		};
+
+		/// \brief [[BPR-2690]]. The written stop's Enhance. Its nib alone (a
+		/// stop with words) is the trash's face and square, beside More and
+		/// the trash. Where it says something in words (Generate comment on
+		/// an empty stop, Stop drafting while it runs) it is the raised chip
+		/// every worded agent action is ([[BPR-1776]]: flat words read as a
+		/// label).
+		class stop_enhance_button final : public QPushButton
+		{
+		public:
+			explicit stop_enhance_button(QWidget* aParent)
+				: QPushButton{ aParent }
+			{
+				setAttribute(Qt::WA_Hover, true);
+				setIconSize(QSize{ 16, 16 });
+			}
+			[[nodiscard]] auto sizeHint() const -> QSize override
+			{
+				if (text().isEmpty()) {
+					return { stop_tool_side, stop_tool_side };
+				}
+				const auto content = chip_content_size(*this, iconSize(), !icon().isNull());
+				return QSize{ (2 * chip_padding) + content.width(), std::max(stop_tool_side, content.height() + 6) };
+			}
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return sizeHint(); }
+
+		protected:
+			void focusInEvent(QFocusEvent* aEvent) override
+			{
+				update_button_keyboard_focus(KeyboardFocus, *aEvent);
+				QPushButton::focusInEvent(aEvent);
+			}
+			void changeEvent(QEvent* aEvent) override
+			{
+				QPushButton::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::StyleChange || aEvent->type() == QEvent::PaletteChange) {
+					updateGeometry();
+					update();
+				}
+			}
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				if (text().isEmpty()) {
+					paint_stop_tool(painter, *this, icon(), std::nullopt);
+					return;
+				}
+				paint_button_surface(painter, *this, true, KeyboardFocus);
+				paint_button_label(painter, *this, iconSize(), !icon().isNull());
+			}
+
+		private:
+			bool KeyboardFocus = false;
+		};
+
 		/// \brief [[BPR-1936]] v003. A stop's trash: the comments' glyph in the
 		/// icons' own ink on no frame, a quiet rounded square behind it under
 		/// the pointer, a focus ring for the keyboard. [[BPR-2679]] (owner,
@@ -653,23 +768,7 @@ namespace bpr::qt {
 			void paintEvent(QPaintEvent* /*aEvent*/) override
 			{
 				auto painter = QPainter{ this };
-				painter.setRenderHint(QPainter::Antialiasing, true);
-				const auto window = palette().color(QPalette::Active, QPalette::Window);
-				const auto ink    = palette().color(QPalette::Active, QPalette::WindowText);
-				const auto box    = QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0);
-				if (isEnabled() && (underMouse() || isDown() || isChecked())) {
-					painter.setPen(Qt::NoPen);
-					painter.setBrush(Red ? mixed(window, danger_red(palette()), isDown() ? 0.26 : 0.16) : mixed(window, ink, isDown() ? 0.14 : 0.08));
-					painter.drawRoundedRect(box, 5.0, 5.0);
-				}
-				const auto glyph = (Red ? Danger : Neutral).pixmap(iconSize(), devicePixelRatioF(), isEnabled() ? QIcon::Normal : QIcon::Disabled);
-				const auto at    = QPointF{ (width() - iconSize().width()) / 2.0, (height() - iconSize().height()) / 2.0 };
-				painter.drawPixmap(at, glyph);
-				if (hasFocus()) {
-					painter.setPen(QPen{ palette().color(QPalette::Active, QPalette::Highlight), 1.5 });
-					painter.setBrush(Qt::NoBrush);
-					painter.drawRoundedRect(box, 5.0, 5.0);
-				}
+				paint_stop_tool(painter, *this, Red ? Danger : Neutral, Red ? std::optional{ danger_red(palette()) } : std::nullopt);
 			}
 
 		private:
@@ -903,17 +1002,19 @@ namespace bpr::qt {
 				State->hide();
 				column->addWidget(State);
 				auto* const foot = new detail::wrapping_row{ nullptr, 6, 6 };
-				foot->set_last_trails(false);
-				// [[BPR-2679]]. The trash is the first of them on every stop,
-				// whatever else the stop offers, so it is at one place down
-				// the whole tour (owner, 2026-12-18: "the trash should sit
-				// in a consistent place so deleting several stops needs no
-				// hunting"). It asks first; Shift turns it red and skips that.
+				// [[BPR-2679]]. The trash is at one place on every stop,
+				// whatever else the stop offers (owner, 2026-12-18: "the
+				// trash should sit in a consistent place so deleting several
+				// stops needs no hunting"). [[BPR-2690]] (owner: "the
+				// trashcan belongs in that right group"): that place is the
+				// row's right end, where the open stop's trash ends its
+				// group, so the trashes stand in one column down the tour. It
+				// asks first; Shift turns it red and skips that.
+				foot->set_last_trails(true);
 				Remove = new trash_icon_button{ this };
 				Remove->setObjectName(QStringLiteral("tourStopCardRemove"));
 				Remove->setAccessibleName(tr("Remove stop"));
 				Remove->setToolTip(QString::fromUtf8(core::tour_remove_hint(false)));
-				foot->addWidget(Remove);
 				// The stop's Accept, as the open stop's is: the default look.
 				Accept = new QPushButton{ tr("Accept"), this };
 				Accept->setObjectName(QStringLiteral("tourStopCardAccept"));
@@ -930,6 +1031,8 @@ namespace bpr::qt {
 				for (auto* const control : std::initializer_list<QWidget*>{ Accept, KeepHere, PickLines }) {
 					control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 				}
+				foot->addWidget(Remove);
+				QWidget::setTabOrder(PickLines, Remove);
 				column->addLayout(foot);
 			}
 			QPushButton*        KeepHere  = nullptr;
@@ -2637,11 +2740,13 @@ namespace bpr::qt {
 
 	void review_tour_editor::add_writing_button(scoped_prose_editor* aEditor, core::writing_hook aHook, QBoxLayout* aLayout)
 	{
-		auto* button = new quiet_push_button{ aEditor->parentWidget() };
+		// [[BPR-2690]]. Its nib wears the trash's face at the trash's size,
+		// beside More and the trash; its words, where it has some, the chip
+		// ([[BPR-1776]]: flat words read as a label).
+		auto* button = new stop_enhance_button{ aEditor->parentWidget() };
 		button->setObjectName(QStringLiteral("tourStopMagic"));
 		button->setFocusPolicy(Qt::TabFocus);
-		// [[BPR-1776]]. Raised, as the shared chip: flat it read as a label.
-		aLayout->addWidget(button, 0, Qt::AlignLeft);
+		aLayout->addWidget(button, 0, Qt::AlignVCenter);
 		// Tab from the words reaches their assistance next, before the
 		// stop's own lines the tour's tab shows under them (RFC-BPR-0133).
 		QWidget::setTabOrder(aEditor, button);
@@ -4302,16 +4407,13 @@ namespace bpr::qt {
 		// owner did not know what they did, and Pick new lines is the one way
 		// to give a stop other lines.
 		// [[BPR-1593]]. The rest of the stop's actions, behind More.
-		auto* const more = new quiet_tool_button{ StopFields };
-		more->set_tinted(true);
+		// [[BPR-2690]]. The trash's face and square, as Enhance's nib.
+		auto* const more = new stop_tool_button{ StopFields };
 		more->setObjectName(QStringLiteral("tourStopMore"));
 		// [[BPR-1776]]. One sign: the conversation cards' More glyph. An
 		// instant-popup menu would add Qt's own arrow beside it, so the menu
 		// opens under the button on a press instead.
 		more->setIcon(conversation_icon(conversation_glyph::more, palette()));
-		more->setIconSize(QSize{ 16, 16 });
-		more->setToolButtonStyle(Qt::ToolButtonIconOnly);
-		more->setAutoRaise(true);
 		more->setCursor(Qt::ArrowCursor);
 		more->setToolTip(tr("More ways to change this stop"));
 		more->setAccessibleName(tr("More stop actions"));
@@ -4328,6 +4430,13 @@ namespace bpr::qt {
 		connect(more, &QToolButton::clicked, moreMenu, [more, moreMenu] { moreMenu->popup(more->mapToGlobal(QPoint{ 0, more->height() })); });
 		sources->addWidget(more);
 		MoreButton = more;
+		// [[BPR-2690]], owner on BPR-2687's look, 2026-12-18: "now the
+		// trashcan belongs in that right group". The trash ends the group,
+		// and so the row, at the explanation's right edge. At rest Enhance
+		// and More give way and the trash keeps that place, as every card's
+		// trash keeps its card's right edge: one column down the tour.
+		sources->addWidget(RemoveStop);
+		QWidget::setTabOrder(more, RemoveStop);
 		// [[BPR-2014]], owner look 2026-11-11 (session 5ea0ce22, `1d39ba1e`):
 		// "That text at the bottom is a giant waste of space. No one can or
 		// wants to read that." No hint under the tools: each says what it
@@ -4366,7 +4475,6 @@ namespace bpr::qt {
 		// rest the foot holds only Accept, with its one-line reason, while
 		// the stop is yellow; written, the trash at the left, Cancel and Save.
 		StopFieldsLayout = fields;
-		RemoveStop->setParent(StopFields);
 		// Previous and the next stop: the follower's steps (RFC-BPR-0133).
 		Previous = new quiet_push_button{ tr("Previous"), StopFields };
 		Previous->setObjectName(QStringLiteral("tourPrevious"));
@@ -4397,9 +4505,6 @@ namespace bpr::qt {
 		CancelStop->setObjectName(QStringLiteral("tourStopCancel"));
 		CancelStop->setAccessibleDescription(tr("Puts the title and explanation back as they were when you began editing."));
 		CancelStop->setToolTip(tr("Undo this edit's text changes (Esc)"));
-		// [[BPR-2679]]. The trash leads the stop's actions, written or at
-		// rest: one place on every stop.
-		nav->addWidget(RemoveStop, 0, Qt::AlignTop);
 		nav->addWidget(CancelStop);
 		connect(CancelStop, &QPushButton::clicked, this, [this] { cancel_stop_edit(); });
 		SaveStop = new QPushButton{ tr("Accept"), StopFields };
@@ -4446,8 +4551,8 @@ namespace bpr::qt {
 		nav->addWidget(AcceptReason, 100);
 		nav->addStretch(1);
 		// [[BPR-2687]]. The written stop's tools end the same row, at the
-		// explanation's right edge: trash, Cancel and Accept stay where they
-		// were, and the row of tools under the explanation is gone.
+		// explanation's right edge, and the row of tools under the
+		// explanation is gone. [[BPR-2690]]: the trash is the last of them.
 		nav->addWidget(StopActions);
 		connect(complete, &QPushButton::clicked, this, [this] {
 			// An act on the stop on screen: a hidden Accept accepts nothing.
@@ -4786,16 +4891,20 @@ namespace bpr::qt {
 		// give way.
 		SaveStop->setVisible(writing);
 		CancelStop->setVisible(writing);
-		// [[BPR-2676]]. The trash is the writer's at rest too. [[BPR-2679]]:
-		// it leads the stop's actions in both, so it never changes place.
-		RemoveStop->setVisible(writing || (writer() && Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading));
+		// [[BPR-2676]]. The trash is the writer's at rest too. [[BPR-2690]]:
+		// it ends the right-hand group in both, so it never changes place.
+		const auto trash = writing || (writer() && Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading);
+		RemoveStop->setVisible(trash);
 		SaveStop->setDefault(writing);
 		// [[BPR-2013]], RFC-BPR-0106. At rest a stop is for reading and going:
 		// what changes it (Enhance, and Pick new lines in More) is offered
-		// only while it is written.
-		StopActions->setVisible(writing);
+		// only while it is written. The group stays for the trash.
+		StopActions->setVisible(writing || trash);
 		if (StopMagic != nullptr) {
 			StopMagic->setVisible(writing);
+		}
+		if (MoreButton != nullptr) {
+			MoreButton->setVisible(writing);
 		}
 		ReadTitle->setVisible(!writing);
 		StopReader->setVisible(!writing);
@@ -5234,7 +5343,10 @@ namespace bpr::qt {
 		connect(yes, &QAction::triggered, this, [this, aStop] { remove_stop(aStop); }, Qt::QueuedConnection);
 		menu->setActiveAction(keep);
 		RemoveQuestion = menu;
-		menu->popup(aAnchor != nullptr ? aAnchor->mapToGlobal(QPoint{ 0, aAnchor->height() }) : QCursor::pos());
+		// [[BPR-2690]]. A trash ends its row: the question hangs under it
+		// toward the stop's words, its right edge on the trash's.
+		const auto atEnd = dynamic_cast<trash_icon_button*>(aAnchor) != nullptr;
+		menu->popup(aAnchor != nullptr ? aAnchor->mapToGlobal(QPoint{ atEnd ? aAnchor->width() - menu->sizeHint().width() : 0, aAnchor->height() }) : QCursor::pos());
 	}
 	auto review_tour_editor::remove_question() const -> QMenu* { return RemoveQuestion; }
 

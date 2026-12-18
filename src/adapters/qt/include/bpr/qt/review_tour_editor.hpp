@@ -729,9 +729,9 @@ namespace bpr::qt {
 		QPushButton*                           SaveStop   = nullptr;
 		QPushButton*                           CancelStop = nullptr;
 		/// [[BPR-1936]]. The card's trash, and the stop menu its card and row share.
-		/// [[BPR-2679]]. It asks first, and a Shift-click removes at once; it
-		/// is the first of the stop's actions, written or at rest, so it is
-		/// in one place on every stop.
+		/// [[BPR-2679]]. It asks first, and a Shift-click removes at once.
+		/// [[BPR-2690]]: it ends the stop's row, after Enhance and More while
+		/// written and alone at rest, so it is in one place on every stop.
 		QToolButton* RemoveStop = nullptr;
 		/// [[BPR-2679]]. The question a trash or Drop stop asks, anchored at
 		/// the control that was pressed.
