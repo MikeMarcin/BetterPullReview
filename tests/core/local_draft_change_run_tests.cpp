@@ -56,6 +56,12 @@ namespace {
 		auto pending           = facts;
 		pending.RefreshPending = true;
 		expect(core::decide_change_run(core::change_run_kind::ask_for_change, pending) == core::change_run_block::refresh_pending, "a pending refresh");
+		// [[BPR-2683]]. A feedback fix runs in a pull request's worktree, where
+		// the capture follows the worktree and no Refresh is offered.
+		expect(core::decide_change_run(core::change_run_kind::fix_feedback, pending) == core::change_run_block::none, "BPR-2683: a capture behind its worktree does not hold a feedback fix");
+		expect(core::decide_change_run(core::change_run_kind::fix_note, pending) == core::change_run_block::refresh_pending
+				   && core::decide_change_run(core::change_run_kind::fix_finding, pending) == core::change_run_block::refresh_pending,
+			   "BPR-2683: every other change run still waits for the refresh");
 		auto asking   = facts;
 		asking.Asking = true;
 		expect(core::decide_change_run(core::change_run_kind::ask_for_change, asking) == core::change_run_block::asking, "a question or check with the agent");
