@@ -11,9 +11,10 @@ namespace bpr::qt {
 	{
 	public:
 		void post(std::function<void()> aTask) override;
-		/// \brief Runs `aTask` from a timer that a post starts, so the event
-		/// loop first ends the current turn ([[BPR-2661]]) and then delivers
-		/// the posted events, input and timers already due ([[BPR-2660]]).
+		/// \brief Runs `aTask` from a post that a post queues, so the event
+		/// loop first ends the current pass ([[BPR-2661]]) and then gives a
+		/// whole pass to the input, timers and painting already due
+		/// ([[BPR-2660]]), the same way on every platform ([[BPR-2667]]).
 		void post_after_input(std::function<void()> aTask) override;
 
 	private:

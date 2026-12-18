@@ -163,6 +163,22 @@ namespace {
 			QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
 		}
 		expect(deferred, "the deferral runs in a later pass");
+
+		// [[BPR-2667]]. And not in the pass after it either: that pass is the
+		// input's and the due timers'. Counted in `processEvents` calls, one
+		// pass each, as a course's state wait spins them.
+		auto queuedIn   = 0;
+		auto deferredIn = 0;
+		auto pass       = 0;
+		lane.post([&] {
+			queuedIn = pass;
+			lane.post_after_input([&] { deferredIn = pass; });
+		});
+		while (deferredIn == 0 && pass < 10'000) {
+			++pass;
+			QCoreApplication::processEvents();
+		}
+		expect(queuedIn > 0 && deferredIn >= queuedIn + 2, "the deferral runs no sooner than the second pass after the one that queued it");
 	}
 }
 
