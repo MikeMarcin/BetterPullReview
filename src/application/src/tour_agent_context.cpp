@@ -3,7 +3,10 @@
 #include "bpr/core/agent_context_supplement.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/sha256.hpp"
+#include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
+
+#include <algorithm>
 
 namespace bpr::application {
 	namespace {
@@ -40,13 +43,19 @@ namespace bpr::application {
 		auto stops(const core::review_tour& aDraft, const tour_agent_context& aContext) -> value
 		{
 			auto result = value::array{ };
+			// [[BPR-2676]]. Where each stop stands after a push, as the tour's
+			// tab says it, so the agent can be asked what to do about a stop
+			// the push changed or removed.
+			const auto update = core::plan_tour_head_update(aDraft);
 			for (const auto& stop : aDraft.Stops) {
 				const auto state   = core::project_tour_stop_status(aDraft, stop, aContext.Attention);
 				auto       related = value::array{ };
 				for (const auto& range : stop.Related) {
 					related.push_back(value{ value::object{ { "range", source(range) }, { "evidence", text("retained_confirmed_range") }, { "mapping", text("unknown_no_related_mapping_observation") }, { "source_reasons", value{ value::array{ text("related_mapping_unknown") } } } } });
 				}
-				auto actions = value::array{ };
+				// The plan lists the stops that are not current.
+				const auto standing = std::ranges::find(update.Stops, stop.Id, &core::tour_stop_update::Stop);
+				auto       actions  = value::array{ };
 				for (const auto& action : state.AvailableActions) {
 					actions.push_back(text(action));
 				}
@@ -54,7 +63,10 @@ namespace bpr::application {
 					{ "id", number(stop.Id.value()) }, { "number", number(result.size() + 1U) }, { "title", text(stop.Title) }, { "explanation", text(stop.Body) }, { "original_confirmed", source(stop.Original) }, { "mapped", source(stop.Mapped) }, { "suggested_destination", destination(stop.Destination) }, { "publication_source", destination(core::publication_source(stop)) }, { "related", value{ std::move(related) } }, { "mapping", text(core::tour_mapping_name(stop.Mapping)) }, { "confirmed_lines", value{ state.ConfirmedLines } }, { "source_attention", value{ state.SourceAttention } }, { "source_reasons", reasons(state.SourceReasons) }, { "confirmation_head", value{ } }, { "confirmation_head_evidence", text("not_recorded_separately_from_range_commit") }, { "preparation", text(preparation(stop.Preparation)) }, { "generated", value{ stop.Suggestion.has_value() } }, { "visited", stop.Suggestion ? value{ stop.Suggestion->Visited } : value{ } }, { "explanation_reaffirmed_head", oid(stop.ReaffirmedHead) }, { "explanation_current", value{ state.ExplanationCurrent } }, { "ready_eligible", value{ state.ReadyEligible } }, { "ready_blockers", reasons(state.ReadyReasons) }, { "publication_blockers", reasons(state.PublicationReasons) }, { "available_actions", value{ std::move(actions) } },
 					// [[BPR-2014]]. The author's acceptance, which no agent can give.
 					{ "acceptance", text(core::stable_name(core::decide_tour_stop_acceptance(aDraft, stop).State)) },
-					{ "acceptance_reason", text(core::stable_name(core::decide_tour_stop_acceptance(aDraft, stop).Reason)) } } });
+					{ "acceptance_reason", text(core::stable_name(core::decide_tour_stop_acceptance(aDraft, stop).Reason)) },
+					{ "after_push", !update.Moved ? value{ } : standing != update.Stops.end() ? text(core::stable_name(standing->Standing))
+																							  : text(core::stable_name(core::tour_stop_standing::current)) },
+					{ "after_push_place", update.Moved && standing != update.Stops.end() ? text(core::tour_stop_move_words(*standing)) : value{ } } } });
 			}
 			return value{ std::move(result) };
 		}

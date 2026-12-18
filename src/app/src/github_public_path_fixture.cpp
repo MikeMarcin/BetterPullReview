@@ -6912,6 +6912,18 @@ namespace bpr::app::detail {
 				served.HeadTwoBlob = "17236fd325114a264d311648e225e38a8bf8cec7";
 				served.Packs       = { .File = "tour-push-v1/initial.pack", .SecondFile = "tour-push-v1/replacement.pack" };
 			}
+			if (aOptions.TourMovedCourse) {
+				if (aFixture != github_public_path_fixture::profile_window_restoration_v1 || aOptions.TourDestinationRepairsCourse || aOptions.TourPushCourse) {
+					throw std::runtime_error{ "The tour moved course requires the reading fixture" };
+				}
+				served.BaseOid     = "95587ce2fdfcf483ef6dbd32b3e5f562d14b4dd8";
+				served.HeadOneOid  = "6d97cbfd8ceb87169c44a0f33a12c89da5cbce94";
+				served.HeadTwoOid  = "79eb06371ec3e761ef4348d0b3cb36a337488241";
+				served.BaseBlob    = "a8f0c4fa8ec6948e47ef27912331cb444c9d24d3";
+				served.HeadOneBlob = "4d3bd9630cc0c5df57eba9c96c46f344bbd3b62f";
+				served.HeadTwoBlob = "9363b97141fc416b3768dd3ad747952e0c28248a";
+				served.Packs       = { .File = "tour-moved-v1/initial.pack", .SecondFile = "tour-moved-v1/replacement.pack" };
+			}
 			if (aOptions.ModifiedMissingEndpointCourse) {
 				if (aFixture != github_public_path_fixture::profile_window_restoration_v1
 					|| aOptions.EpochPhase != github_epoch_fixture_phase::single) {

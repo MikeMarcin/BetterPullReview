@@ -64,7 +64,9 @@ namespace bpr::application {
 														check_status,
 														preview_again,
 														move_stops,
-														other_connection };
+														other_connection,
+														/// [[BPR-2676]]. The account's own pending review, on GitHub.
+														open_pending };
 	/// \brief [[BPR-1992]]. RFC-BPR-0099, failures that read as failures: what
 	/// stopped and where, why, what is on GitHub and what is not, and the
 	/// actions that move forward.
@@ -129,6 +131,10 @@ namespace bpr::application {
 		std::uint64_t                            SelectionRevision = 0;
 		std::uint64_t                            SavedRevision     = 0;
 		std::vector<std::string>                 ImportChoices;
+		/// [[BPR-2676]]. GitHub's identity of each choice's tour, in the
+		/// choices' order. A choice is named in words; this tells two apart
+		/// for whoever selects by identity, and is never shown.
+		std::vector<std::string> ImportEntities;
 		/// [[BPR-1781]]. The first published tour GitHub offers for import, so
 		/// Overview can show a reader its brief and stop titles before Start tour.
 		std::shared_ptr<const core::review_tour> Offered;

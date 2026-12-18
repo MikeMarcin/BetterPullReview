@@ -1021,7 +1021,7 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   Feedback's report.
 - **Publishing from the tour's tab.** The owner, 2026-12-08: "I don't even
   see how to publish a tour anymore". On a pull request's tour, the head's
-  action (Publish…, Update on GitHub…, Resume or Details) stands on the
+  action (Publish…, Publish update…, Resume or Details) stands on the
   tab's title row right before Close tour, the primary button there; the
   head card under it keeps Draft Tour and the agent's row. A local draft's
   tour has no Publish (RFC-BPR-0110 X04): an unpublished draft's tour is

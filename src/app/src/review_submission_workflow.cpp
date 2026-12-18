@@ -1437,7 +1437,8 @@ namespace bpr::app {
 			if (result->Record || !result->Failure) {
 				Record = result->Record;
 			}
-			LastFailure = result->Failure ? std::optional{ *result } : std::nullopt;
+			LastFailure   = result->Failure ? std::optional{ *result } : std::nullopt;
+			PendingReview = result->State == application::staged_publication_state::conflict ? result->PendingReview : std::string{ };
 			if (Record && Record->Published && ReceiptSink) {
 				ReceiptSink(*Record);
 			}
@@ -1455,11 +1456,16 @@ namespace bpr::app {
 					Status = Plan && Plan->Mixed ? "Published: one COMMENT review and the previewed standalone comments, with verified tour links." : Plan && Plan->Compatibility ? "Published as compatibility comments. All returned links are wired."
 																																												  : "Published: one COMMENT review with verified tour links.";
 					break;
-				case state::ready:                 Status = "Prepared locally. Preview the captured plan before Resume."; break;
-				case state::staged:                Status = "Staged on GitHub (visible to you). Preview the captured plan before Resume."; break;
-				case state::partial:               Status = "Partially published tour. Completed identities are retained. Preview before Resume."; break;
-				case state::outcome_unknown:       Status = "Outcome unknown. Check publication status; no write will be repeated blindly."; break;
-				case state::conflict:              Status = "Publication conflict. The pending review, body, actor or head changed. No further writes are authorized."; break;
+				case state::ready:           Status = "Prepared locally. Preview the captured plan before Resume."; break;
+				case state::staged:          Status = "Staged on GitHub (visible to you). Preview the captured plan before Resume."; break;
+				case state::partial:         Status = "Partially published tour. Completed identities are retained. Preview before Resume."; break;
+				case state::outcome_unknown: Status = "Outcome unknown. Check publication status; no write will be repeated blindly."; break;
+				case state::conflict:
+					// [[BPR-2676]]. A review of the account's own, pending on
+					// GitHub before anything was sent, is said for what it is.
+					Status = !PendingReview.empty() ? "GitHub keeps one unsent review per person on a pull request, and a tour is published as a review. Submit or discard your unsent review on GitHub, then preview the tour again."
+													: "GitHub no longer matches what this publication recorded: a review, a comment, the account or the pull request's head changed meanwhile. Nothing more is sent. Check status reads what is there.";
+					break;
 				case state::description_attention: Status = "Tour published; description update needs attention."; break;
 				case state::unavailable:           Status = "Publication is unavailable. The private draft is retained."; break;
 				}
@@ -1607,7 +1613,11 @@ namespace bpr::app {
 			// Nothing was sent: a refusal before the first write, or a pending
 			// review on GitHub that this publication may not adopt.
 			const auto conflict = State == application::staged_publication_state::conflict;
-			aView.Banner        = application::tour_publication_banner{ .Title = "Not published", .Why = Status, .OnGitHub = "Nothing was sent. Your draft is kept.", .Actions = { conflict ? remedy::check_status : remedy::preview_again } };
+			if (conflict && !PendingReview.empty()) {
+				aView.Banner = application::tour_publication_banner{ .Title = "You have an unsent review on this pull request", .Why = Status, .OnGitHub = "Nothing was sent. Your draft is kept.", .Actions = { remedy::open_pending, remedy::preview_again } };
+			} else {
+				aView.Banner = application::tour_publication_banner{ .Title = "Not published", .Why = Status, .OnGitHub = "Nothing was sent. Your draft is kept.", .Actions = { conflict ? remedy::check_status : remedy::preview_again } };
+			}
 		}
 	}
 	void review_tour_publication_workflow::present()

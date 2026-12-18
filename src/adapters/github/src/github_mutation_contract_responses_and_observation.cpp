@@ -1253,7 +1253,7 @@ namespace bpr::adapters::github::detail {
 		return page;
 	}
 
-	auto staged_review_comments(const std::vector<review_comment_collection_entry>& aCollection, const application::staged_review_request& aExpected)
+	auto staged_review_comments(const std::vector<review_comment_collection_entry>& aCollection, const application::staged_review_request& aExpected, const bool aWhereWritten)
 		-> review_mutation_parse_result<std::vector<application::staged_review_comment>>
 	{
 		if (!aExpected.Review.value()) {
@@ -1275,15 +1275,22 @@ namespace bpr::adapters::github::detail {
 			json.PullRequestUrl = entry.PullRequestUrl;
 			json.Body           = entry.Body;
 			json.Path           = entry.Path;
-			json.Commit         = entry.CommitId;
-			json.User           = { .Id = entry.Author, .NodeId = entry.AuthorNodeId, .Login = entry.Login };
-			json.Line           = entry.Line ? std::optional{ std::uint64_t{ *entry.Line } + 1U } : std::nullopt;
-			json.StartLine      = entry.StartLine ? std::optional{ std::uint64_t{ *entry.StartLine } + 1U } : std::nullopt;
-			json.Reply          = entry.Reply ? std::optional<std::uint64_t>{ 1U } : std::nullopt;
-			json.Side           = entry.OnLine ? std::optional{ sideName(entry.Side) } : std::nullopt;
-			json.StartSide      = entry.StartSide ? std::optional{ sideName(*entry.StartSide) } : std::nullopt;
-			json.Subject        = std::string{ entry.OnLine ? "line" : "file" };
-			auto value          = staged_comment_entity(json, aExpected);
+			// Where it was written, for a review published before: a push
+			// moves `commit_id` and `line`, or nulls the line.
+			const auto written = aWhereWritten && !entry.OriginalCommitId.empty() && (entry.OriginalLine.has_value() || !entry.OnLine);
+			json.Commit        = written ? entry.OriginalCommitId : entry.CommitId;
+			json.User          = { .Id = entry.Author, .NodeId = entry.AuthorNodeId, .Login = entry.Login };
+			const auto line    = written ? entry.OriginalLine : entry.Line;
+			const auto start   = written ? entry.OriginalStartLine : entry.StartLine;
+			json.Line          = line ? std::optional{ std::uint64_t{ *line } + 1U } : std::nullopt;
+			json.StartLine     = start ? std::optional{ std::uint64_t{ *start } + 1U } : std::nullopt;
+			json.Reply         = entry.Reply ? std::optional<std::uint64_t>{ 1U } : std::nullopt;
+			json.Side          = entry.OnLine ? std::optional{ sideName(entry.Side) } : std::nullopt;
+			// Outdated, GitHub keeps the sides; a range written on one side is on it.
+			json.StartSide = written ? (start && json.Side ? json.Side : std::nullopt) : entry.StartSide ? std::optional{ sideName(*entry.StartSide) }
+																										 : std::nullopt;
+			json.Subject   = std::string{ entry.OnLine ? "line" : "file" };
+			auto value     = staged_comment_entity(json, aExpected, true, aWhereWritten);
 			if (!value) {
 				return failed(review_mutation_contract_failure::identity_mismatch);
 			}

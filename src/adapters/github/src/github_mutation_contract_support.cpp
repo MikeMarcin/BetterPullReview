@@ -538,12 +538,12 @@ namespace bpr::adapters::github::detail {
 		return next;
 	}
 
-	auto staged_comment_entity(const staged_comment_json& aComment, const application::staged_review_request& aExpected, const bool aLines) -> std::optional<application::staged_review_comment>
+	auto staged_comment_entity(const staged_comment_json& aComment, const application::staged_review_request& aExpected, const bool aLines, const bool aAnyCommit) -> std::optional<application::staged_review_comment>
 	{
 		const auto& target = aExpected.Binding.Target;
 		const auto  actor  = staged_actor(aComment.User);
 		const auto  commit = core::parse_git_commit_oid(aComment.Commit);
-		if (!actor || !commit || *commit != target.Semantic.ExpectedHead || !aComment.Id || !aComment.Review || !bounded_text(aComment.NodeId, 256)
+		if (!actor || !commit || (!aAnyCommit && *commit != target.Semantic.ExpectedHead) || !aComment.Id || !aComment.Review || !bounded_text(aComment.NodeId, 256)
 			|| !utf8_round_trip(aComment.Body) || aComment.Body.size() > maximum_review_mutation_body_bytes
 			|| aComment.PullRequestUrl != staged_api_origin(target) + pull_request_path(target, target.ServerContract)
 			|| aComment.WebUrl != staged_web_root(target) + "#discussion_r" + std::to_string(aComment.Id)

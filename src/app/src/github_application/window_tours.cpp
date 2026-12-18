@@ -3527,7 +3527,19 @@ namespace bpr::app {
 		const auto current   = EpochHost->context(authority);
 		if (!current || current->Comparison.Right.Commit != head) {
 #if defined(BPR_BUILD_TESTING)
-			trace_tour_material("check: head " + hex(head) + " epoch " + (current ? hex(current->Comparison.Right.Commit) : std::string{ "none" }));
+			{
+				const auto& state = EpochHost->state();
+				auto        why   = std::string{ };
+				if (!current) {
+					why = !state.Authority ? " (no authority)" : !state.AcceptedRevision                          ? " (no accepted revision)"
+						: !state.AcceptedComparison                                                               ? " (no accepted comparison)"
+						: authority.Snapshot != state.AcceptedRevision->Source.Snapshot                           ? " (another snapshot)"
+						: authority.PullRequestGeneration != state.AcceptedRevision->Source.PullRequestGeneration ? " (another pull request generation)"
+						: authority.IdentityGeneration != state.AcceptedRevision->Source.IdentityGeneration       ? " (another identity generation)"
+																												  : " (refused)";
+				}
+				trace_tour_material("check: head " + hex(head) + " epoch " + (current ? hex(current->Comparison.Right.Commit) : std::string{ "none" }) + why);
+			}
 #endif
 			return;
 		}
@@ -3882,6 +3894,13 @@ namespace bpr::app {
 			// through the window's browser port.
 			if (const auto draft = TourHost->presentation().Draft; draft && draft->Remote && !draft->Remote->WebUrl.empty() && Profile->WindowBrowser != nullptr) {
 				static_cast<void>(Profile->WindowBrowser->open(draft->Remote->WebUrl));
+			}
+			return;
+		case qt::tour_editor_action::open_pending_review:
+			// [[BPR-2676]]. The review that keeps the tour from being
+			// published, through the window's browser port.
+			if (TourPublication && !TourPublication->pending_review().empty() && Profile->WindowBrowser != nullptr) {
+				static_cast<void>(Profile->WindowBrowser->open(TourPublication->pending_review()));
 			}
 			return;
 		case qt::tour_editor_action::choose_connection:

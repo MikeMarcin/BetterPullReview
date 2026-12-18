@@ -1892,18 +1892,21 @@ auto main(int argc, char** argv) -> int
 		leave_no_keyboard_behind();
 		run.zoom_text(nullptr, core::actual_text_zoom_percent);
 		// The stop written: its title and explanation in fields, with the
-		// card's tools; then Remove stop, which asks first.
+		// card's tools; then Remove stop, which Undo takes back.
 		editor->begin_stop_edit();
 		wait([&] { return editor->stop_view().Mode == core::tour_stop_view_mode::edit && shows(editor->stop_body()) && shows(editor->stop_remove_button()); }, "the pencil opens the stop's fields");
 		run.Shown = editor->stop_body();
 		run.judge_tab("tour-tab-stop-editing");
+		// [[BPR-2676]]. Remove stop removes at once and asks nothing; Undo
+		// brings the stop back.
 		editor->stop_remove_button()->click();
-		wait([&] { return shown_button(*page, QStringLiteral("tourStopRemoveKeep")) != nullptr && shown_button(*page, QStringLiteral("tourStopRemoveYes")) != nullptr; }, "Remove stop asks first");
-		run.judge_tab("tour-tab-stop-remove-asked");
+		wait([&] { return editor->shown().Draft->Stops.size() == 1U; }, "Remove stop removes at once");
 		run.Shown = nullptr;
-		shown_button(*page, QStringLiteral("tourStopRemoveKeep"))->click();
+		run.judge_tab("tour-tab-stop-removed");
+		editor->findChild<QAction*>(QStringLiteral("tourUndo"))->trigger();
+		wait([&] { return editor->shown().Draft->Stops.size() == 2U; }, "Undo brings the stop back");
 		editor->cancel_stop_edit();
-		wait([&] { return editor->stop_view().Mode != core::tour_stop_view_mode::edit && editor->shown().Draft->Stops.size() == 2U; }, "the stop is kept as it was");
+		wait([&] { return editor->stop_view().Mode != core::tour_stop_view_mode::edit && editor->shown().Draft->Stops.size() == 2U; }, "the stop is as it was");
 		// The stop's chat toggle: its chat is the drawer's Tour tab's page,
 		// with the keyboard in its composer, and the drawer keeps its width.
 		// The drawer is closed first: the toggle opens it.
@@ -2506,7 +2509,7 @@ auto main(int argc, char** argv) -> int
 													   "tour-tab-text-200",
 													   "tour-tab-stop-editing-text-200",
 													   "tour-tab-stop-editing",
-													   "tour-tab-stop-remove-asked",
+													   "tour-tab-stop-removed",
 													   "tour-stop-chat-new",
 													   "tour-stop-chat-answered",
 													   "tour-stop-chat-answered-expanded",

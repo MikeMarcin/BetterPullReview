@@ -277,6 +277,9 @@ namespace bpr::app {
 		[[nodiscard]] auto is_quiescent() const -> bool;
 		[[nodiscard]] auto presentation() const -> application::tour_publication_presentation;
 		[[nodiscard]] auto operation_support() const noexcept -> core::tour_operation_support { return Qualified ? core::tour_operation_support::supported : core::tour_operation_support::unknown; }
+		/// [[BPR-2676]]. Where the pending review that kept the last
+		/// publication from starting is, for the banner's way to it.
+		[[nodiscard]] auto pending_review() const noexcept -> const std::string& { return PendingReview; }
 		void               publish(const application::review_submission_host_terminal&) override;
 		void               progressed(const application::review_submission_host_context&, const application::staged_publication_record&) override;
 		/// \brief [[BPR-1992]]. The form the current plan chose is compatibility comments.
@@ -321,6 +324,9 @@ namespace bpr::app {
 		std::vector<std::pair<core::tour_stop_id, std::string>> KeepOneReview;
 		std::optional<application::tour_publication_banner>     Refusal;
 		std::optional<application::staged_publication_result>   LastFailure;
+		/// [[BPR-2676]]. The account's own pending review that kept the last
+		/// publication from starting; empty when none did.
+		std::string PendingReview;
 	};
 	/// PR-level replies share the existing witnessed publication host and journal.
 	class conversation_reply_workflow final : public application::review_submission_projection_port

@@ -175,7 +175,7 @@ namespace bpr::adapters::github::detail {
 		}
 		return std::unexpected(staged_failure(failure::malformed_response, { }, aRequest.Operation));
 	}
-	auto review_submission_session::observe_staged_comments(const record& aRecord, const application::staged_review_entity& aReview, std::stop_token aStop, std::optional<std::vector<review_comment_collection_entry>>* aCollection) -> std::expected<staged_comments, staged_read_failure>
+	auto review_submission_session::observe_staged_comments(const record& aRecord, const application::staged_review_entity& aReview, std::stop_token aStop, std::optional<std::vector<review_comment_collection_entry>>* aCollection, const bool aWhereWritten) -> std::expected<staged_comments, staged_read_failure>
 	{
 		auto read      = request(aRecord, operation::list_reviews);
 		read.Operation = operation::list_comments;
@@ -199,7 +199,7 @@ namespace bpr::adapters::github::detail {
 			}
 			collection = std::move(*observed);
 		}
-		auto mine = staged_review_comments(*collection, read);
+		auto mine = staged_review_comments(*collection, read, aWhereWritten);
 		if (!mine) {
 			return std::unexpected(staged_failure(failure::malformed_response, { }, operation::list_comments));
 		}
@@ -246,7 +246,12 @@ namespace bpr::adapters::github::detail {
 			if (!needed) {
 				continue;
 			}
-			const auto observed = observe_staged_comments(aRecord, review, aStop, &collection);
+			// [[BPR-2676]]. A review published before, read where its comments
+			// were written. Read where a push left them, a moved or outdated
+			// comment was not a tour comment, and no published tour could be
+			// updated once its pull request had moved ("got an answer that
+			// could not be checked").
+			const auto observed = observe_staged_comments(aRecord, review, aStop, &collection, true);
 			if (!observed) {
 				return std::unexpected(observed.error());
 			}
@@ -771,7 +776,12 @@ namespace bpr::adapters::github::detail {
 				}
 				for (const auto& review : baseline->Reviews) {
 					if (review.State == application::staged_review_state::pending) {
-						return { state::conflict, { } };
+						// [[BPR-2676]]. Said for what it is, with where it is:
+						// a bare conflict read "The pending review, body, actor
+						// or head changed", which named nothing to do.
+						auto found          = application::staged_publication_result{ state::conflict, { } };
+						found.PendingReview = review.WebUrl;
+						return found;
 					}
 					current.BaselineIds.push_back(review.Id.value());
 				}

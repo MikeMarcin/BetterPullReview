@@ -3,6 +3,7 @@
 #include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/core/tour_agent_session.hpp"
+#include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_publication_head.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/core/tour_stop_view.hpp"
@@ -72,6 +73,8 @@ namespace bpr::qt {
 												   open_published,
 												   /// [[BPR-1992]]. A refusal's Use another connection.
 												   choose_connection,
+												   /// [[BPR-2676]]. The account's own pending review, on GitHub.
+												   open_pending_review,
 												   /// [[BPR-1914]] v002. Ask about the open stop's code: the
 												   /// lines selected in the code, or the stop's own.
 												   ask_code };
@@ -146,7 +149,7 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0133. The follower's steps: Previous and the next stop.
 		[[nodiscard]] auto previous_button() const noexcept -> QPushButton* { return Previous; }
 		[[nodiscard]] auto next_button() const noexcept -> QPushButton* { return Next; }
-		/// \brief RFC-BPR-0133. Publish…, Update on GitHub… and Details ask
+		/// \brief RFC-BPR-0133. Publish…, Publish update… and Details ask
 		/// the window for the tour's tab, where what GitHub will show opens.
 		void set_publication_dispatch(std::function<void()> aDispatch);
 		/// \brief RFC-BPR-0133. Opens (or closes) what GitHub will show, in
@@ -683,13 +686,34 @@ namespace bpr::qt {
 		QPushButton*                           UseLines   = nullptr;
 		QAction*                               Retarget   = nullptr;
 		/// [[BPR-1936]]. The card's trash, and the stop menu its card and row share.
+		/// [[BPR-2676]]. It removes at once, written or at rest: Undo brings
+		/// the stop back, so nothing is asked first.
 		QToolButton* RemoveStop = nullptr;
-		/// [[BPR-1936]] v003. The trash's question under the foot, and its stop.
-		QWidget*           RemoveConfirm = nullptr;
-		QPushButton*       RemoveKeep    = nullptr;
-		QPushButton*       RemoveYes     = nullptr;
-		core::tour_stop_id ConfirmingStop;
-		void               restyle_remove_confirm();
+		/// [[BPR-2676]]. The open stop's Keep at its new place and Pick new
+		/// lines, beside Accept and the trash, after its pull request moved.
+		QPushButton* StopKeepHere  = nullptr;
+		QPushButton* StopPickLines = nullptr;
+		/// [[BPR-2676]]. The tour against the pull request's current head and
+		/// what keeps it from being published, as the core decides them; the
+		/// notice that says the pull request moved, with its one press and
+		/// the stops that need the author; and the publication section's way
+		/// to the first stop that blocks.
+		core::tour_head_update      HeadUpdate;
+		core::tour_publish_blockers Blockers;
+		/// The moved notice has come and has not been brought into view yet.
+		bool MovedArrived = false;
+		/// The view is being taken to the moved notice.
+		bool               MovedReveal     = false;
+		QWidget*           MovedNotice     = nullptr;
+		QLabel*            MovedTitle      = nullptr;
+		QLabel*            MovedDetail     = nullptr;
+		QPushButton*       MovedFollow     = nullptr;
+		QWidget*           MovedStops      = nullptr;
+		QPushButton*       PublicationJump = nullptr;
+		void               present_head_update();
+		void               reveal_moved_notice();
+		void               choose_stop(core::tour_stop_id aStop, core::tour_stop_choice aChoice);
+		[[nodiscard]] auto stop_update(core::tour_stop_id aStop) const -> const core::tour_stop_update*;
 		QMenu*             StopMenu = nullptr;
 		void               remove_stop(core::tour_stop_id aStop);
 		void               popup_stop_menu(const QPoint& aGlobal);

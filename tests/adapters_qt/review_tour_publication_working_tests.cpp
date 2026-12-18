@@ -165,7 +165,8 @@ namespace {
 		head->button(action::resume)->click();
 		expect(triggered.back() == qt::tour_editor_action::resume_publication, "stopped: Resume resumes");
 		editor.present_publication({ });
-		draft.Remote = core::tour_remote_binding{ .Entity = "PRR_1", .WebUrl = "https://github.com/o/r/pull/5#pullrequestreview-1", .Own = true };
+		draft.Remote        = core::tour_remote_binding{ .Entity = "PRR_1", .WebUrl = "https://github.com/o/r/pull/5#pullrequestreview-1", .Own = true };
+		draft.IndexBaseline = core::tour_field_baseline{ .Raw = "Tour" };
 		for (auto& stop : draft.Stops) {
 			stop.Remote   = core::tour_remote_binding{ .Kind = core::tour_remote_kind::line_comment, .Entity = "C" + std::to_string(stop.Id.value()), .WebUrl = "https://github.com/o/r/pull/5#discussion_r" + std::to_string(stop.Id.value()), .Own = true };
 			stop.Baseline = core::tour_field_baseline{ .Raw = stop.Body, .DraftText = stop.Body };
@@ -176,11 +177,25 @@ namespace {
 		expect(editor.head().State == state::published && text() == QStringLiteral("Published") && head->shown_actions() == std::vector{ action::on_github }, "published, unchanged: On GitHub");
 		head->button(action::on_github)->click();
 		expect(triggered.back() == qt::tour_editor_action::open_published, "On GitHub opens the published tour");
+		// [[BPR-2676]]. An edit the author has not accepted keeps the update
+		// back: the head names the stop, and Publish update… says why.
 		draft.Stops.back().Body = "Keeps the snapshot. Edited since.";
 		++draft.Revision;
 		editor.present({ .Draft = std::make_shared<const core::review_tour>(draft) });
 		QApplication::processEvents();
-		expect(editor.head().State == state::published_changed && text() == QStringLiteral("Published, 1 change not on GitHub") && head->shown_actions() == std::vector{ action::update, action::on_github }, "published, changed: the count, Update on GitHub… and On GitHub");
+		const auto why = QString::fromStdString(editor.head().Why);
+		expect(editor.head().State == state::published_changed && editor.head().PublishDisabled && why.endsWith(QStringLiteral("is not accepted yet.")) && text() == QStringLiteral("Published. ") + why && head->shown_actions() == std::vector{ action::update, action::on_github },
+			   "published, an edit not accepted: the head names the stop");
+		expect(head->button(action::update)->text() == QStringLiteral("Publish update\u2026") && !head->button(action::update)->isEnabled() && head->button(action::update)->toolTip() == why, "Publish update\u2026 is off and says why");
+		// Accepted, the edit is a change to publish.
+		if (draft.Stops.back().Acceptance) {
+			draft.Stops.back().Acceptance->Body = draft.Stops.back().Body;
+		}
+		++draft.Revision;
+		editor.present({ .Draft = std::make_shared<const core::review_tour>(draft) });
+		QApplication::processEvents();
+		expect(editor.head().State == state::published_changed && text() == QStringLiteral("Published, 1 change not on GitHub") && head->shown_actions() == std::vector{ action::update, action::on_github } && head->button(action::update)->isEnabled() && head->button(action::update)->isDefault(),
+			   "published, changed: the count, Publish update\u2026 and On GitHub");
 	}
 
 	/// AC04, AC05 and AC06 as the panel draws them; the projection's own

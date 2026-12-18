@@ -105,7 +105,7 @@ edited as the overview's description is: the pencil hides, the title is a
 wrapping editor that stays whole, nothing else sits on the title row but the
 chat toggle, and **Cancel** (Esc, the text as the editor opened
 on it) and **Save** (Command/Control+Return, the default) sit at the card's
-foot, after Show in code and the trash (**Remove stop**), which asks "Remove this stop?" under the row (Shift-click removes at once, and the trash turns red while Shift is held). **Use selected lines** is a quiet link offered only while the stop is
+foot, after Show in code and the trash (**Remove stop**), which removes at once and names Undo, which brings the stop back ([[BPR-2676]]: in the tour's tab every stop has its trash at rest, on its card, beside Accept or the choices a moved pull request left it; the question it asked is gone). **Use selected lines** is a quiet link offered only while the stop is
 written. The card's trash and every stop's menu remove that stop; Undo brings
 it back. Readiness reads from the ring: a green tick for Ready, an amber
 number for Editing, a warning on the ring for Needs attention, a dashed ring
@@ -154,7 +154,7 @@ publication and recovery below are unchanged.
   row (the title, the publication's action, **Close tour**), the line of
   state, the head card (Draft Tour's row and the agent's bar), then every
   stop as a card. Since the owner's 2026-12-08 "I don't even see how to
-  publish a tour anymore", the head's action (Publish…, Update on GitHub…,
+  publish a tour anymore", the head's action (Publish…, Publish update…,
   Resume, Details) stands on the title row just before Close tour
   (`tour_head_bar::set_actions_only`), not under Draft Tour in the head card;
   the line under the title says where the tour stands, so the row has no
@@ -845,6 +845,40 @@ history. A repeated equal observation retains the last differing observation;
 successful publication clears that difference list. A clean profile states
 “No prior local tour version.” Changed-stop navigation uses the existing outline
 and does not create viewed-file receipts, approval, acceptance or resolution.
+
+### After the pull request moves ([[BPR-2676]])
+
+The core owns one decision for a tour whose pull request moved,
+`plan_tour_head_update` (`bpr/core/tour_head_update.hpp`): each stop is
+current, follows (unpublished, the same code at these or other lines), changed,
+gone or not compared yet, with where it was, where its code is now and the
+choices it has. `prepare_tour_follow_head` is one undoable `restore` that moves
+every following stop onto its lines at the new head with its acceptance;
+`prepare_tour_keep_here` puts a changed stop on the lines the comparison found
+and accepts it there, which for a published stop is the explicit retarget
+above. `decide_tour_publish_blockers` names every stop that keeps the tour from
+being published, in a sentence, and the first to go to; the head
+(`decide_tour_head`), the publication section's status and its Go to stop N all
+read it. The words (`tour_head_update_title`, `tour_stop_move_words` and the
+rest) are the core's; Qt lays them out as the notice over the stops and as each
+stop's group of actions. When a push brings the notice, the tab is scrolled to
+it once (`reveal_moved_notice`), in the tab's next showing if it was behind a
+file; the open stop does not take the view back while that happens.
+
+The host compares accepted code with a new head when the window's epoch
+presentation is published (`check_tour_material`), with no file on screen. It
+did so only when a selected file's comparison was published, so a tour in its
+own tab stayed "not compared yet" and its update was refused as incomplete.
+
+An update's verification reads the comments of a review published before where
+they were written (`observe_staged_comments(…, aWhereWritten)`,
+`original_commit_id`, `original_line`, `original_start_line`): a push moves a
+comment to the new head or leaves it outdated with no line, and neither is the
+source the published stop recorded. A review pending under the same account is
+reported by the first read with its address (`staged_publication_result::
+PendingReview`), and the section offers it on GitHub; the application neither
+adopts nor discards it. `published_tour` keeps a stop accepted across the
+"Replaces [original discussion]" note the application itself appends.
 
 The complete fixture manual lifecycle and the separately pending operator course
 are recorded in the [tour verification ledger](../verification/RFC-BPR-0039-0043.md)

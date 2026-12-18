@@ -5012,8 +5012,29 @@ function(bpr_verify_app_source_tree app_source_root)
     # finds, replaces and writes nothing. Tests-on look only; no grant,
     # provider, credential, transport, mutation or publication path changes;
     # the other two digests are unchanged.
+    # [[BPR-2676]] reseal over BPR-2672. window_workbench.cpp compares a
+    # tour's accepted code with a new head when the window's epoch
+    # presentation is published (check_tour_material), with no file on
+    # screen. tour_publication_plan.cpp's incomplete status is the core's
+    # sentence naming the stops (decide_tour_publish_blockers).
+    # review_submission_workflow.cpp keeps the address of a review pending on
+    # GitHub that the staged session's first read reported, says so in its
+    # status and banner, and window_tours.cpp opens it on request
+    # (open_pending_review) through the profile's browser, as On GitHub
+    # does. The tests-on fixture gains the tour-moved pull request
+    # (TourMovedCourse, the tour-moved-v1 fixture name) and what GitHub does
+    # to a review comment after a push (review_submission_fixture's
+    # PushedComments); main.cpp's tests-on --attended-tour-moved-look writes,
+    # accepts and publishes a tour to that fixture and prints
+    # ATTENDED_TOUR_MOVED_SHOWN once the push is read; with
+    # BPR_ATTENDED_TOUR_UPDATE set, a check then keeps one stop, drops one and
+    # publishes the update through the tab's buttons
+    # (ATTENDED_TOUR_UPDATE_PUBLISHED). No new write is sent:
+    # the staged publication's requests, order, journal, grant, provider,
+    # credential and transport are unchanged; the other two digests are
+    # unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "8dcc7ddf001e9c5984c26bd5d476da6fa7422cbb994779808082653ff8b77317"
+        "1e1eedda8ac4665f8f039c25b118e3a7d8beaecdd7efe4e88e78837bbe453246"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

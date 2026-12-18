@@ -1027,7 +1027,15 @@ namespace bpr::adapters::github::detail {
 	/// `aCollection`, as a tour's comments, each held to what a tour line
 	/// comment is: mine, on the expected head, on a line, not a reply, at its
 	/// own pull request URL and web anchor.
-	[[nodiscard]] auto staged_review_comments(const std::vector<review_comment_collection_entry>& aCollection, const application::staged_review_request& aExpected)
+	///
+	/// [[BPR-2676]]. `aWhereWritten` reads the comments of a review published
+	/// before, each where it was written: `original_commit_id`,
+	/// `original_line` and `original_start_line`, at whatever commit that
+	/// was. After a push GitHub moves such a comment to the new head and
+	/// shifts its line, or leaves it outdated with no `line` (BPR-1538);
+	/// where it was written never changes, and is what a published tour
+	/// stop recorded.
+	[[nodiscard]] auto staged_review_comments(const std::vector<review_comment_collection_entry>& aCollection, const application::staged_review_request& aExpected, bool aWhereWritten = false)
 		-> review_mutation_parse_result<std::vector<application::staged_review_comment>>;
 
 	/// \brief Rejects incomplete pagination and retains every baseline review ID.

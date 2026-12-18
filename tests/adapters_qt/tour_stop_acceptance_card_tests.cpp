@@ -241,9 +241,12 @@ auto main(int argc, char** argv) -> int
 	settle();
 	render(editor, prefix, "stop-accepted");
 	expect(shown("tourStopReadTitle") && shown("tourStopEdit") && shown("tourStopReader") && shown("tourStopSource") && source->text().contains(QStringLiteral("<a ")), "at rest: title, Edit, text and the file-and-lines link");
-	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourUseSelectedLines", "tourStopMagic", "tourStopRemove", "tourStopCancel", "tourStopSave", "tourStopMore", "tourAddRelated", "tourRelatedSources" }) {
+	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourUseSelectedLines", "tourStopMagic", "tourStopCancel", "tourStopSave", "tourStopMore", "tourAddRelated", "tourRelatedSources" }) {
 		expect(!shown(name), std::string{ name } + " is not offered at rest");
 	}
+	// [[BPR-2676]], the owner: "I also don't think the trash can should be
+	// locked behind the edit anymore". Remove is on every stop at rest.
+	expect(shown("tourStopRemove"), "the trash is offered at rest");
 	expect(!accept->isVisibleTo(&editor) && !reason->isVisibleTo(&editor), "an accepted stop asks for nothing");
 
 	// Each yellow stop at rest: Accept, with its reason.
@@ -252,11 +255,21 @@ auto main(int argc, char** argv) -> int
 		settle();
 		render(editor, prefix, aName);
 		expect(accept->isVisibleTo(&editor) && accept->isEnabled() && accept->text() == QStringLiteral("Accept") && reason->isVisibleTo(&editor) == !aReason.isEmpty() && (aReason.isEmpty() || reason->text() == aReason), "stop " + std::to_string(aId) + " offers Accept, saying: " + reason->text().toStdString());
-		for (const auto* name : { "tourStopRemove", "tourStopCancel", "tourStopSave", "tourUseSelectedLines", "tourStopMagic" }) {
+		for (const auto* name : { "tourStopCancel", "tourStopSave", "tourUseSelectedLines", "tourStopMagic" }) {
 			expect(!shown(name), std::string{ name } + " is not offered at rest on a yellow stop");
 		}
 	};
-	yellow(2, QStringLiteral("The code under this stop changed in the last push."), "stop-changed-lines");
+	// [[BPR-2676]]. A stop whose own code the push changed is kept where its
+	// code is, given other lines or removed: its foot offers those in
+	// Accept's place and says where it stands.
+	editor.go_to_stop(core::tour_stop_id{ 2 });
+	settle();
+	render(editor, prefix, "stop-changed-lines");
+	auto* const keep = editor.findChild<QPushButton*>(QStringLiteral("tourStopKeepHere"));
+	auto* const pick = editor.findChild<QPushButton*>(QStringLiteral("tourStopPickLines"));
+	expect(!accept->isVisibleTo(&editor) && keep != nullptr && keep->isVisibleTo(&editor) && keep->text() == QStringLiteral("Keep on these lines") && pick != nullptr && pick->isVisibleTo(&editor) && pick->text() == QStringLiteral("Pick new lines") && shown("tourStopRemove"),
+		   "stop 2 offers Keep on these lines, Pick new lines and the trash in Accept's place");
+	expect(reason->isVisibleTo(&editor) && reason->text().startsWith(QStringLiteral("Its code changed in the push")), "and says where it stands: " + reason->text().toStdString());
 	yellow(3, QStringLiteral("src/frame_pool.cpp:41-47, which this stop links to, changed."), "stop-changed-link");
 	// Owner look v002: a stop never accepted needs no reason beside Accept.
 	yellow(4, QString{ }, "stop-not-accepted");
@@ -321,12 +334,12 @@ auto main(int argc, char** argv) -> int
 	expect(state(4) == core::tour_acceptance_state::accepted && !accept->isVisibleTo(&editor), "the editor's Accept accepts the stop it kept");
 	render(editor, prefix, "stop-saved");
 
-	// AC03. Accept on the current stop, which moves nowhere.
+	// AC03. Keep on the current stop accepts it, and moves nowhere.
 	editor.go_to_stop(core::tour_stop_id{ 2 });
 	settle();
-	accept->click();
+	keep->click();
 	settle();
-	expect(state(2) == core::tour_acceptance_state::accepted && editor.selected_stop()->Id == core::tour_stop_id{ 2 } && !accept->isVisibleTo(&editor), "Accept accepts the current stop and stays on it");
+	expect(state(2) == core::tour_acceptance_state::accepted && editor.selected_stop()->Id == core::tour_stop_id{ 2 } && !accept->isVisibleTo(&editor) && !keep->isVisibleTo(&editor), "Keep accepts the current stop and stays on it");
 
 	// AC03. Opening a stop and clicking its ring accept nothing. RFC-BPR-0133:
 	// on the drawer's route, where a stop is arrived at and its card opens and
@@ -388,7 +401,11 @@ auto main(int argc, char** argv) -> int
 	show();
 	editor.go_to_stop(core::tour_stop_id{ 3 });
 	settle();
-	expect(accept->isVisibleTo(&editor) && !accept->isEnabled() && reason->text() == QStringLiteral("The lines under this stop are no longer in the pull request. Choose its lines again to accept it."), "a stop whose lines are gone at the new head asks for its lines there: " + reason->text().toStdString());
+	// [[BPR-2676]]. It says so, with no Accept and no Keep, which have
+	// nothing to stand on. This is the drawer's follower: lines are picked
+	// and stops removed in the tour's tab, where a stop is written.
+	expect(!accept->isVisibleTo(&editor) && !keep->isVisibleTo(&editor) && !pick->isVisibleTo(&editor) && !shown("tourStopRemove") && reason->text() == QStringLiteral("Its lines are no longer in the file: src/renderer.cpp:41-46 \u2192 no longer in the file"),
+		   "a stop whose lines are gone at the new head asks for its lines there: " + reason->text().toStdString());
 	const auto acceptsBefore = std::ranges::count(sent, core::tour_command_kind::accept);
 	editor.accept_stop(core::tour_stop_id{ 3 });
 	settle();

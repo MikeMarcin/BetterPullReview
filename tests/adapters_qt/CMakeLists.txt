@@ -2701,6 +2701,16 @@ bpr_enable_warnings(test_tour_stop_acceptance_card)
 bpr_add_network_isolated_test(NAME qt_tour_stop_acceptance_card COMMAND test_tour_stop_acceptance_card)
 set_tests_properties(qt_tour_stop_acceptance_card PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "tour-stop-card:pass" TIMEOUT 60)
 
+# [[BPR-2676]]. The tour's tab after its pull request moved: the notice, the
+# stops that need the author, one group of actions at 1100 and 2560 pixels,
+# the trash at rest with Undo, and the head's blocked update.
+bpr_add_executable(test_tour_head_update_view tour_head_update_view_tests.cpp)
+target_link_libraries(test_tour_head_update_view PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_tour_head_update_view)
+bpr_enable_warnings(test_tour_head_update_view)
+bpr_add_network_isolated_test(NAME qt_tour_head_update_view COMMAND test_tour_head_update_view)
+set_tests_properties(qt_tour_head_update_view PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "tour-head-update-view:pass" TIMEOUT 60)
+
 bpr_add_executable(test_private_review_panel private_review_panel_tests.cpp)
 target_link_libraries(test_private_review_panel PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_private_review_panel)
