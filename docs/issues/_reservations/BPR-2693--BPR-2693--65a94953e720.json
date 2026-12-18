@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2693"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "qt_review_tour_agent_failure expects notice under Enhance",
+  "created": "2026-12-18T23:02:41.777646+00:00",
+  "base": "ccfe5608c123bd7d0f7d7b5e955c91b11a0859c9"
+}
