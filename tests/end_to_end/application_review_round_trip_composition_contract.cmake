@@ -4994,7 +4994,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # look only; no grant, provider, credential, transport, mutation or
     # publication path changes.
     set(bpr_expected_production_app_manifest_digest
-        "b6352d9788cf03d8996c6e9df99c251891d279b356adcdcaa44d0a238079ec54"
+        "6f43fb905403ef5e53dff4030510ee7ffa0c48164c6d472612c05ca21e0cae3f"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest
