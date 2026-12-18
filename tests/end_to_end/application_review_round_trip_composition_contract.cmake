@@ -5102,8 +5102,14 @@ function(bpr_verify_app_source_tree app_source_root)
     # (ATTENDED_TOUR_LEFTOVER_SHOWN; with BPR_ATTENDED_TOUR_LEFTOVER set to
     # discard or submit a check takes that way through the banner's buttons).
     # The other two digests are unchanged.
+    # [[BPR-2691]] reseal over BPR-2680 (main at 5df212702 merged into the lane). main.cpp's tests-on author-worktree
+    # look adds the Workflow drawer's headline and handoff text to its
+    # ATTENDED_AUTHOR_WORKTREE_PROGRESS line, so the course can say an open
+    # pull request's worktree is not called a draft. Words only: no GitHub
+    # request, grant, provider, credential, transport, mutation or
+    # publication path changes; the other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "89cab976aa08569fd12192897d7e73ed5f18acd49cde19974714bf1ad74d35de"
+        "81238ca787bdf2f5541dc266638e5bb90ffc146c8a99827faa01395a707aa6f1"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

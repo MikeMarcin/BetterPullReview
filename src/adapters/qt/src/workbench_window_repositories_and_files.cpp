@@ -1932,6 +1932,10 @@ namespace bpr::qt {
 		}
 		IdentityDraft = aDraft;
 		apply_strip_width();
+		// [[BPR-2691]]. A worktree's case follows GitHub's draft flag.
+		if (LocalDraftShown) {
+			present_author_mode();
+		}
 	}
 
 	auto workbench_window::strip_draft_chip() const noexcept -> QWidget*

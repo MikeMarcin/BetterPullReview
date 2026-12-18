@@ -239,8 +239,8 @@ try {
 		page->close_button()->click();
 		settle(s.Lanes);
 		expect(window.showing_home() && window.home_drafts_list()->isVisible() && window.home_drafts_list()->count() == 1
-				   && window.home_drafts_list()->item(0)->text().endsWith(QStringLiteral("Local draft")),
-			   "AC06, X03: In preparation lists the draft as Local draft");
+				   && window.home_drafts_list()->item(0)->text().endsWith(QStringLiteral("Local draft, not on GitHub")),
+			   "AC06, X03, [[BPR-2691]]: In preparation lists the draft as a local draft, in the Local chip");
 		capture(window, QStringLiteral("local-draft-home-in-preparation"));
 		emit window.home_drafts_list()->itemDoubleClicked(window.home_drafts_list()->item(0));
 		settle(s.Lanes);

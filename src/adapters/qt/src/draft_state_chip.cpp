@@ -55,8 +55,7 @@ namespace bpr::qt {
 
 	auto draft_state_chip::sizeHint() const -> QSize
 	{
-		const auto metrics = QFontMetrics{ font() };
-		return { pad_x + ring_d + gap + metrics.horizontalAdvance(text()) + pad_x + 1, metrics.height() + 2 * pad_y };
+		return draft_state_chip_size(font(), text());
 	}
 
 	auto draft_state_chip::minimumSizeHint() const -> QSize
@@ -67,27 +66,39 @@ namespace bpr::qt {
 	void draft_state_chip::paintEvent(QPaintEvent* /*aEvent*/)
 	{
 		auto painter = QPainter{ this };
-		painter.setRenderHint(QPainter::Antialiasing, true);
-		const auto group = isEnabled() ? QPalette::Active : QPalette::Disabled;
+		paint_draft_state_chip(painter, 0.0, height() / 2.0, palette(), isEnabled() ? QPalette::Active : QPalette::Disabled, font(), text());
+	}
+
+	auto draft_state_chip_size(const QFont& aFont, const QString& aText) -> QSize
+	{
+		const auto metrics = QFontMetrics{ aFont };
+		return { pad_x + ring_d + gap + metrics.horizontalAdvance(aText) + pad_x + 1, metrics.height() + 2 * pad_y };
+	}
+
+	void paint_draft_state_chip(QPainter& aPainter, const qreal aLeft, const qreal aCentreY, const QPalette& aPalette, const QPalette::ColorGroup aGroup, const QFont& aFont, const QString& aText)
+	{
+		aPainter.save();
+		aPainter.setRenderHint(QPainter::Antialiasing, true);
 		// GitHub's draft grey is the theme's quiet ink; the word is the paper's
 		// colour on it, so it holds its contrast in light and dark themes.
-		const auto fill = palette().color(group, QPalette::PlaceholderText);
-		const auto ink  = palette().color(group, QPalette::Base);
-		const auto hint = sizeHint();
-		const auto box  = QRectF{ 0.0, std::max(0.0, (height() - hint.height()) / 2.0), static_cast<qreal>(hint.width()), static_cast<qreal>(hint.height()) };
-		painter.setPen(Qt::NoPen);
-		painter.setBrush(fill);
-		painter.drawRoundedRect(box, box.height() / 2.0, box.height() / 2.0);
+		const auto fill = aPalette.color(aGroup, QPalette::PlaceholderText);
+		const auto ink  = aPalette.color(aGroup, QPalette::Base);
+		const auto hint = draft_state_chip_size(aFont, aText);
+		const auto box  = QRectF{ aLeft, std::max(0.0, aCentreY - hint.height() / 2.0), static_cast<qreal>(hint.width()), static_cast<qreal>(hint.height()) };
+		aPainter.setPen(Qt::NoPen);
+		aPainter.setBrush(fill);
+		aPainter.drawRoundedRect(box, box.height() / 2.0, box.height() / 2.0);
 		// A dashed ring: the circle GitHub's open mark is, not yet closed.
 		auto ring = QPen{ ink, 1.4 };
 		ring.setDashPattern({ 1.6, 1.4 });
-		painter.setPen(ring);
-		painter.setBrush(Qt::NoBrush);
+		aPainter.setPen(ring);
+		aPainter.setBrush(Qt::NoBrush);
 		const auto ringBox = QRectF{ box.left() + pad_x, box.center().y() - ring_d / 2.0, static_cast<qreal>(ring_d), static_cast<qreal>(ring_d) };
-		painter.drawEllipse(ringBox.adjusted(0.7, 0.7, -0.7, -0.7));
-		painter.setPen(ink);
-		painter.setFont(font());
+		aPainter.drawEllipse(ringBox.adjusted(0.7, 0.7, -0.7, -0.7));
+		aPainter.setPen(ink);
+		aPainter.setFont(aFont);
 		const auto textLeft = box.left() + pad_x + ring_d + gap;
-		painter.drawText(QRectF{ textLeft, box.top(), box.right() - textLeft, box.height() }, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text());
+		aPainter.drawText(QRectF{ textLeft, box.top(), box.right() - textLeft, box.height() }, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, aText);
+		aPainter.restore();
 	}
 } // namespace bpr::qt

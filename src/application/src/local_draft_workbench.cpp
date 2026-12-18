@@ -677,7 +677,8 @@ namespace bpr::application {
 														   .Title      = draft.Title,
 														   .Repository = draft.Target.Target.Repository.Owner + "/" + draft.Target.Target.Repository.Name,
 														   .Branch     = draft.Branch,
-														   .Updated    = draft.Updated });
+														   .Updated    = draft.Updated,
+														   .Shown      = core::decide_preparation_row(draft) });
 						}
 						// [[BPR-2550]]. The pull requests' own tours kept here,
 						// read only when a draft is associated with one.

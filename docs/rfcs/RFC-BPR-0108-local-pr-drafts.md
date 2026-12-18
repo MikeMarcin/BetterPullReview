@@ -285,8 +285,18 @@ each, changes as follows.
   **Draft**, the same grey pill with a dashed ring; nothing trails the title.
   A pull request's worktree is named as its pull request (repository, number,
   title) and wears Draft only when GitHub says the pull request is an open
-  draft (`core::decide_title_identity`). Home's In preparation rows still say
-  Local draft (X03): they list only drafts with no pull request.
+  draft (`core::decide_title_identity`).
+- **The words Draft and Local ([[BPR-2691]], owner 2026-12-18).** A pull
+  request is called a draft only when GitHub says it is one. The worktree's
+  author case (`core::draft_author_case`) is a draft pull request when the
+  window read that pull request as an open draft or, unread, when its
+  publication from here linked a draft; otherwise it is the open pull request
+  being revised, and the Workflow drawer says "Revising my pull request #N",
+  "The pull request is on GitHub" and offers Publish update…. Where a
+  worktree opens is unchanged. X03 becomes: Home's In preparation rows say
+  **Local**, in the Local chip, only for a draft with no pull request; a draft
+  whose pull request is on GitHub (published from here, its association not
+  recorded) is named "Pull request #N" (`core::decide_preparation_row`).
 - **File progress.** A pull request's Seen, Read and Accepted marks and the
   review bar's Seen, Read and Accept are the pull request's, and stay with it
   in every mode: in Author on the pull request itself, and in its worktree,

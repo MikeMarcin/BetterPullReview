@@ -1,4 +1,5 @@
 #include "bpr/core/account_setup.hpp"
+#include "bpr/core/author_mode.hpp"
 #include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/core/home_filter.hpp"
@@ -822,13 +823,18 @@ namespace bpr::qt {
 		HomeDraftsList->clear();
 		const auto text = [](const std::string& aText) { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); };
 		for (const auto& row : DraftHome.InPreparation) {
-			// X03: the rows say Local draft; Draft alone is GitHub's.
-			auto* const item = new QListWidgetItem{ QStringLiteral("%1  —  %2, %3  ·  Local draft").arg(text(row.Title), text(row.Repository), text(row.Branch)), HomeDraftsList };
+			// X03, [[BPR-2691]]: only a draft with no pull request says Local,
+			// in its chip; one on GitHub is named as its pull request. The
+			// core says which (`decide_preparation_row`).
+			const auto& shown = row.Shown;
+			auto* const item  = new QListWidgetItem{ QStringLiteral("%1  —  %2, %3  ·  %4").arg(text(row.Title), text(row.Repository), text(row.Branch), text(shown.Description)), HomeDraftsList };
 			item->setData(Qt::UserRole + 10, text(row.Title));
 			item->setData(Qt::UserRole + 11, text(row.Repository));
 			item->setData(Qt::UserRole + 12, text(row.Branch));
 			item->setData(Qt::UserRole + 13, home_draft_age(row.Updated));
-			item->setToolTip(QStringLiteral("Local draft of %1 into %2").arg(text(row.Branch), text(row.Repository)));
+			item->setData(Qt::UserRole + 14, shown.Chip == core::title_chip::local);
+			item->setData(Qt::UserRole + 15, text(shown.Words));
+			item->setToolTip(QStringLiteral("%1: %2 into %3").arg(text(shown.Description), text(row.Branch), text(row.Repository)));
 			item->setSizeHint(QSize{ 0, 26 });
 		}
 		// One 26 px line each; past five the group scrolls rather than push Home down.

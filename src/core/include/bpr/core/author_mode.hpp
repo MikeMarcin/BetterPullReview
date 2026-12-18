@@ -212,6 +212,46 @@ namespace bpr::core {
 	/// GitHub has not said is not guessed.
 	[[nodiscard]] auto decide_title_identity(const title_facts& aFacts) noexcept -> title_identity;
 
+	/// \brief [[BPR-2691]]. The author's case of the local draft a window
+	/// shows, or none when it shows no draft.
+	///
+	/// \details The owner, 2026-12-18, of their open pull request opened on
+	/// its worktree, whose Workflow drawer read "Draft pull request #418" and
+	/// "The draft pull request is on GitHub": a pull request is called a draft
+	/// only when GitHub says it is one. A local draft is the local draft case.
+	/// A pull request's worktree is a draft pull request when the window has
+	/// read that pull request and GitHub says it is an open draft; when the
+	/// window has not read it, when its publication from here linked a draft
+	/// (what GitHub answered the creation). Otherwise it is the open pull
+	/// request being revised: a pull request opened into the worktree from
+	/// GitHub and not read is not guessed to be a draft.
+	[[nodiscard]] auto draft_author_case(const title_facts& aFacts) noexcept -> std::optional<author_case>;
+
+	/// \brief [[BPR-2691]]. What one of Home's In preparation rows says the
+	/// draft is, where a row's reason goes.
+	struct preparation_row
+	{
+		/// `local` for a draft with no pull request: the Local chip, in the
+		/// Draft chip's shape ([[BPR-2684]]). `none` for a pull request's
+		/// worktree, named by `Words`.
+		title_chip Chip = title_chip::local;
+		/// "Local", or "Pull request #N" for a draft on GitHub.
+		std::string Words = "Local";
+		/// The same, said in full for a screen reader and the tooltip.
+		std::string Description = "Local draft, not on GitHub";
+
+		auto operator<=>(const preparation_row&) const = default;
+	};
+
+	/// \brief [[BPR-2691]]. Decides an In preparation row's reason.
+	///
+	/// \details The owner, 2026-12-18: Home's rows said "Local draft" for
+	/// drafts whose pull request is on GitHub (published from here). Only a
+	/// draft with no pull request (`window_subject::local_draft`) says Local,
+	/// in the chip; one on GitHub is named as its pull request. Home reads no
+	/// pull request, so a pull request is never called a draft here.
+	[[nodiscard]] auto decide_preparation_row(const local_draft& aDraft) -> preparation_row;
+
 	/// \brief [[BPR-2684]]. Why a window does not keep per-file review
 	/// progress (Seen, Read, Accepted) where it stands, or none: it does.
 	enum class progress_refusal : std::uint8_t {

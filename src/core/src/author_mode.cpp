@@ -381,6 +381,31 @@ namespace bpr::core {
 		return identity;
 	}
 
+	auto draft_author_case(const title_facts& aFacts) noexcept -> std::optional<author_case>
+	{
+		if (aFacts.Draft == nullptr) {
+			return std::nullopt;
+		}
+		const auto identity = decide_title_identity(aFacts);
+		if (identity.Subject != window_subject::pull_request_worktree) {
+			return author_case_of({ .LocalDraft = true, .Linked = false });
+		}
+		const auto& draft     = *aFacts.Draft;
+		const auto  published = draft.Publication && draft.Publication->Journal.Phase == local_publication_phase::linked && draft.Publication->Journal.Link;
+		const auto  isDraft   = identity.Read ? aFacts.ReadDraft : published && draft.Publication->Journal.Link->Draft;
+		return author_case_of({ .LocalDraft = true, .Linked = true, .Draft = isDraft });
+	}
+
+	auto decide_preparation_row(const local_draft& aDraft) -> preparation_row
+	{
+		const auto identity = decide_title_identity({ .Draft = &aDraft });
+		if (identity.Subject != window_subject::pull_request_worktree) {
+			return { .Chip = title_chip::local, .Words = "Local", .Description = "Local draft, not on GitHub" };
+		}
+		const auto named = identity.Number != 0U ? "Pull request #" + std::to_string(identity.Number) : std::string{ "Pull request" };
+		return { .Chip = title_chip::none, .Words = named, .Description = named + ", on GitHub" };
+	}
+
 	auto stable_name(const progress_refusal aRefusal) noexcept -> std::string_view
 	{
 		switch (aRefusal) {

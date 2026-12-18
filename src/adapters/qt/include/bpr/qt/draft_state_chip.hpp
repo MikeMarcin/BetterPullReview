@@ -4,6 +4,9 @@
 #include "bpr/core/author_mode.hpp"
 
 #include <QLabel>
+#include <QPalette>
+
+class QPainter;
 
 namespace bpr::qt {
 	/// \brief [[BPR-1852]]. "Draft", the way GitHub marks a draft pull
@@ -42,6 +45,14 @@ namespace bpr::qt {
 	private:
 		core::title_chip Kind = core::title_chip::draft;
 	};
+
+	/// \brief [[BPR-2691]]. The chip's size for `aText` in `aFont`.
+	[[nodiscard]] auto draft_state_chip_size(const QFont& aFont, const QString& aText) -> QSize;
+
+	/// \brief [[BPR-2691]]. Paints the chip, its left edge at `aLeft` and
+	/// centred on `aCentreY`: the chip itself, and Home's In preparation rows,
+	/// which draw a local draft's Local where a row's reason goes.
+	void paint_draft_state_chip(QPainter& aPainter, qreal aLeft, qreal aCentreY, const QPalette& aPalette, QPalette::ColorGroup aGroup, const QFont& aFont, const QString& aText);
 } // namespace bpr::qt
 
 #endif

@@ -366,6 +366,11 @@ themes, rendering mechanics, and event translation.
   published; in a worktree a receipt of another file never reaches the steps.
   The worktree's Files rows take the pull request's marks by path in
   `present_local_overview`, from the overview kept behind the draft.
+  A worktree's author case, and so the Workflow drawer's words and handoff,
+  is `core::draft_author_case`'s ([[BPR-2691]]): never call a pull request a
+  draft unless GitHub says so. Home's In preparation rows take their reason
+  from `core::decide_preparation_row` and draw the Local chip with
+  `paint_draft_state_chip`, the chip's own painter.
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

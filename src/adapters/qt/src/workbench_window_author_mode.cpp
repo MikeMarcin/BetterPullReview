@@ -82,7 +82,14 @@ namespace bpr::qt {
 	auto workbench_window::author_case() const -> std::optional<core::author_case>
 	{
 		if (LocalDraftShown && LocalDraft != nullptr && LocalDraft->projection().Draft) {
-			return core::author_case_of({ .LocalDraft = true, .Linked = local_linked(*LocalDraft) });
+			// [[BPR-2691]]. A pull request's worktree is a draft only when
+			// GitHub says so (the window's read, or what the publication from
+			// here linked); the core decides, from the title row's facts.
+			const auto owner      = HasGithubPullRequest ? IdentityOwner.toStdString() : std::string{ };
+			const auto repository = HasGithubPullRequest ? IdentityRepository.toStdString() : std::string{ };
+			const auto number     = HasGithubPullRequest ? IdentityNumber.toULongLong() : 0U;
+			return core::draft_author_case(
+				{ .Draft = &*LocalDraft->projection().Draft, .ReadOwner = owner, .ReadRepository = repository, .ReadNumber = number, .ReadDraft = HasGithubPullRequest && IdentityDraft });
 		}
 		if (LocalDraftShown) {
 			return std::nullopt;
@@ -318,7 +325,10 @@ namespace bpr::qt {
 	{
 		const auto key  = author_key();
 		const auto left = ModeLeftIn.find(key);
-		const auto mode = core::opening_mode(author_case(), left == ModeLeftIn.end() ? std::nullopt : std::optional{ mode_of(left->second) }, core::author_mode::overview);
+		// [[BPR-2691]] changed the words of a worktree's case, not where it
+		// opens: a draft shown here, on GitHub or not, opens as it did.
+		const auto opening = LocalDraft != nullptr && LocalDraft->projection().Draft ? core::author_case_of({ .LocalDraft = true, .Linked = local_linked(*LocalDraft) }) : author_case();
+		const auto mode    = core::opening_mode(opening, left == ModeLeftIn.end() ? std::nullopt : std::optional{ mode_of(left->second) }, core::author_mode::overview);
 		return modality_of(mode);
 	}
 
