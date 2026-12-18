@@ -118,6 +118,11 @@ namespace bpr::qt {
 		/// Babysitting ends it from the line.
 		void set_show_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		void set_stop_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
+		/// \brief The owner, 2026-12-17: "I should be able to remove something
+		/// from babysitting once it's merged." An ended line's menu offers
+		/// Remove from Babysitting where a babysat line's offers Stop
+		/// Babysitting; it takes the line and its log off the profile.
+		void set_remove_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch);
 		/// \brief [[BPR-2662]]. The owner, 2026-12-17: "I should be able to go
 		/// to the GitHub pr page from a babysitted context menu on home." The
 		/// line's menu offers Open on GitHub, as a Home row's does, on every
@@ -185,10 +190,12 @@ namespace bpr::qt {
 		QAction*                                           LineLog     = nullptr;
 		QAction*                                           LineShow    = nullptr;
 		QAction*                                           LineStop    = nullptr;
+		QAction*                                           LineRemove  = nullptr;
 		QAction*                                           LinePage    = nullptr;
 		std::function<void(const core::pull_request_ref&)> ShowDispatch;
 		std::function<void(const core::pull_request_ref&)> PageDispatch;
 		std::function<void(const core::pull_request_ref&)> StopDispatch;
+		std::function<void(const core::pull_request_ref&)> RemoveDispatch;
 		QAction*                                           LineStatus = nullptr;
 		std::function<void(const core::pull_request_ref&)> StatusDispatch;
 		std::function<void(const core::pull_request_ref&)> ButtonDispatch;

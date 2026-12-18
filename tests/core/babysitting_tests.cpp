@@ -473,6 +473,55 @@ namespace {
 		expect(core::apply_babysat_observation(ended.State, ref(2), at(start + 260, merged)).Events.empty(), "a merge is said once");
 	}
 
+	// The owner, 2026-12-17: "I should be able to remove something from
+	// babysitting once it's merged. Right now it seems that it's just stuck
+	// there." A merged or closed pull request's babysitting ends by itself and
+	// its line stays while its log is kept; Remove from Babysitting takes it,
+	// and its log, off the profile now. A babysat one is stopped, not removed.
+	void test_remove_an_ended_pull_request()
+	{
+		auto       state = core::babysitting_state{ };
+		const auto ref   = [](const std::int64_t aNumber) { return core::pull_request_ref{ .Host = "github.com", .Account = "me", .Repository = "octo/app", .Number = aNumber }; };
+		for (std::int64_t number = 1; number <= 4; ++number) {
+			state = core::start_babysitting(state, ref(number), true, true, { }, start).State;
+			state = core::apply_babysat_observation(state, ref(number), at(start + 1, quiet_read())).State;
+		}
+		expect(!core::babysitting_removable(state, ref(1)), "a babysat pull request is not removed: Stop babysitting ends it");
+		expect(core::remove_babysitting(state, ref(1)) == state, "removing it changes nothing");
+		expect(!core::babysitting_removable(state, ref(9)) && core::remove_babysitting(state, ref(9)) == state, "nor does removing one not held");
+
+		auto merged  = quiet_read();
+		merged.State = core::babysat_pull_request_state::merged;
+		auto closed  = quiet_read();
+		closed.State = core::babysat_pull_request_state::closed;
+		state        = core::apply_babysat_observation(state, ref(1), at(start + 60, merged)).State;
+		state        = core::apply_babysat_observation(state, ref(2), at(start + 60, closed)).State;
+		state        = core::apply_babysat_observation(state, ref(3), { .At = start + 60, .Failure = core::babysat_read_failure::no_access }).State;
+		state        = core::stop_babysitting(state, ref(4), start + 60);
+		expect(core::babysat_count(state) == 0U && state.PullRequests.size() == 4U, "each ended, and each is held while its log is kept");
+		const auto merge = std::ranges::find(state.PullRequests, ref(1), &core::babysat_pull_request::Ref);
+		expect(merge->End == core::babysat_end::merged && !merge->Log.empty() && merge->Log.back().Reason == babysat_reason::merged, "the merge ended it by itself and is in its log");
+		expect(core::prune_babysitting(state, start + 61).PullRequests.size() == 4U, "inside retention nothing is dropped by itself");
+
+		for (std::int64_t number = 1; number <= 4; ++number) {
+			expect(core::babysitting_removable(state, ref(number)), "an ended pull request is removable: merged, closed, unreadable or stopped");
+		}
+		state.Preparations.push_back({ .Id = 1U, .Ref = ref(1), .Outcome = core::babysat_preparation_outcome::answered });
+		state.Preparations.push_back({ .Id = 2U, .Ref = ref(2), .Outcome = core::babysat_preparation_outcome::answered });
+		auto removed = core::remove_babysitting(state, ref(1));
+		expect(removed.Preparations.size() == 1U && removed.Preparations.front().Ref == ref(2), "its finished preparation runs go with it");
+		expect(std::ranges::none_of(removed.PullRequests, [&](const core::babysat_pull_request& aPullRequest) { return aPullRequest.Ref == ref(1); }), "Remove takes the merged pull request and its log");
+		expect(removed.PullRequests.size() == 3U && !core::babysitting_removable(removed, ref(1)), "the others stay");
+		expect(core::remove_babysitting(removed, ref(1)) == removed, "removing it again changes nothing");
+		removed = core::remove_babysitting(removed, ref(2));
+		expect(removed.PullRequests.size() == 2U && std::ranges::none_of(removed.PullRequests, [&](const core::babysat_pull_request& aPullRequest) { return aPullRequest.Ref == ref(2); }),
+			   "a closed one is removed the same way");
+		expect(core::remove_babysitting(removed, ref(3)) == core::remove_babysitting(removed, ref(3)), "removal is deterministic");
+
+		auto again = core::start_babysitting(removed, ref(1), true, true, { }, start + 120);
+		expect(!again.Refusal && core::babysat(again.State, ref(1)) && again.State.PullRequests.front().Log.size() == 1U, "a removed pull request may be babysat again, with a new log");
+	}
+
 	void test_log_is_bounded()
 	{
 		auto log = std::vector<core::babysat_log_entry>{ };
@@ -521,6 +570,7 @@ auto main() -> int
 	test_deterministic_replay();
 	test_better_facts_for_the_next_move();
 	test_state();
+	test_remove_an_ended_pull_request();
 	test_log_is_bounded();
 	test_cycle_and_rate_floor();
 	std::cout << "babysitting-tests:pass\n";

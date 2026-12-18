@@ -398,6 +398,49 @@ namespace {
 		expect(!test.Host->state().PullRequests.empty() && !test.Host->state().PullRequests.front().Log.empty(), "its log stays readable");
 	}
 
+	// The owner, 2026-12-17: "I should be able to remove something from
+	// babysitting once it's merged." Remove from Babysitting takes the ended
+	// pull request and its log off the profile, the store is written, and a
+	// profile started from that store holds none of it.
+	void test_remove_a_merged_pull_request_and_it_stays_removed()
+	{
+		auto test = rig{ };
+		test.Host->adopt(session());
+		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() } }));
+		static_cast<void>(test.Host->start(ref(1), true, true, "Fix the cache key"));
+		test.Lane.drain();
+		test.Provider.Script.push_back(answer({ { ref(1), quiet_read() }, { ref(2), quiet_read() } }));
+		static_cast<void>(test.Host->start(ref(2), true, true, "Keep me"));
+		test.Lane.drain();
+		expect(core::babysat_count(test.Host->state()) == 2U && test.Provider.Script.empty(), "both are babysat and read");
+		auto merged  = quiet_read();
+		merged.State = core::babysat_pull_request_state::merged;
+		test.Provider.Script.push_back(answer({ { ref(1), merged }, { ref(2), quiet_read() } }));
+		test.tick(300);
+		expect(!core::babysat(test.Host->state(), ref(1)) && core::babysitting_removable(test.Host->state(), ref(1)), "the merge ends it and leaves it removable");
+		expect(!core::babysitting_removable(test.Host->state(), ref(2)), "the one still babysat is not removable");
+
+		test.Host->remove(ref(2));
+		expect(core::babysat(test.Host->state(), ref(2)), "removing a babysat pull request does nothing");
+		const auto writes  = test.Store.Writes;
+		const auto removed = test.Host->apply({ .Gesture = application::babysitting_gesture::remove, .Ref = ref(1) });
+		expect(!removed, "Remove from Babysitting is a window gesture");
+		test.Lane.drain();
+		const auto held = [](const core::babysitting_state& aState, const core::pull_request_ref& aRef) {
+			return std::ranges::any_of(aState.PullRequests, [&aRef](const core::babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef; });
+		};
+		expect(!held(test.Host->state(), ref(1)) && !held(test.Host->projection().State, ref(1)), "the merged pull request and its log leave the profile");
+		expect(test.Store.Writes > writes && test.Store.Stored && !held(*test.Store.Stored, ref(1)) && held(*test.Store.Stored, ref(2)), "the store is written without it");
+
+		auto restarted = rig{ *test.Store.Stored };
+		restarted.Host->adopt(session());
+		restarted.Provider.Script.push_back(answer({ { ref(2), quiet_read() } }));
+		restarted.Lane.drain();
+		expect(!held(restarted.Host->state(), ref(1)) && core::babysat(restarted.Host->state(), ref(2)), "after a restart it is still gone");
+		expect(std::ranges::none_of(restarted.Provider.Requests, [](const application::babysat_read_request& aRequest) { return std::ranges::contains(aRequest.PullRequests, ref(1)); }),
+			   "and is never read again");
+	}
+
 	void test_lost_access_and_a_failed_read()
 	{
 		auto test = rig{ };
@@ -833,6 +876,7 @@ auto main() -> int
 	test_rate_floor_and_pause_stop_every_read();
 	test_catch_up_after_the_application_was_not_running();
 	test_merge_ends_once_and_the_log_is_kept();
+	test_remove_a_merged_pull_request_and_it_stays_removed();
 	test_lost_access_and_a_failed_read();
 	test_a_read_from_an_earlier_session_is_refused();
 	test_a_rerun_is_read_for_recorded_and_sent_once();

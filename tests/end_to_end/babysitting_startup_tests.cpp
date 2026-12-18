@@ -5,6 +5,13 @@
 // mine, quits, holds every GitHub read on the restart and measures when the
 // Babysitting section and its line appear against when the first reads end:
 // the stored babysat set is on Home before any read completes.
+// The owner, 2026-12-17: "I should be able to remove something from
+// babysitting once it's merged. Right now it seems that it's just stuck
+// there." Before it quits the course also babysits #21, which GitHub then
+// merges: the read ends its babysitting, its line says Merged, and the
+// line's menu offers Remove from Babysitting in Stop Babysitting's place.
+// Remove takes the line and its log off Home and the profile, and the
+// restart, from what the profile stored, lists #17 alone.
 #include "../../src/app/src/github_application_fixture_access.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
@@ -25,11 +32,14 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -46,6 +56,8 @@ namespace {
 	using access = app::detail::github_application_fixture_access;
 
 	constexpr std::int64_t babysat_number = 17;
+	// Babysat, then merged and removed before the restart.
+	constexpr std::int64_t merged_number = 21;
 	// Every read the restart makes is held this long.
 	constexpr std::uint32_t held_milliseconds = 3'000U;
 } // namespace
@@ -72,6 +84,13 @@ try {
 		.Number   = static_cast<std::uint32_t>(babysat_number),
 		.Author   = "octo-reviewer",
 		.NextMove = app::detail::github_personal_discovery_fixture::next_move_facts{ .Decision = "REVIEW_REQUIRED", .MergeState = "BLOCKED" },
+	});
+	const auto merged = std::make_shared<std::atomic<bool>>(false);
+	options.PersonalDiscovery->OpenPullRequests.push_back({
+		.Number        = static_cast<std::uint32_t>(merged_number),
+		.Author        = "octo-reviewer",
+		.NextMove      = app::detail::github_personal_discovery_fixture::next_move_facts{ .Decision = "APPROVED", .MergeState = "CLEAN" },
+		.BabysatMerged = merged,
 	});
 
 	app::github_application* owner    = nullptr;
@@ -109,6 +128,51 @@ try {
 		   "#17 is babysat");
 	wait_for_state([&] { return host->statistics().Reads >= 1U && host->quiescent(); }, "its first babysat read ends and is stored", std::chrono::milliseconds{ 30'000 });
 
+	// #21 is babysat and then merged on GitHub; the read that finds it merged
+	// ends its babysitting by itself.
+	{
+		const auto mergedRef = core::pull_request_ref{ .Host = ref.Host, .Account = ref.Account, .Repository = ref.Repository, .Number = merged_number };
+		const auto holds     = [&](const core::babysitting_state& aState) { return std::ranges::any_of(aState.PullRequests, [&](const auto& aPullRequest) { return aPullRequest.Ref == mergedRef; }); };
+		const auto lineOf    = [&](const std::int64_t aNumber) -> std::optional<std::size_t> {
+			const auto& lines = window->babysitting_section()->lines();
+			const auto  found = std::ranges::find_if(lines, [aNumber](const qt::home_babysat_line& aLine) { return aLine.Ref.Number == aNumber; });
+			return found == lines.end() ? std::nullopt : std::optional{ static_cast<std::size_t>(found - lines.begin()) };
+		};
+		expect(!host->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::start, .Ref = mergedRef, .Authored = true, .Open = true, .Title = "Merged while babysat" }),
+			   "#21 is babysat");
+		wait_for_state([&] { return host->quiescent() && std::ranges::all_of(host->state().PullRequests, [](const auto& aPullRequest) { return aPullRequest.Memory.Baseline; }); },
+					   "#21's first babysat read records what holds", std::chrono::milliseconds{ 30'000 });
+		merged->store(true);
+		static_cast<void>(host->apply(application::babysitting_intent{ .Gesture = application::babysitting_gesture::check_now }));
+		wait_for_state([&] { return host->quiescent() && !core::babysat(host->state(), mergedRef); }, "the read that finds #21 merged ends its babysitting", std::chrono::milliseconds{ 30'000 });
+		auto* const section = window->babysitting_section();
+		expect(section != nullptr, "Home has its Babysitting section");
+		wait_for_state([&] {
+			const auto line = lineOf(merged_number);
+			return line && section->lines()[*line].Ended && section->lines()[*line].Move == QStringLiteral("Merged");
+		},
+					   "#21's line says Merged and stays while its log is kept");
+		auto* const menu   = section->line_menu();
+		auto* const stop   = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineStop"));
+		auto* const remove = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineRemove"));
+		expect(stop != nullptr && remove != nullptr, "the line's menu holds Stop Babysitting and Remove from Babysitting");
+		const auto babysatLine = lineOf(babysat_number);
+		expect(babysatLine && section->show_line_menu(*babysatLine, QPoint{ 10, 10 }), "#17's menu opens");
+		menu->hide();
+		expect(stop->isVisible() && stop->isEnabled() && !remove->isVisible(), "a babysat line offers Stop Babysitting");
+		const auto mergedLine = lineOf(merged_number);
+		expect(mergedLine && section->show_line_menu(*mergedLine, QPoint{ 10, 10 }), "#21's menu opens");
+		menu->hide();
+		expect(remove->isVisible() && remove->isEnabled() && !stop->isVisible() && remove->text() == QStringLiteral("Remove from Babysitting"), "the merged line offers Remove from Babysitting");
+		remove->trigger();
+		wait_for_state([&] { return !lineOf(merged_number).has_value(); }, "Remove takes the merged line off Home");
+		expect(!holds(host->state()) && !holds(window->babysitting().State), "and the pull request and its log off the profile");
+		expect(core::babysat(host->state(), ref) && lineOf(babysat_number).has_value(), "#17 stays babysat and listed");
+		const auto said = window->statusBar()->currentMessage();
+		expect(said == QStringLiteral("Removed octo-org/review-repository#21 from Babysitting with its log. Nothing changed on GitHub."), "the window says what was removed: " + said.toStdString());
+		wait_for_state([&] { return host->quiescent(); }, "the removal is stored");
+	}
+
 	auto* const quit = window->findChild<QAction*>(QStringLiteral("quitProfilesAction"));
 	expect(quit != nullptr && quit->isEnabled(), "Quit is available");
 	quit->trigger();
@@ -143,6 +207,8 @@ try {
 	window = owner->window(owner->windows().front());
 	window->choose_home(true);
 	host = access::babysitting(*owner);
+	expect(host != nullptr && std::ranges::none_of(host->state().PullRequests, [](const auto& aPullRequest) { return aPullRequest.Ref.Number == merged_number; }),
+		   "the merged pull request removed before the quit stays removed");
 
 	// The startup's timeline, each moment the first event-loop turn it holds.
 	auto       seen = std::map<std::string, qint64>{ };
@@ -199,6 +265,8 @@ try {
 	for (const auto& [at, name] : order) {
 		std::cout << "STARTUP_TIMELINE " << at << " ms " << name << '\n';
 	}
+
+	expect(std::ranges::none_of(section()->lines(), [](const qt::home_babysat_line& aLine) { return aLine.Ref.Number == merged_number; }), "and has no line on Home after the restart");
 
 	// The owner, 2026-12-09: "why can't it show immediately". The stored
 	// babysat set is on Home while the account is still being checked, before

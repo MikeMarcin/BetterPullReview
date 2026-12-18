@@ -851,6 +851,23 @@ namespace bpr::core {
 		return aState;
 	}
 
+	auto babysitting_removable(const babysitting_state& aState, const pull_request_ref& aRef) noexcept -> bool
+	{
+		// One record per pull request: Babysit again replaces an ended one.
+		return std::ranges::any_of(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef && aPullRequest.EndedAt.has_value(); });
+	}
+
+	auto remove_babysitting(babysitting_state aState, const pull_request_ref& aRef) -> babysitting_state
+	{
+		if (!babysitting_removable(aState, aRef)) {
+			return aState;
+		}
+		std::erase_if(aState.PullRequests, [&aRef](const babysat_pull_request& aPullRequest) { return aPullRequest.Ref == aRef; });
+		// Its finished preparation runs go with it, as they do when its log
+		// passes retention.
+		return prune_babysat_preparations(std::move(aState));
+	}
+
 	auto pause_babysitting(babysitting_state aState, const bool aPaused, const std::int64_t aNow) -> babysitting_state
 	{
 		if (aState.Paused == aPaused) {

@@ -288,6 +288,9 @@ namespace bpr::app::detail {
 			/// RFC-BPR-0140. The head the babysat read serves; forty `a`s when
 			/// empty.
 			std::string BabysatHead;
+			/// While set, the babysat read serves it merged, as GitHub does once
+			/// the pull request is merged.
+			std::shared_ptr<std::atomic<bool>> BabysatMerged;
 		};
 		std::vector<pull_request> OpenPullRequests;
 		/// [[BPR-1681]]. While set, a personal search of any saved

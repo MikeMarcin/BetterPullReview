@@ -78,6 +78,8 @@ namespace bpr::application {
 		/// The setting that babysits every pull request I review.
 		babysit_reviewed,
 		workflow,
+		/// Remove from Babysitting: an ended pull request's line and its log.
+		remove,
 	};
 
 	struct babysitting_intent

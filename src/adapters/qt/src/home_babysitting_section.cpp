@@ -211,6 +211,17 @@ namespace bpr::qt {
 		LineMenu->addSeparator();
 		LineStop = LineMenu->addAction(QStringLiteral("Stop Babysitting"));
 		LineStop->setObjectName(QStringLiteral("homeBabysatLineStop"));
+		// The owner, 2026-12-17: "I should be able to remove something from
+		// babysitting once it's merged." An ended line has nothing left to
+		// stop; it is removed instead, in Stop's place.
+		LineRemove = LineMenu->addAction(QStringLiteral("Remove from Babysitting"));
+		LineRemove->setObjectName(QStringLiteral("homeBabysatLineRemove"));
+		LineRemove->setStatusTip(QStringLiteral("Take this ended pull request off Babysitting now, with its log. Nothing changes on GitHub."));
+		connect(LineRemove, &QAction::triggered, this, [this] {
+			if (MenuRef && RemoveDispatch) {
+				RemoveDispatch(*MenuRef);
+			}
+		});
 		connect(LineShow, &QAction::triggered, this, [this] {
 			if (MenuRef && ShowDispatch) {
 				ShowDispatch(*MenuRef);
@@ -321,6 +332,11 @@ namespace bpr::qt {
 		StopDispatch = std::move(aDispatch);
 	}
 
+	void home_babysitting_section::set_remove_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
+	{
+		RemoveDispatch = std::move(aDispatch);
+	}
+
 	void home_babysitting_section::set_page_dispatch(std::function<void(const core::pull_request_ref&)> aDispatch)
 	{
 		PageDispatch = std::move(aDispatch);
@@ -386,7 +402,10 @@ namespace bpr::qt {
 		// An ended line's pull request has left Home and is no longer babysat.
 		LineShow->setEnabled(!Lines[aLine].Ended && static_cast<bool>(ShowDispatch));
 		LineOptions->setEnabled(!Lines[aLine].Ended && static_cast<bool>(OptionsDispatch));
+		LineStop->setVisible(!Lines[aLine].Ended);
 		LineStop->setEnabled(!Lines[aLine].Ended && static_cast<bool>(StopDispatch));
+		LineRemove->setVisible(Lines[aLine].Ended);
+		LineRemove->setEnabled(Lines[aLine].Ended && static_cast<bool>(RemoveDispatch));
 		LineLog->setEnabled(static_cast<bool>(LogDispatch));
 		// An ended line's pull request is still on GitHub.
 		LinePage->setEnabled(static_cast<bool>(PageDispatch));

@@ -463,6 +463,63 @@ namespace {
 		page->trigger();
 		expect(opened == std::vector{ babysat.Ref, ended.Ref }, "and names the ended line's pull request");
 	}
+
+	// The owner, 2026-12-17: "I should be able to remove something from
+	// babysitting once it's merged. Right now it seems that it's just stuck
+	// there." An ended line's menu offers Remove from Babysitting in Stop
+	// Babysitting's place and names that line's pull request; a babysat line
+	// offers Stop Babysitting and no Remove.
+	void test_ended_line_offers_remove()
+	{
+		auto host    = QWidget{ };
+		auto layout  = new QVBoxLayout{ &host };
+		auto section = new qt::home_babysitting_section{ &host };
+		layout->addWidget(section);
+		auto babysat       = qt::home_babysat_line{ };
+		babysat.Ref        = ref;
+		babysat.Number     = QStringLiteral("#17");
+		babysat.Title      = QStringLiteral("Fix the cache key on Windows");
+		babysat.Repository = QStringLiteral("octo-org/review-repository");
+		babysat.Move       = QStringLiteral("Waiting");
+		auto merged        = babysat;
+		merged.Ref         = core::pull_request_ref{ ref.Host, ref.Account, ref.Repository, 18 };
+		merged.Number      = QStringLiteral("#18");
+		merged.Move        = QStringLiteral("Merged");
+		merged.Ended       = true;
+		auto closed        = merged;
+		closed.Ref         = core::pull_request_ref{ ref.Host, ref.Account, ref.Repository, 19 };
+		closed.Number      = QStringLiteral("#19");
+		closed.Move        = QStringLiteral("Closed");
+		section->set_lines({ babysat, merged, closed });
+		host.show();
+		settle();
+		auto* const menu   = section->line_menu();
+		auto* const remove = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineRemove"));
+		auto* const stop   = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineStop"));
+		expect(remove != nullptr && remove->text() == QStringLiteral("Remove from Babysitting"), "the line's menu has Remove from Babysitting");
+		const auto shown = menu->actions();
+		const auto at    = [&shown](const QAction* aAction) { return std::ranges::find(shown, aAction) - shown.begin(); };
+		expect(at(stop) + 1 == at(remove) && at(remove) + 1 == shown.size(), "it ends the menu, in Stop Babysitting's place");
+		auto stopped = std::vector<core::pull_request_ref>{ };
+		auto removed = std::vector<core::pull_request_ref>{ };
+		section->set_stop_dispatch([&stopped](const core::pull_request_ref& aRef) { stopped.push_back(aRef); });
+		expect(section->show_line_menu(1U, QPoint{ 10, 10 }), "the merged line's menu opens");
+		menu->hide();
+		expect(!remove->isEnabled() && !stop->isVisible(), "with no way to remove it, Remove is not offered, and Stop is not on an ended line");
+		section->set_remove_dispatch([&removed](const core::pull_request_ref& aRef) { removed.push_back(aRef); });
+		expect(section->show_line_menu(0U, QPoint{ 10, 10 }), "the babysat line's menu opens");
+		menu->hide();
+		expect(stop->isVisible() && stop->isEnabled() && !remove->isVisible() && !remove->isEnabled(), "a babysat line offers Stop Babysitting, not Remove");
+		expect(section->show_line_menu(1U, QPoint{ 10, 10 }), "the merged line's menu opens again");
+		menu->hide();
+		expect(remove->isVisible() && remove->isEnabled() && !stop->isVisible(), "a merged line offers Remove from Babysitting");
+		remove->trigger();
+		expect(section->show_line_menu(2U, QPoint{ 10, 10 }), "the closed line's menu opens");
+		menu->hide();
+		expect(remove->isVisible() && remove->isEnabled(), "and so does a closed line");
+		remove->trigger();
+		expect(removed == std::vector{ merged.Ref, closed.Ref } && stopped.empty(), "each names its line's pull request and stops nothing");
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -472,6 +529,7 @@ try {
 	test_dialog(prefix);
 	test_line(prefix);
 	test_line_menu_opens_on_github();
+	test_ended_line_offers_remove();
 	std::cout << "babysitting-status-widgets:pass\n";
 	return EXIT_SUCCESS;
 } catch (...) {

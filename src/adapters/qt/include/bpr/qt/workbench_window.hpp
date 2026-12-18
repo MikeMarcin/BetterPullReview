@@ -1150,6 +1150,8 @@ namespace bpr::qt {
 		void show_babysat_in_home(const core::pull_request_ref& aRef);
 		/// \brief Stop Babysitting from the Babysitting section's line.
 		void stop_babysitting(const core::pull_request_ref& aRef);
+		/// \brief Remove from Babysitting on an ended line of the section.
+		void remove_babysitting(const core::pull_request_ref& aRef);
 		/// \brief RFC-BPR-0144 ([[BPR-2567]]). Opens a babysat pull request's
 		/// status, which counts as looking at it: from its line on Home, a
 		/// raise's notification and the Pull Request menu. False for a pull
