@@ -99,3 +99,34 @@ Not verified, and known:
 - Windows and Linux; the whole suite; the full `qt_workbench_window_*` rows
   (their two changed cases ran in the selections above); the native agent
   qualification (it needs an installed agent).
+- The owner's look, prepared and not served.
+
+## Attended look
+
+Three questions, one per criterion, Accept or Reject, in a session of
+their own.
+
+| Question | Kind | Asks |
+|---|---|---|
+| `BPR-2687-one-row` | build | Are a written stop's controls right on one row? |
+| `BPR-2687-pick-lines-in-more` | build | Is Pick new lines right in the More menu alone? |
+| `BPR-2687-link-options-gone` | build | Are the link options gone as you wanted? |
+
+- Attended session `0623f6f8a7e6e19f2d17af4c5290fdd0`, its own new session,
+  state directory
+  `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2687-stop-one-row-v001`,
+  against the checkout `/Users/jaeger/Documents/GitHub/BetterPullReview`
+  (legacy mode). Checked (no violation, no waiver), initialized, prepared
+  and all three marked ready on 2026-12-18 at cursor 9. Not served; no
+  verdict asked for or given. The frozen root is protected by
+  `BPR-2687-one-row`.
+- Frozen root `/Users/jaeger/bpr-2687-stop-one-row-v001.zebyjquw`, frozen
+  from `c867fd023aa7` (this lane's HEAD at the freeze) by
+  `scripts/freeze_attended_build.py freeze` on `tour-moved-v1` with
+  `--attended-tour-moved-look`; it opens with
+  `python3 /Users/jaeger/bpr-2687-stop-one-row-v001.zebyjquw/launch.py`, on
+  the tour's tab after the push. Its `--check` reached
+  `ATTENDED_TOUR_MOVED_SHOWN` with the Fixture agent and started no real
+  agent. The stills are `qt_tour_stop_acceptance_card --render` at
+  `017c4bd8f` (it adds More's open menu to the stills; the editor's sources
+  are those of `c867fd023`); the references are the owner's screenshots.
