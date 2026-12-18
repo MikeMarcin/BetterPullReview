@@ -510,8 +510,9 @@ try {
 	changes->push_button()->click(); // Check Again
 	settle(s.Lanes);
 	expect(page->local_projection().Push.State == core::local_push_state::unknown_tip && changes->push_button()->text() == QStringLiteral("Check Again")
-			   && changes->banner()->isVisible() && changes->banner()->text().startsWith(QStringLiteral("Push refused")),
-		   "refused before anything runs: red line, banner, Check Again");
+			   && changes->banner()->isVisible() && changes->banner()->text().contains(QStringLiteral("has commits this branch does not")) && changes->banner()->text().contains(QStringLiteral("Nothing was sent; nothing is forced."))
+			   && !changes->banner()->text().startsWith(QStringLiteral("Push refused")),
+		   "BPR-2664: GitHub ahead with no push pressed is said as the branch's standing and its recovery, not as a refused push: red line, banner, Check Again");
 	expect(branchPush() && !branchPush()->isEnabled(), "the branch menu refuses Push when GitHub has another commit");
 	capture(window, QStringLiteral("local-changes-refused"));
 

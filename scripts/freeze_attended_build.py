@@ -1183,7 +1183,7 @@ def freeze(options: argparse.Namespace) -> int:
         additional[name] = path
     courses = {}
     for key, enabled, steps in (
-        ("response", options.also_feedback_response, ("plan", "published", "refused", "replies", "raised-proposal", "raised-result")),
+        ("response", options.also_feedback_response, ("plan", "published", "refused", "replies", "raised-proposal", "raised-result", "behind", "no-change")),
         ("proposal", options.also_feedback_response, ("iterated",)),
         ("result", options.also_feedback_response, ("iterated",)),
         ("history", options.also_branch_history, ("merge_target", "squash", "rebase", "grant", "changes")),

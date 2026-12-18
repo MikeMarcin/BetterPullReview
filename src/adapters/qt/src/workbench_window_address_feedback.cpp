@@ -78,10 +78,12 @@
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_conversation_panel.hpp"
 #include "bpr/qt/home_babysitting_section.hpp"
 #include "bpr/qt/home_list.hpp"
+#include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/markdown_body_view.hpp"
@@ -317,6 +319,23 @@ namespace bpr::qt {
 		FeedbackHeadDetail->setWordWrap(true);
 		FeedbackHeadDetail->setTextInteractionFlags(Qt::TextSelectableByMouse);
 		standing->addWidget(FeedbackHeadDetail);
+		// [[BPR-2664]]. A branch that only lacks the pull request's commits
+		// is brought up to it here, before any run: BPR-2633's fetch and
+		// fast-forward, and under it what the last press came to.
+		FeedbackUpdateButton = new quiet_push_button{ tr("Fetch and Update"), head };
+		FeedbackUpdateButton->setObjectName(QStringLiteral("workbenchFeedbackUpdate"));
+		FeedbackUpdateButton->setToolTip(tr("Fetch the pull request's head and fast-forward your branch to it. It needs a clean tree; nothing is merged, reset, stashed or forced."));
+		FeedbackUpdateButton->setAccessibleDescription(FeedbackUpdateButton->toolTip());
+		FeedbackUpdateButton->hide();
+		connect(FeedbackUpdateButton, &QPushButton::clicked, this, [this] { update_feedback_worktree(); });
+		standing->addWidget(FeedbackUpdateButton, 0, Qt::AlignLeft);
+		FeedbackUpdateOutcome = new QLabel{ head };
+		FeedbackUpdateOutcome->setObjectName(QStringLiteral("workbenchFeedbackUpdateOutcome"));
+		FeedbackUpdateOutcome->setTextFormat(Qt::PlainText);
+		FeedbackUpdateOutcome->setWordWrap(true);
+		FeedbackUpdateOutcome->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		FeedbackUpdateOutcome->hide();
+		standing->addWidget(FeedbackUpdateOutcome);
 		column->addWidget(headBand);
 		column->addWidget(new feedback_parts::hairline{ AuthorFeedbackPage });
 		// [[BPR-2643]]. Find's row, between the head and the list, shown
@@ -389,8 +408,18 @@ namespace bpr::qt {
 		});
 		{
 			// Beside the items' own words, not against the list's edge.
-			auto* const inset = new QHBoxLayout{ };
+			auto* const inset = new QVBoxLayout{ };
 			inset->setContentsMargins(6, 2, 6, 2);
+			inset->setSpacing(6);
+			// [[BPR-2664]]. What the run came to, before its files: said
+			// plainly when it changed nothing, and each item it was asked.
+			FeedbackProduct = new QLabel{ content };
+			FeedbackProduct->setObjectName(QStringLiteral("workbenchFeedbackProduct"));
+			FeedbackProduct->setTextFormat(Qt::PlainText);
+			FeedbackProduct->setWordWrap(true);
+			FeedbackProduct->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			FeedbackProduct->hide();
+			inset->addWidget(FeedbackProduct);
 			inset->addWidget(FeedbackChangeCard);
 			list->addLayout(inset);
 		}
@@ -510,18 +539,7 @@ namespace bpr::qt {
 		FeedbackStopButton->setAttribute(Qt::WA_LayoutUsesWidgetRect);
 		FeedbackStopButton->setObjectName(QStringLiteral("workbenchFeedbackStop"));
 		FeedbackStopButton->setToolTip(tr("Stop the agent. The last proposal stays as it was."));
-		connect(FeedbackStopButton, &QPushButton::clicked, this, [this] {
-			// [[BPR-2109]]. A fix run stops where it is; a question ends.
-			// RFC-BPR-0145 ([[BPR-2572]]). Stop ends Implement and Iterate…
-			// where they are: nothing is drafted after a stopped run.
-			FeedbackImplementPending.reset();
-			FeedbackRedraftPending.reset();
-			if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
-				FeedbackChangeDispatch.Stop();
-			} else if (LocalDraft != nullptr) {
-				LocalDraft->stop_asking();
-			}
-		});
+		connect(FeedbackStopButton, &QPushButton::clicked, this, [this] { stop_feedback_agent(); });
 		row->addWidget(FeedbackStopButton);
 		FeedbackAddressButton = new feedback_parts::decision_menu_button{ tools };
 		FeedbackAddressButton->setObjectName(QStringLiteral("workbenchFeedbackAddress"));
@@ -881,7 +899,7 @@ namespace bpr::qt {
 			view.Counts = FeedbackCounts->text();
 		}
 		if (view.Row.Recovery) {
-			const auto words    = feedback_head_words_of(FeedbackHeadShown, QString::fromStdString(LocalDraft->projection().Draft->Branch));
+			const auto words    = feedback_head_words_of(FeedbackHeadShown, QString::fromStdString(LocalDraft->projection().Draft->Branch), FeedbackRecoveryShown.Step == core::feedback_recovery_step::fetch_and_update && static_cast<bool>(WorktreeDispatch.UpdateExisting));
 			view.Standing       = words.State;
 			view.StandingDetail = author_worktree_wrappable(words.Detail);
 		}
@@ -1248,6 +1266,9 @@ namespace bpr::qt {
 			FeedbackAskedFor = 0U;
 			// [[BPR-2653]]. And Workflow has no Feedback row.
 			present_author_mode();
+			// [[BPR-2663]]. Nor the drawer a Changes session.
+			present_change_session();
+			present_feedback_product();
 			return;
 		}
 		const auto& draft = *LocalDraft->projection().Draft;
@@ -1259,6 +1280,8 @@ namespace bpr::qt {
 			head = core::feedback_head_of(WorktreeShown.Outcome->Relation, WorktreeShown.Outcome->Head, WorktreeShown.PullRequest->Head);
 		}
 		FeedbackHeadShown = head;
+		// [[BPR-2664]]. What that standing lets a fix run do, and its recovery.
+		present_feedback_recovery();
 		const auto number = draft.Association ? draft.Association->Number : std::uint64_t{ 0U };
 		FeedbackHeading->setText(number == 0U ? QString{ } : tr("#%1").arg(number));
 		FeedbackHeading->setAccessibleName(number == 0U ? tr("Feedback") : tr("Feedback on pull request #%1").arg(number));
@@ -1269,7 +1292,7 @@ namespace bpr::qt {
 			// The tab wears the same name.
 			present_document_tabs();
 		}
-		const auto words = feedback_head_words_of(head, QString::fromStdString(draft.Branch));
+		const auto words = feedback_head_words_of(head, QString::fromStdString(draft.Branch), FeedbackUpdateButton->isVisibleTo(AuthorFeedbackPage));
 		FeedbackHeadState->setText(words.State);
 		FeedbackHeadDetail->setText(author_worktree_wrappable(words.Detail));
 		FeedbackHeadDetail->setVisible(!words.Detail.isEmpty());
@@ -1291,6 +1314,10 @@ namespace bpr::qt {
 		// [[BPR-2653]]. Workflow's Feedback row says the same in one line,
 		// and a recovery task under it.
 		present_author_mode();
+		// [[BPR-2663]]. The draft's Changes session as it is kept now.
+		present_change_session();
+		// [[BPR-2664]]. And what the last fix run came to, as the draft keeps it.
+		present_feedback_product();
 	}
 
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------
@@ -2663,21 +2690,258 @@ namespace bpr::qt {
 		FeedbackChangeDispatch = std::move(aDispatch);
 	}
 
+	// --- [[BPR-2663]]: the fix run as a session of the drawer's chats ---------
+
+	auto workbench_window::change_session_draft() const -> const core::local_draft*
+	{
+		return ChangeSessionHeld && LocalDraft != nullptr && LocalDraft->projection().Draft ? &*LocalDraft->projection().Draft : nullptr;
+	}
+
+	auto workbench_window::open_change_session_chat() -> bool
+	{
+		if (ChangeSessionChat == nullptr || ReportChats == nullptr || !FeedbackReportShown || !ChangeSessionHeld) {
+			return false;
+		}
+		// As an item's chat opens beside a report: the drawer comes open on
+		// its chats, and the report keeps its width.
+		if (Dispatch && Drawers[1].Panel->state() != core::workbench_drawer_state::expanded) {
+			Dispatch(core::set_workbench_drawer_intent{ .Drawer = core::workbench_drawer::conversations, .State = core::workbench_drawer_state::expanded });
+		}
+		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_comments_tab) {
+			TrayTabs->setCurrentIndex(tray_comments_tab);
+		}
+		// The chat page holds one chat: an item's, open beside this report,
+		// gives way and is kept for its item.
+		if (ItemSideChat != nullptr && ItemSideChat->in_drawer() && ItemSideChat->column_open() && ItemSideChat->tab_shown()) {
+			ItemSideChat->set_column_open(false);
+		}
+		ChangeSessionChat->set_open(true);
+		refresh_report_chats();
+		return true;
+	}
+
+	void workbench_window::note_change_session_seen()
+	{
+		const auto* const draft = change_session_draft();
+		if (ChangeSessionChat == nullptr || draft == nullptr) {
+			return;
+		}
+		ItemChatsSeen[std::string{ core::change_session_chat_key }] = core::summarize_change_session(*draft, ChangeSessionRun).Rounds;
+	}
+
+	void workbench_window::present_change_session()
+	{
+		if (ChangeSessionChat == nullptr) {
+			return;
+		}
+		// The session is the draft's that Feedback's report is about: one
+		// associated with its pull request.
+		if (!feedback_tab_offered()) {
+			if (ChangeSessionHeld) {
+				ChangeSessionHeld = false;
+				ChangeSessionRun  = { };
+				ItemChatsSeen.erase(std::string{ core::change_session_chat_key });
+				ChangeSessionChat->clear();
+				refresh_report_chats();
+			}
+			return;
+		}
+		const auto& draft = *LocalDraft->projection().Draft;
+		const auto& host  = FeedbackFixShown;
+		auto        run   = core::change_session_run{ };
+		// The host's run is this draft's while its change runs are open on it.
+		if (host.Active && host.Subject.Draft == draft.Id.Value) {
+			run.Agent = host.AgentName;
+			switch (host.Stage) {
+			case application::local_change_stage::recording: run.Stage = core::change_session_stage::starting; break;
+			case application::local_change_stage::running:   run.Stage = core::change_session_stage::working; break;
+			case application::local_change_stage::observing: run.Stage = core::change_session_stage::reading; break;
+			case application::local_change_stage::idle:
+			case application::local_change_stage::granting:
+			case application::local_change_stage::confirming:
+				// A question before the run starts nothing yet.
+				run.Stage = host.Stage == application::local_change_stage::idle && host.Ended ? core::change_session_stage::ended : core::change_session_stage::idle;
+				break;
+			}
+			run.Kind = run.Stage == core::change_session_stage::ended ? host.Ended : host.Kind;
+			if (run.Stage == core::change_session_stage::working || run.Stage == core::change_session_stage::reading || run.Stage == core::change_session_stage::ended) {
+				run.Question = host.Question;
+			}
+			if (run.Stage == core::change_session_stage::ended) {
+				run.Answer  = host.Answer;
+				run.Failure = host.Failure;
+				// [[BPR-2664]]. What was found after a fix run, item by item,
+				// under the agent's account.
+				if (const auto product = feedback_product_shown()) {
+					auto names = std::vector<std::pair<std::string, std::string>>{ };
+					for (const auto& item : product->Items) {
+						names.emplace_back(item.Item, feedback_item_words(item.Item).toStdString());
+					}
+					// The failure stands on the turn itself.
+					auto said    = *product;
+					said.Failure = { };
+					run.Product  = core::feedback_product_markdown(said, names, host.AgentName);
+				}
+			}
+		}
+		const auto before = std::exchange(ChangeSessionRun, run);
+		ChangeSessionHeld = true;
+		ChangeSessionChat->present(draft, run, host.Activity, QString::fromStdString(draft.Branch));
+		// [[BPR-2663]]. A fix run that starts where it was pressed is followed
+		// where it is read: its session comes in front.
+		if (core::change_session_reveals(before, run, FeedbackReportShown)) {
+			static_cast<void>(open_change_session_chat());
+			return;
+		}
+		refresh_report_chats();
+	}
+
+	void workbench_window::stop_feedback_agent()
+	{
+		// [[BPR-2109]]. A fix run stops where it is; a question ends.
+		// RFC-BPR-0145 ([[BPR-2572]]). Stop ends Implement and Iterate…
+		// where they are: nothing is drafted after a stopped run.
+		FeedbackImplementPending.reset();
+		FeedbackRedraftPending.reset();
+		if (application::running(FeedbackFixShown) && FeedbackChangeDispatch.Stop) {
+			FeedbackChangeDispatch.Stop();
+		} else if (LocalDraft != nullptr) {
+			LocalDraft->stop_asking();
+		}
+	}
+
+	void workbench_window::present_feedback_recovery()
+	{
+		if (FeedbackUpdateButton == nullptr || LocalDraft == nullptr || !LocalDraft->projection().Draft) {
+			return;
+		}
+		const auto& draft    = *LocalDraft->projection().Draft;
+		const auto  updating = WorktreeShown.Activity == core::worktree_activity::updating;
+		const auto  busy     = application::running(FeedbackFixShown) || LocalDraft->projection().Asking || WorktreeShown.Activity != core::worktree_activity::idle
+			|| LocalDraft->local_projection().Running != application::local_changes_operation::none;
+		// The pull request the worktree host holds is this draft's own.
+		const auto possible = static_cast<bool>(WorktreeDispatch.UpdateExisting) && WorktreeShown.GitAvailable && WorktreeShown.PullRequest.has_value() && draft.Association
+			&& WorktreeShown.PullRequest->Number == draft.Association->Number;
+		FeedbackRecoveryShown = core::decide_feedback_recovery(FeedbackHeadShown, possible, busy);
+		// A branch its pull request is ahead of starts no run: what the run
+		// changed there could not be pushed.
+		FeedbackFixAvailable = FeedbackFixHostAvailable && !FeedbackRecoveryShown.BlocksRun;
+		FeedbackFixWhy       = FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : FeedbackFixHostWhy;
+		const auto step      = FeedbackRecoveryShown.Step == core::feedback_recovery_step::fetch_and_update && possible;
+		FeedbackUpdateButton->setVisible(step || (updating && FeedbackUpdatePressed));
+		FeedbackUpdateButton->setEnabled(FeedbackRecoveryShown.Offered);
+		FeedbackUpdateButton->setText(updating ? tr("Fetching and updating…") : tr("Fetch and Update"));
+		// The press ended: GitHub's branch and the worktree are read again,
+		// so the head says where the branch stands now.
+		if (FeedbackUpdatePressed && WorktreeShown.Activity == core::worktree_activity::idle) {
+			FeedbackUpdatePressed = false;
+			if (FeedbackResponseLocal.CheckAgain) {
+				FeedbackResponseLocal.CheckAgain();
+			}
+		}
+		// What the last press came to, when it was refused: by name, with
+		// what to do, and that nothing in the worktree changed.
+		const auto* const outcome = WorktreeShown.Outcome && WorktreeShown.PullRequest && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none && WorktreeShown.Outcome->Location == draft.Worktree.Location
+			? &*WorktreeShown.Outcome
+			: nullptr;
+		const auto        refused = outcome != nullptr && FeedbackRecoveryShown.BlocksRun && !updating;
+		FeedbackUpdateOutcome->setText(refused ? author_worktree_wrappable(author_worktree_refusal_text(*outcome, *WorktreeShown.PullRequest)) : QString{ });
+		FeedbackUpdateOutcome->setVisible(refused);
+		auto ink = palette();
+		ink.setColor(QPalette::WindowText, agent_card::danger_red(palette()));
+		FeedbackUpdateOutcome->setPalette(ink);
+		// This update offers the same press under its standing line.
+		LocalDraft->local_changes()->set_update(step && FeedbackRecoveryShown.Offered, updating && FeedbackUpdatePressed, [this] { update_feedback_worktree(); });
+		// [[BPR-2663]]. The run's session says the same where it is read.
+		if (ChangeSessionChat != nullptr) {
+			ChangeSessionChat->set_standing(FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : QString{ });
+		}
+	}
+
+	void workbench_window::update_feedback_worktree()
+	{
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft || !FeedbackRecoveryShown.Offered || !WorktreeDispatch.UpdateExisting) {
+			return;
+		}
+		FeedbackUpdatePressed = true;
+		WorktreeDispatch.UpdateExisting(LocalDraft->projection().Draft->Worktree.Location);
+	}
+
+	auto workbench_window::feedback_product_shown() const -> std::optional<core::feedback_run_product>
+	{
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft) {
+			return std::nullopt;
+		}
+		const auto& draft = *LocalDraft->projection().Draft;
+		const auto& run   = FeedbackFixShown;
+		if (!run.Active || run.Subject.Draft != draft.Id.Value || application::running(run) || run.Ended != std::optional{ core::change_run_kind::fix_feedback }) {
+			return std::nullopt;
+		}
+		// What moved among branches and tags, when anything did; the run's
+		// other notes (a file put back as the author left it) are not that.
+		const auto refs = run.Unasked ? run.Report : std::vector<std::string>{ };
+		return core::feedback_run_product_of({ .Changes = run.Changes, .Refs = refs, .Failure = run.Failure, .Account = run.Answer, .Record = draft.FeedbackFix ? &*draft.FeedbackFix : nullptr });
+	}
+
+	auto workbench_window::feedback_product_kept() const -> std::optional<core::feedback_run_product>
+	{
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft || !LocalDraft->projection().Draft->FeedbackFix) {
+			return std::nullopt;
+		}
+		const auto& run = FeedbackFixShown;
+		// A run going, ended or refused says its own; this is for after it.
+		if (application::running(run) || run.Ended.has_value() || run.Refused.has_value()) {
+			return std::nullopt;
+		}
+		return core::feedback_kept_product_of(*LocalDraft->projection().Draft->FeedbackFix);
+	}
+
+	void workbench_window::present_feedback_product()
+	{
+		if (FeedbackProduct == nullptr) {
+			return;
+		}
+		const auto live    = feedback_product_shown();
+		const auto product = live ? live : feedback_product_kept();
+		if (!product || !FeedbackOurs) {
+			FeedbackProduct->hide();
+			return;
+		}
+		const auto agent = live ? FeedbackFixShown.AgentName : LocalDraft->projection().Draft->FeedbackFix->AgentName;
+		auto       lines = QStringList{ QString::fromStdString(live ? core::feedback_product_headline(*product) : core::feedback_kept_headline(*product)) };
+		for (const auto& item : product->Items) {
+			lines.append(tr("%1: %2").arg(feedback_item_words(item.Item), QString::fromStdString(core::feedback_product_item_words(item, agent))));
+		}
+		FeedbackProduct->setText(author_worktree_wrappable(lines.join(QLatin1Char{ '\n' })));
+		FeedbackProduct->setAccessibleName(tr("What the fix run came to"));
+		FeedbackProduct->show();
+	}
+
 	void workbench_window::present_feedback_fix(const application::local_change_projection& aProjection, const bool aAvailable, const QString& aWhy)
 	{
-		FeedbackFixShown     = aProjection;
-		FeedbackFixAvailable = aAvailable;
-		FeedbackFixWhy       = aWhy;
+		FeedbackFixShown         = aProjection;
+		FeedbackFixHostAvailable = aAvailable;
+		FeedbackFixHostWhy       = aWhy;
+		FeedbackFixAvailable     = aAvailable;
+		FeedbackFixWhy           = aWhy;
+		// [[BPR-2664]]. And what the branch's standing lets a run do.
+		present_feedback_recovery();
+		// [[BPR-2663]]. The run is a turn of the Changes session, followed in
+		// the drawer's chats.
+		present_change_session();
 		if (FeedbackChangeCard == nullptr) {
 			return;
 		}
 		// Only a feedback fix's run shows here; the chat shows every run.
-		const auto ours = aProjection.Kind == std::optional{ core::change_run_kind::fix_feedback } || aProjection.Ended == std::optional{ core::change_run_kind::fix_feedback };
+		const auto ours = aProjection.Kind == std::optional{ core::change_run_kind::fix_feedback } || aProjection.Ended == std::optional{ core::change_run_kind::fix_feedback }
+			|| aProjection.Refused == std::optional{ core::change_run_kind::fix_feedback };
 		if (ours) {
 			FeedbackChangeCard->present(aProjection);
 		} else {
 			FeedbackChangeCard->hide();
 		}
+		// [[BPR-2664]]. What the run came to, above its files.
+		present_feedback_product();
 		if (LocalDraftShown && LocalDraft != nullptr && LocalDraft->projection().Draft) {
 			present_feedback_stage(FeedbackOurs);
 			present_feedback_fix_controls();
@@ -2726,7 +2990,10 @@ namespace bpr::qt {
 			if (run > *FeedbackImplementPending) {
 				FeedbackImplementPending.reset();
 				draft_feedback_replies({ });
-			} else if (FeedbackFixShown.Ended == std::optional{ core::change_run_kind::fix_feedback } && !FeedbackFixShown.Failure.empty()) {
+			} else if ((FeedbackFixShown.Ended == std::optional{ core::change_run_kind::fix_feedback } && !FeedbackFixShown.Failure.empty()) || FeedbackFixShown.Refused.has_value()
+					   || (!FeedbackFixShown.Failure.empty() && !FeedbackFixShown.Ended)) {
+				// [[BPR-2664]]. A run that did not start drafts nothing, and
+				// leaves Draft replies to be pressed.
 				FeedbackImplementPending.reset();
 			}
 		}
@@ -2738,7 +3005,8 @@ namespace bpr::qt {
 				const auto selected = std::move(FeedbackRedraftPending->Selected);
 				FeedbackRedraftPending.reset();
 				redraft_feedback_replies(selected);
-			} else if (FeedbackFixShown.Ended == std::optional{ core::change_run_kind::fix_feedback } && !FeedbackFixShown.Failure.empty()) {
+			} else if ((FeedbackFixShown.Ended == std::optional{ core::change_run_kind::fix_feedback } && !FeedbackFixShown.Failure.empty()) || FeedbackFixShown.Refused.has_value()
+					   || (!FeedbackFixShown.Failure.empty() && !FeedbackFixShown.Ended)) {
 				FeedbackRedraftPending.reset();
 			}
 		}

@@ -112,6 +112,7 @@ add_library(
         src/report_page.cpp
         src/reading_width_dialog.cpp
         src/item_side_chat.cpp
+        src/change_session_chat.cpp
         src/report_chats_drawer.cpp
         src/side_chat_parts.cpp
         src/composer_code_layout.cpp

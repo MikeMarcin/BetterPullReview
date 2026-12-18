@@ -1,5 +1,6 @@
 #include "bpr/qt/local_changes_panel.hpp"
 
+#include "bpr/core/feedback_fix_product.hpp"
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/enhance_control.hpp"
 #include "bpr/qt/quiet_tool_button.hpp"
@@ -337,6 +338,19 @@ namespace bpr::qt {
 		Banner->setTextInteractionFlags(Qt::TextSelectableByMouse);
 		Banner->hide();
 		boxColumn->addWidget(Banner);
+		// [[BPR-2664]]. What brings GitHub's commits in, under the line that
+		// says they are missing.
+		Update = new QPushButton{ QStringLiteral("Fetch and Update"), box };
+		Update->setObjectName(QStringLiteral("localChangesUpdate"));
+		Update->setToolTip(QStringLiteral("Fetch the pull request's head and fast-forward your branch."));
+		Update->setAccessibleDescription(QStringLiteral("Fetch the pull request's head and fast-forward your branch to it. It needs a clean tree. Nothing is merged, reset, stashed or forced."));
+		Update->hide();
+		connect(Update, &QPushButton::clicked, this, [this] {
+			if (UpdatePress) {
+				UpdatePress();
+			}
+		});
+		boxColumn->addWidget(Update, 0, Qt::AlignLeft);
 		// [[BPR-2508]]. Where the branch stands against GitHub's, and Push,
 		// are the Workflow drawer's push row now: this corner once held a
 		// second status line, Check Again and the raw push command, which
@@ -406,6 +420,13 @@ namespace bpr::qt {
 	}
 
 	void local_changes_panel::set_dispatch(local_changes_dispatch aDispatch) { Dispatch = std::move(aDispatch); }
+	void local_changes_panel::set_update(const bool aOffered, const bool aRunning, std::function<void()> aPress)
+	{
+		UpdatePress = std::move(aPress);
+		Update->setVisible(aOffered || aRunning);
+		Update->setEnabled(aOffered && !aRunning);
+		Update->setText(aRunning ? QStringLiteral("Updating…") : QStringLiteral("Fetch and Update"));
+	}
 	void local_changes_panel::set_agent_name(const QString& aName)
 	{
 		AgentName = aName;
@@ -640,8 +661,9 @@ namespace bpr::qt {
 		Command->setVisible(view.Command.has_value());
 		auto banner = QString{ };
 		if (view.Failure) {
-			if (view.Failure->RefusedBeforeRunning) {
-				banner = QStringLiteral("Push refused: %1 has commits this branch does not. Nothing was sent; nothing is forced.").arg(against(view));
+			if (view.Failure->RefusedBeforeRunning && view.Failure->Operation == application::local_changes_operation::pushing) {
+				// Said only of a push that was pressed and refused.
+				banner = QStringLiteral("Push refused: %1 has commits this branch does not. Nothing was sent; nothing is forced. Fetch and update first.").arg(against(view));
 			} else {
 				const auto what = view.Failure->Operation == application::local_changes_operation::committing ? QStringLiteral("Commit stopped")
 					: view.Failure->Operation == application::local_changes_operation::pushing                ? QStringLiteral("Push stopped")
@@ -655,8 +677,10 @@ namespace bpr::qt {
 				banner = said.isEmpty() ? what + QLatin1Char{ '.' } : QStringLiteral("%1: %2").arg(what, said);
 			}
 		} else if (view.Push.State == core::local_push_state::behind || view.Push.State == core::local_push_state::diverged || view.Push.State == core::local_push_state::unknown_tip) {
-			// Refused before anything runs: no control here forces.
-			banner = QStringLiteral("Push refused: %1 has commits this branch does not. Nothing was sent; nothing is forced.").arg(against(view));
+			// [[BPR-2664]]. No push was pressed: this is where the branch
+			// stands and what brings GitHub's commits in, not a refusal. The
+			// owner read the old words as a push that had been tried.
+			banner = text_of(core::feedback_behind_words(utf8(against(view))));
 		} else if (view.Declined) {
 			banner = QStringLiteral("Nothing ran. To commit or push yourself:\n%1").arg(text_of([&] {
 				auto joined = std::string{ };

@@ -167,7 +167,10 @@ namespace bpr::qt {
 				Title->setFont(strong);
 				Place->setText(report_chats_drawer::place_words(aRow, aWords));
 				Place->setVisible(!Place->text().isEmpty());
-				const auto state = report_chats_drawer::activity_words(aRow.Activity, aWords);
+				// [[BPR-2663]]. The Changes session is runs, not answers: it
+				// says a run is going, or that one finished unread.
+				const auto session = aRow.Kind == core::report_chat_kind::changes;
+				const auto state   = session ? report_chats_drawer::session_activity_words(aRow.Activity) : report_chats_drawer::activity_words(aRow.Activity, aWords);
 				State->setText(state);
 				State->setVisible(!state.isEmpty());
 				const auto excerpt = QString::fromStdString(aRow.Excerpt);
@@ -175,7 +178,7 @@ namespace bpr::qt {
 																					: excerpt);
 				Excerpt->setVisible(!excerpt.isEmpty());
 				setToolTip(Excerpt->text());
-				setAccessibleName(QObject::tr("Chat about %1").arg(title));
+				setAccessibleName(session ? QObject::tr("Session: %1").arg(title) : QObject::tr("Chat about %1").arg(title));
 				auto description = QStringList{ };
 				if (!Place->text().isEmpty()) {
 					description.push_back(Place->text());
@@ -268,7 +271,7 @@ namespace bpr::qt {
 	{
 		return {
 			.Heading         = tr("Chats about this feedback"),
-			.Empty           = tr("No chats yet. Press Chat on an item in the report to start one; it opens here."),
+			.Empty           = tr("No chats yet. Press Chat on an item in the report to start one; it opens here. Implement and Fix open the agent's work here too."),
 			.NoPlace         = tr("The pull request"),
 			.ProposalWaiting = tr("A proposed reply waits for Use"),
 		};
@@ -411,10 +414,27 @@ namespace bpr::qt {
 		return { };
 	}
 
+	auto report_chats_drawer::session_activity_words(const core::item_chat_activity aActivity) -> QString
+	{
+		switch (aActivity) {
+		case core::item_chat_activity::read:             return { };
+		case core::item_chat_activity::unread:           return tr("Run finished");
+		case core::item_chat_activity::answering:        return tr("Changing files…");
+		case core::item_chat_activity::proposal_waiting: return { };
+		}
+		return { };
+	}
+
 	auto report_chats_drawer::place_words(const core::report_chat_row& aRow) -> QString { return place_words(aRow, report_words()); }
 
 	auto report_chats_drawer::place_words(const core::report_chat_row& aRow, const report_chats_words& aWords) -> QString
 	{
+		// [[BPR-2663]]. The Changes session has no place in the code: it says
+		// how many runs it holds.
+		if (aRow.Kind == core::report_chat_kind::changes) {
+			return aRow.Rounds == 0U ? QString{ } : aRow.Rounds == 1U ? tr("1 run")
+																	  : tr("%1 runs").arg(aRow.Rounds);
+		}
 		auto place = aRow.Path.empty() ? aWords.NoPlace : QString::fromStdString(aRow.Path).section(QLatin1Char{ '/' }, -1);
 		if (!aRow.Path.empty() && aRow.First != 0U) {
 			place += aRow.Last <= aRow.First ? QStringLiteral(":%1").arg(aRow.First) : QStringLiteral(":%1–%2").arg(aRow.First).arg(aRow.Last);

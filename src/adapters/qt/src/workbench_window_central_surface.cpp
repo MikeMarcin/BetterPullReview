@@ -6,6 +6,7 @@
 #include "bpr/core/thread_reply.hpp"
 #include "bpr/qt/agent_footer.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/commit_filter_view.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/dif_runtime.hpp"
@@ -775,10 +776,30 @@ namespace bpr::qt {
 		ReportChats = new report_chats_drawer{ ConversationPanel };
 		ConversationPanel->set_beside_report_content(*ReportChats);
 		ReportChats->set_intents({ .Open = [this](const std::string& aKey) {
+			// [[BPR-2663]]. The Changes session's row opens its chat here:
+			// it is read, and nothing is asked of the host.
+			if (aKey == core::change_session_chat_key) {
+				static_cast<void>(open_change_session_chat());
+				return;
+			}
 			if (ReportChatDispatch) {
 				ReportChatDispatch(aKey);
 			}
 		} });
+		// [[BPR-2663]]. The Changes session stands in the drawer's chat page
+		// as an item's chat does; one of the two shows.
+		ChangeSessionChat = new qt::change_session_chat{ ReportChats };
+		ReportChats->hold_chat(*ChangeSessionChat);
+		ChangeSessionChat->set_code_syntax_dispatch([this](std::vector<application::markdown_code_syntax_request> aRequests) {
+			if (MarkdownCodeDispatch) {
+				MarkdownCodeDispatch(std::move(aRequests));
+			}
+		});
+		ChangeSessionChat->set_intents({ .Stop = [this] { stop_feedback_agent(); },
+										 // Its Close comes back to the report's chats.
+										 .Closed = [this] {
+											 note_change_session_seen();
+											 refresh_report_chats(); } });
 		// [[BPR-0648]]. The cards read one geometry from the comparison: where
 		// a line is. The window relays it, and relays every applied scroll
 		// frame, so the cards sit at their lines and follow the shared scroll

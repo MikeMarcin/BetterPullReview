@@ -164,6 +164,8 @@ add_library(
         src/feedback_result.cpp
         src/feedback_workflow.cpp
         src/feedback_report.cpp
+        src/change_session_chat.cpp
+        src/feedback_fix_product.cpp
         src/author_tab.cpp
         src/feedback_items.cpp
         src/babysat_status.cpp

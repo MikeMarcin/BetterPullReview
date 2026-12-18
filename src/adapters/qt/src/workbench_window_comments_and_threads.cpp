@@ -11,6 +11,7 @@
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_setup_view.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
+#include "bpr/qt/change_session_chat.hpp"
 #include "bpr/qt/commit_filter_view.hpp"
 #include "bpr/qt/compose_review_sheet.hpp"
 #include "bpr/qt/destructive_question.hpp"
@@ -2247,6 +2248,12 @@ namespace bpr::qt {
 		if (TrayTabs != nullptr && TrayTabs->currentIndex() != tray_comments_tab) {
 			TrayTabs->setCurrentIndex(tray_comments_tab);
 		}
+		// [[BPR-2663]]. The chat page holds one chat: the Changes session's
+		// gives way, and its row opens it again.
+		if (ChangeSessionChat != nullptr && ChangeSessionChat->open()) {
+			note_change_session_seen();
+			ChangeSessionChat->set_open(false);
+		}
 		ReportChats->show_page(core::report_chats_page::chat);
 		ItemSideChat->set_column_open(true);
 		// It is the report's tab's, shown or not yet (the drawer may still be
@@ -2297,7 +2304,18 @@ namespace bpr::qt {
 		if (ItemSideChat->isVisible()) {
 			note_item_chat_seen();
 		}
+		// [[BPR-2663]]. The Changes session's chat shows beside Feedback's
+		// report alone; behind another tab it stays open and unseen.
+		const auto* const sessionDraft = FeedbackReportShown && ChangeSessionChat != nullptr ? change_session_draft() : nullptr;
+		const auto        session      = sessionDraft != nullptr;
+		if (ChangeSessionChat != nullptr) {
+			ChangeSessionChat->set_tab_shown(session);
+			if (ChangeSessionChat->isVisible()) {
+				note_change_session_seen();
+			}
+		}
 		auto findings = std::vector<core::report_chat_finding>{ };
+		auto chats    = ItemChats;
 		if (FeedbackReportShown) {
 			// [[BPR-2634]]. Beside Feedback's report the drawer lists its
 			// items' chats, as it lists an agent's report's findings'.
@@ -2307,6 +2325,13 @@ namespace bpr::qt {
 					const auto seen = ItemChatsSeen.find(entry.Key);
 					entry.Seen      = seen == ItemChatsSeen.end() ? 0U : seen->second;
 				}
+			}
+			// [[BPR-2663]]. And, first, the session of the runs that change
+			// the worktree: a row once it holds a run or one goes.
+			if (session) {
+				const auto seen = ItemChatsSeen.find(std::string{ core::change_session_chat_key });
+				findings        = core::with_change_session(std::move(findings), seen == ItemChatsSeen.end() ? 0U : seen->second);
+				chats.push_back(core::summarize_change_session(*sessionDraft, ChangeSessionRun));
 			}
 		} else if (ReportShown && ReportView != nullptr && ReportChatKeys) {
 			for (const auto& finding : ReportView->findings()) {
@@ -2324,10 +2349,10 @@ namespace bpr::qt {
 				entry.Seen      = seen == ItemChatsSeen.end() ? 0U : seen->second;
 			}
 		}
-		auto rows = core::plan_report_chats(findings, ItemChats);
+		auto rows = core::plan_report_chats(findings, chats);
 		// The chat is the page while it is open in the drawer and its
 		// report's tab is the one in front.
-		const auto open = ReportShown && ItemSideChat->in_drawer() && ItemSideChat->column_open() && ItemSideChat->tab_shown();
+		const auto open = (ReportShown && ItemSideChat->in_drawer() && ItemSideChat->column_open() && ItemSideChat->tab_shown()) || (session && ChangeSessionChat->open());
 		const auto page = core::decide_report_chats_page(open, rows.size());
 		ReportChats->present(std::move(rows));
 		ReportChats->show_page(page);

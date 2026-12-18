@@ -267,7 +267,7 @@ namespace bpr::qt {
 		return { };
 	}
 
-	auto feedback_head_words_of(const core::feedback_head& aHead, const QString& aBranch) -> feedback_head_words
+	auto feedback_head_words_of(const core::feedback_head& aHead, const QString& aBranch, const bool aUpdateOffered) -> feedback_head_words
 	{
 		const auto mine   = short_commit(aHead.Local);
 		const auto theirs = short_commit(aHead.PullRequest);
@@ -283,18 +283,32 @@ namespace bpr::qt {
 													  .arg(branch, mine, aHead.Ahead == 1U ? QObject::tr("one commit") : QObject::tr("%1 commits").arg(aHead.Ahead), theirs)
 												: QObject::tr("%1 is at %2, with commits after the pull request's %3. They go to GitHub when you push.").arg(branch, mine, theirs) };
 		case core::feedback_head_state::behind:
+			if (aUpdateOffered) {
+				// [[BPR-2664]]. The branch only lacks commits: they can be brought in here.
+				return { .State  = QObject::tr("Behind the pull request"),
+						 .Detail = QObject::tr("%1 is at %2; the pull request's %3 has commits it lacks. Fetch and Update brings them in: it fetches the pull request's head and "
+											   "fast-forwards your branch, and needs a clean tree. No run starts until then.")
+									   .arg(branch, mine, theirs) };
+			}
 			return { .State  = QObject::tr("Behind the pull request"),
-					 .Detail = QObject::tr("%1 is at %2; the pull request's %3 has commits it lacks. BetterPullReview does not move a branch or fetch for you: pull in your "
-										   "worktree, then come back.")
+					 .Detail = QObject::tr("%1 is at %2; the pull request's %3 has commits it lacks. Bring them in before a fix: pull in your worktree, then press Check Again. "
+										   "No run starts until then.")
 								   .arg(branch, mine, theirs) };
 		case core::feedback_head_state::diverged:
 			return { .State  = QObject::tr("Apart from the pull request"),
-					 .Detail = QObject::tr("%1 (%2) and the pull request (%3) each have commits the other lacks. BetterPullReview does not move a branch or fetch for you: "
-										   "bring them together in your worktree, then come back.")
+					 .Detail = QObject::tr("%1 (%2) and the pull request (%3) each have commits the other lacks. A fast-forward cannot join them, and BetterPullReview makes no "
+										   "merge commit and forces nothing: merge the pull request's branch into yours in your worktree, then press Check Again. No run starts until then.")
 								   .arg(branch, mine, theirs) };
 		case core::feedback_head_state::head_missing:
+			if (aUpdateOffered) {
+				return { .State  = QObject::tr("The pull request's head is not here"),
+						 .Detail = QObject::tr("%1 is at %2 and does not have the pull request's %3. Fetch and Update fetches it and fast-forwards your branch when it only lacks "
+											   "commits, and needs a clean tree. No run starts until then.")
+									   .arg(branch, mine, theirs) };
+			}
 			return { .State  = QObject::tr("The pull request's head is not here"),
-					 .Detail = QObject::tr("%1 is at %2 and does not have the pull request's %3. BetterPullReview fetches nothing for you: pull in your worktree, then come back.")
+					 .Detail = QObject::tr("%1 is at %2 and does not have the pull request's %3. Bring it in before a fix: pull in your worktree, then press Check Again. No run "
+										   "starts until then.")
 								   .arg(branch, mine, theirs) };
 		}
 		return { };

@@ -64,6 +64,17 @@ namespace bpr::core {
 	/// \brief `aState` in brief.
 	[[nodiscard]] auto summarize_item_chat(const follow_up_state& aState) -> item_chat_summary;
 
+	/// \brief What a row of a report's chats is.
+	enum class report_chat_kind : std::uint8_t {
+		/// The side chat about one finding or item: questions and answers.
+		item,
+		/// [[BPR-2663]]. The session of the agent's runs that change the
+		/// worktree (`change_session_chat.hpp`): its rounds are runs, and
+		/// while one goes the agent is working, not answering.
+		changes,
+	};
+	[[nodiscard]] auto stable_name(report_chat_kind aKind) noexcept -> std::string_view;
+
 	/// \brief One finding of the report in front, in the report's order.
 	struct report_chat_finding
 	{
@@ -76,6 +87,8 @@ namespace bpr::core {
 		std::uint32_t Last  = 0U;
 		/// How many of its chat's rounds the reviewer has seen.
 		std::size_t Seen = 0U;
+		/// What its chat is; a row says it as the finding does.
+		report_chat_kind Kind = report_chat_kind::item;
 
 		auto operator==(const report_chat_finding&) const -> bool = default;
 	};
@@ -92,6 +105,7 @@ namespace bpr::core {
 		item_chat_activity Activity = item_chat_activity::read;
 		std::string        Excerpt;
 		bool               ExcerptAsked = false;
+		report_chat_kind   Kind         = report_chat_kind::item;
 
 		auto operator==(const report_chat_row&) const -> bool = default;
 	};

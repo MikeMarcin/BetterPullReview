@@ -91,6 +91,15 @@ namespace bpr::core {
 		[[nodiscard]] auto has_chat(const item_chat_summary& aChat) -> bool { return aChat.Rounds != 0U || aChat.Phase != follow_up_phase::idle || aChat.Proposal; }
 	} // namespace
 
+	auto stable_name(const report_chat_kind aKind) noexcept -> std::string_view
+	{
+		switch (aKind) {
+		case report_chat_kind::item:    return "item";
+		case report_chat_kind::changes: return "changes";
+		}
+		return "item";
+	}
+
 	auto chat_excerpt(const std::string_view aText) -> std::string
 	{
 		return bounded_excerpt(first_line(aText));
@@ -152,6 +161,7 @@ namespace bpr::core {
 			row.Activity     = activity;
 			row.Excerpt      = chat->Excerpt;
 			row.ExcerptAsked = chat->ExcerptAsked;
+			row.Kind         = finding.Kind;
 		}
 		return rows;
 	}

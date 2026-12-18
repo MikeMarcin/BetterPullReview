@@ -306,6 +306,10 @@ namespace bpr::core {
 		/// [[BPR-2633]]. The last folder was refused for something Fetch and
 		/// Update mends (`worktree_update_mends`), and an update is planned.
 		bool Updatable = false;
+		/// [[BPR-2664]]. The worktree already associated is behind the pull
+		/// request on GitHub: Fetch and Update is offered beside Open, so a
+		/// fix is not made on a branch that cannot be pushed.
+		bool Behind = false;
 	};
 
 	/// \brief The row's buttons. None while it is busy.

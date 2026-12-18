@@ -203,8 +203,9 @@ namespace bpr::qt {
 
 	void local_change_card::present(const application::local_change_projection& aProjection)
 	{
-		const auto stage   = aProjection.Stage;
-		const auto visible = aProjection.Active && (application::running(aProjection) || aProjection.Ended.has_value());
+		const auto stage = aProjection.Stage;
+		// [[BPR-2664]]. A run that did not start is shown too, with why.
+		const auto visible = aProjection.Active && (application::running(aProjection) || aProjection.Ended.has_value() || aProjection.Refused.has_value());
 		setVisible(visible);
 		if (!visible) {
 			return;
@@ -212,6 +213,8 @@ namespace bpr::qt {
 		Scroll->setMinimumHeight(aProjection.PreviousHead ? fontMetrics().height() * 8 : 0);
 		if (application::running(aProjection)) {
 			Title->setText(stage == application::local_change_stage::observing ? tr("Reading what the run changed…") : tr("The agent is changing this worktree…"));
+		} else if (aProjection.Refused) {
+			Title->setText(tr("The run did not start"));
 		} else if (aProjection.PreviousHead && aProjection.Ended) {
 			const auto words = core::change_run_words(*aProjection.Ended);
 			Title->setText(tr("%1 · Git report").arg(QString::fromUtf8(words.data(), static_cast<qsizetype>(words.size()))));
@@ -283,7 +286,11 @@ namespace bpr::qt {
 			Rows->addWidget(copy, 0, Qt::AlignLeft);
 		}
 		if (!aProjection.Failure.empty()) {
-			Rows->addWidget(line(from(aProjection.Failure), Body, QStringLiteral("localChangeFailure")));
+			// [[BPR-2664]]. BetterPullReview's own words, named as its own:
+			// never read as the agent's account.
+			auto* const failure = line(tr("BetterPullReview: %1").arg(from(aProjection.Failure)), Body, QStringLiteral("localChangeFailure"));
+			failure->setToolTip(aProjection.Refused ? tr("Why the run did not start. No agent was asked and no file was changed.") : tr("What BetterPullReview found when it read the worktree after the run."));
+			Rows->addWidget(failure);
 		}
 		for (const auto& change : aProjection.Changes) {
 			auto* const row    = new QWidget{ Body };
