@@ -389,8 +389,8 @@ namespace {
 			aCourse.Host->start({ .Kind = core::change_run_kind::fix_feedback, .Subject = "2 items" }, { .Agent = "fixture", .AgentName = "Fixture agent", .Profile = 1U });
 		};
 		// The pull request is ahead: nothing runs, and it is said and kept.
-		auto runs  = aCourse.Runs.size();
-		auto turns = aCourse.Port.Turns.size();
+		auto runs                      = aCourse.Runs.size();
+		auto turns                     = aCourse.Port.Turns.size();
 		aCourse.Facts.PullRequestAhead = true;
 		fix();
 		aCourse.drain();

@@ -440,8 +440,8 @@ namespace bpr::application {
 					auto refs = aSelf.Git.refs(aSubject.Worktree, aStop);
 					if (!refs) {
 						return { .Failure = refs.error().Failure == author_git_failure::bounds
-											   ? "The worktree has more than " + std::to_string(core::maximum_read_refs) + " branches and tags, more than a run can read, so nothing ran."
-											   : "The worktree's branches and tags could not be read, so nothing ran." + said(refs.error()) };
+									 ? "The worktree has more than " + std::to_string(core::maximum_read_refs) + " branches and tags, more than a run can read, so nothing ran."
+									 : "The worktree's branches and tags could not be read, so nothing ran." + said(refs.error()) };
 					}
 					auto attempts = std::vector<core::capture_attempt>{ };
 					for (auto& path : core::uncommitted_paths(*status)) {

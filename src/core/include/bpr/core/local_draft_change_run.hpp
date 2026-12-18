@@ -4,8 +4,8 @@
 #include "bpr/core/epoch_model.hpp"
 #include "bpr/core/local_changes.hpp"
 
-#include <cstddef>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>

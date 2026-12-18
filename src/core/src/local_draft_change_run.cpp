@@ -574,9 +574,9 @@ namespace bpr::core {
 			report.UnnamedMoved = digest_of(after, "refs/heads/" + aRecorded.Branch) != *aRecorded.RefDigest;
 			return report;
 		}
-		const auto source     = "refs/heads/" + std::string{ aSourceBranch };
-		auto       before     = std::map<std::string, git_commit_oid>{ };
-		auto       after      = std::map<std::string, git_commit_oid>{ };
+		const auto source = "refs/heads/" + std::string{ aSourceBranch };
+		auto       before = std::map<std::string, git_commit_oid>{ };
+		auto       after  = std::map<std::string, git_commit_oid>{ };
 		for (const auto& ref : aRecorded.Refs) {
 			before.emplace(ref.Name, ref.Tip);
 		}

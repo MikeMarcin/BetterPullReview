@@ -570,11 +570,11 @@ namespace {
 		aFixture.Git(worktree, { "checkout", "--quiet", "--", "src/update.cpp" });
 
 		// Through the host: the refusal offers Fetch and Update; the press binds it.
-		auto effects    = queue{ };
-		auto authorLane = queue{ };
-		auto decisions  = queue{ };
-		auto port       = recorder{ };
-		auto ids        = std::uint64_t{ 700U };
+		auto       effects       = queue{ };
+		auto       authorLane    = queue{ };
+		auto       decisions     = queue{ };
+		auto       port          = recorder{ };
+		auto       ids           = std::uint64_t{ 700U };
 		const auto make_services = [&] {
 			auto services   = application::author_worktree_services{ };
 			services.Store  = [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); };
@@ -592,8 +592,8 @@ namespace {
 			services.Now       = [] { return std::int64_t{ 4'000 }; };
 			return services;
 		};
-		auto       host    = application::author_worktree_host{ make_services(), effects, authorLane, decisions, port };
-		const auto drain   = [&] {
+		auto       host  = application::author_worktree_host{ make_services(), effects, authorLane, decisions, port };
+		const auto drain = [&] {
 			while (!effects.Tasks.empty() || !authorLane.Tasks.empty() || !decisions.Tasks.empty()) {
 				for (auto* const lane : { &effects, &authorLane, &decisions }) {
 					while (!lane->Tasks.empty()) {
@@ -697,7 +697,7 @@ namespace {
 			write_file(bound / "src" / "own.cpp", "int own = 1;\n");
 			aFixture.Git(bound, { "add", "src/own.cpp" });
 			aFixture.Git(bound, { "commit", "--quiet", "-m", "Own" });
-			const auto own   = here();
+			const auto own    = here();
 			const auto apart2 = aFixture.agent_commit(behindBranch, "src/behind.cpp", "int behind = 4;\n");
 			host2.set_pull_request(pull_request(132U, behindBranch, apart2));
 			drain();

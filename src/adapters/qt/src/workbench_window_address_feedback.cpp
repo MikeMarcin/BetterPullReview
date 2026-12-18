@@ -2820,14 +2820,14 @@ namespace bpr::qt {
 		const auto  busy     = application::running(FeedbackFixShown) || LocalDraft->projection().Asking || WorktreeShown.Activity != core::worktree_activity::idle
 			|| LocalDraft->local_projection().Running != application::local_changes_operation::none;
 		// The pull request the worktree host holds is this draft's own.
-		const auto  possible = static_cast<bool>(WorktreeDispatch.UpdateExisting) && WorktreeShown.GitAvailable && WorktreeShown.PullRequest.has_value() && draft.Association
+		const auto possible = static_cast<bool>(WorktreeDispatch.UpdateExisting) && WorktreeShown.GitAvailable && WorktreeShown.PullRequest.has_value() && draft.Association
 			&& WorktreeShown.PullRequest->Number == draft.Association->Number;
 		FeedbackRecoveryShown = core::decide_feedback_recovery(FeedbackHeadShown, possible, busy);
 		// A branch its pull request is ahead of starts no run: what the run
 		// changed there could not be pushed.
 		FeedbackFixAvailable = FeedbackFixHostAvailable && !FeedbackRecoveryShown.BlocksRun;
 		FeedbackFixWhy       = FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : FeedbackFixHostWhy;
-		const auto step = FeedbackRecoveryShown.Step == core::feedback_recovery_step::fetch_and_update && possible;
+		const auto step      = FeedbackRecoveryShown.Step == core::feedback_recovery_step::fetch_and_update && possible;
 		FeedbackUpdateButton->setVisible(step || (updating && FeedbackUpdatePressed));
 		FeedbackUpdateButton->setEnabled(FeedbackRecoveryShown.Offered);
 		FeedbackUpdateButton->setText(updating ? tr("Fetching and updating…") : tr("Fetch and Update"));
@@ -2844,13 +2844,13 @@ namespace bpr::qt {
 		const auto* const outcome = WorktreeShown.Outcome && WorktreeShown.PullRequest && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none && WorktreeShown.Outcome->Location == draft.Worktree.Location
 			? &*WorktreeShown.Outcome
 			: nullptr;
-		const auto refused = outcome != nullptr && FeedbackRecoveryShown.BlocksRun && !updating;
+		const auto        refused = outcome != nullptr && FeedbackRecoveryShown.BlocksRun && !updating;
 		FeedbackUpdateOutcome->setText(refused ? author_worktree_wrappable(author_worktree_refusal_text(*outcome, *WorktreeShown.PullRequest)) : QString{ });
 		FeedbackUpdateOutcome->setVisible(refused);
 		auto ink = palette();
 		ink.setColor(QPalette::WindowText, agent_card::danger_red(palette()));
 		FeedbackUpdateOutcome->setPalette(ink);
-		// This update's push box offers the same press beside Push.
+		// This update offers the same press under its standing line.
 		LocalDraft->local_changes()->set_update(step && FeedbackRecoveryShown.Offered, updating && FeedbackUpdatePressed, [this] { update_feedback_worktree(); });
 		// [[BPR-2663]]. The run's session says the same where it is read.
 		if (ChangeSessionChat != nullptr) {
@@ -2909,17 +2909,10 @@ namespace bpr::qt {
 		}
 		const auto agent = live ? FeedbackFixShown.AgentName : LocalDraft->projection().Draft->FeedbackFix->AgentName;
 		auto       lines = QStringList{ QString::fromStdString(live ? core::feedback_product_headline(*product) : core::feedback_kept_headline(*product)) };
-		if (product->nothing() && !product->Account.empty()) {
-			// Its own reason, where it gave one, beside having changed nothing.
-			lines.append(tr("%1 says: %2").arg(agent.empty() ? tr("The agent") : QString::fromStdString(agent), QString::fromStdString(product->Account)));
-		}
 		for (const auto& item : product->Items) {
 			lines.append(tr("%1: %2").arg(feedback_item_words(item.Item), QString::fromStdString(core::feedback_product_item_words(item, agent))));
 		}
 		FeedbackProduct->setText(author_worktree_wrappable(lines.join(QLatin1Char{ '\n' })));
-		auto strong = FeedbackCounts != nullptr ? FeedbackCounts->font() : font();
-		strong.setWeight(product->nothing() ? QFont::DemiBold : QFont::Normal);
-		FeedbackProduct->setFont(strong);
 		FeedbackProduct->setAccessibleName(tr("What the fix run came to"));
 		FeedbackProduct->show();
 	}

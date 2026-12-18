@@ -4343,13 +4343,13 @@ namespace bpr::qt {
 		std::optional<core::feedback_evaluation> FeedbackEvaluationShown;
 		void                                     present_feedback_evaluation(bool aOurs);
 		// RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
-		QPushButton*                             FeedbackFixButton      = nullptr;
-		QPushButton*                             FeedbackCheckAllButton = nullptr;
-		local_change_card*                       FeedbackChangeCard     = nullptr;
-		local_change_card_dispatch               FeedbackChangeDispatch;
-		application::local_change_projection     FeedbackFixShown;
-		bool                                     FeedbackFixAvailable = false;
-		QString                                  FeedbackFixWhy;
+		QPushButton*                         FeedbackFixButton      = nullptr;
+		QPushButton*                         FeedbackCheckAllButton = nullptr;
+		local_change_card*                   FeedbackChangeCard     = nullptr;
+		local_change_card_dispatch           FeedbackChangeDispatch;
+		application::local_change_projection FeedbackFixShown;
+		bool                                 FeedbackFixAvailable = false;
+		QString                              FeedbackFixWhy;
 		/// [[BPR-2664]]. What the host says of a fix run's availability,
 		/// before the branch's standing is counted: a branch its pull
 		/// request is ahead of starts no run (`core::decide_feedback_recovery`).
@@ -4372,7 +4372,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_product_shown() const -> std::optional<core::feedback_run_product>;
 		/// What the draft keeps of its last fix run, when the host holds no
 		/// run of it: the result is not lost with the run's card.
-		[[nodiscard]] auto feedback_product_kept() const -> std::optional<core::feedback_run_product>;
+		[[nodiscard]] auto                       feedback_product_kept() const -> std::optional<core::feedback_run_product>;
 		std::optional<core::feedback_fix_record> FeedbackFixRecordShown;
 		void                                     fix_feedback(std::vector<std::string> aItems);
 		void                                     check_feedback(std::vector<std::string> aItems);

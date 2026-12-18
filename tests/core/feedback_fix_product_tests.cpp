@@ -65,9 +65,9 @@ namespace {
 	void test_no_change()
 	{
 		// The owner's run: nothing changed, nothing committed, the agent said why.
-		auto kept  = core::feedback_fix_record{ .Run = 1U, .After = 1U, .Agent = "fixture", .AgentName = "Fixture agent" };
-		kept.Items = { { .Item = "thread:T1", .Outcome = feedback_fix_outcome::could_not, .Run = 1U, .Summary = "The file is read-only here." },
-					   { .Item = "thread:T2", .Outcome = feedback_fix_outcome::not_reported, .Run = 1U } };
+		auto kept          = core::feedback_fix_record{ .Run = 1U, .After = 1U, .Agent = "fixture", .AgentName = "Fixture agent" };
+		kept.Items         = { { .Item = "thread:T1", .Outcome = feedback_fix_outcome::could_not, .Run = 1U, .Summary = "The file is read-only here." },
+							   { .Item = "thread:T2", .Outcome = feedback_fix_outcome::not_reported, .Run = 1U } };
 		const auto product = core::feedback_run_product_of({ .Account = "I could not edit the worktree.", .Record = &kept });
 		expect(product.nothing() && product.Standing == feedback_product_standing::no_change && product.Files.empty() && product.Refs.empty(), "a run that changed no file and moved no branch changed nothing");
 		expect(core::feedback_product_headline(product) == "The run changed no file and made no commit.", "and that is said exactly");

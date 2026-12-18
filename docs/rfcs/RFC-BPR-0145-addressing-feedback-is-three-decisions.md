@@ -95,7 +95,7 @@ this:
   request that moved since the window looked is caught too. Implement, Fix
   accepted items, an item's Fix and Iterate… are unavailable and say why.
 - **Fetch and Update first.** Where the branch only lacks commits, the
-  report's head and This update's push box offer **Fetch and Update**: the
+  report's head and This update, under its standing line, offer **Fetch and Update**: the
   fetch and fast-forward of [[BPR-2633]], on the associated worktree, and the
   worktree row offers it beside Open. Uncommitted changes, a failed fetch, an
   unfinished merge and diverged history are each refused by name with what to
@@ -103,8 +103,9 @@ this:
   merged: the author's worktree commands stay fast-forward only, never a
   merge commit, a reset, a stash or a force.
 - **The standing is said as a standing.** This update says "#N has commits
-  this branch does not, so Push is not offered until they are in it…" and
-  keeps "Push refused" for a push that was pressed and refused.
+  this branch does not. Fetch and Update before pushing. Nothing was sent;
+  nothing is forced." and keeps "Push refused" for a push that was pressed
+  and refused.
 - **A run that does not start says so.** The host's projection carries
   `Refused` and the reason in BetterPullReview's own words (Git's own reason
   where Git gave one); the report's card shows "The run did not start", the

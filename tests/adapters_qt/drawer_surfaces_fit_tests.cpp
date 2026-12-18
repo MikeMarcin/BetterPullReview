@@ -1766,8 +1766,10 @@ namespace {
 										ended.Answer = account;
 										window.present_feedback_fix(ended, true, { });
 										settle();
-										expect(session->questions().size() == 1 && session->answers() == QStringList{ QString::fromStdString(account) } && !session->running() && !session->stop_button()->isVisibleTo(session),
-											   "the ended run's account is its turn" + at);
+										// [[BPR-2664]]. Under the account, what was found after the run.
+										expect(session->questions().size() == 1 && session->answers().size() == 1 && session->answers().front().startsWith(QString::fromStdString(account))
+												   && session->answers().front().contains(QStringLiteral("What BetterPullReview found after the run")) && !session->running() && !session->stop_button()->isVisibleTo(session),
+											   "the ended run's account is its turn, with what was found after it" + at);
 										evaluated.Draft = answered->first;
 										window.present_local_draft(evaluated);
 										settle();
@@ -1812,13 +1814,13 @@ namespace {
 									// [[BPR-2664]] (owner, 2026-12-17: "just a black hole of
 									// visibility"). The pull request moved ahead: This update
 									// says the branch's standing and offers Fetch and Update
-									// beside Push, and its longest refusal still fits.
+									// under it, and its longest refusal still fits.
 									{
-										auto behind          = apart;
-										behind.Hosted.Ahead  = 0U;
-										behind.Hosted.Behind = 3U;
-										behind.Push.State    = core::local_push_state::behind;
-										auto read            = refused_worktree();
+										auto behind              = apart;
+										behind.Hosted.Ahead      = 0U;
+										behind.Hosted.Behind     = 3U;
+										behind.Push.State        = core::local_push_state::behind;
+										auto read                = refused_worktree();
 										read.PullRequest->Number = 4096U;
 										read.Outcome->Location   = draft.Worktree.Location;
 										read.Offer               = { };
@@ -1840,7 +1842,7 @@ namespace {
 											settle();
 											require_drawer(*drawer, "Author's " + tabs->tabText(index).toStdString() + " with a branch behind its pull request" + at);
 											if (panel->isVisibleTo(drawer)) {
-												expect(panel->update_button()->isVisibleTo(panel), "Fetch and Update shows beside Push" + at);
+												expect(panel->update_button()->isVisibleTo(panel), "Fetch and Update shows under the standing line" + at);
 												require_whole(*panel->update_button(), "This update's Fetch and Update" + at);
 												save(window, QStringLiteral("author-update-behind-%1-%2").arg(QString::fromLatin1(name)).arg(width));
 											}

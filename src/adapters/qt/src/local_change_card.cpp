@@ -203,7 +203,7 @@ namespace bpr::qt {
 
 	void local_change_card::present(const application::local_change_projection& aProjection)
 	{
-		const auto stage   = aProjection.Stage;
+		const auto stage = aProjection.Stage;
 		// [[BPR-2664]]. A run that did not start is shown too, with why.
 		const auto visible = aProjection.Active && (application::running(aProjection) || aProjection.Ended.has_value() || aProjection.Refused.has_value());
 		setVisible(visible);

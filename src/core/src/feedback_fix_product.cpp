@@ -170,7 +170,6 @@ namespace bpr::core {
 	auto feedback_behind_words(const std::string_view aAgainst) -> std::string
 	{
 		const auto against = aAgainst.empty() ? std::string{ "GitHub's branch" } : std::string{ aAgainst };
-		return against + " has commits this branch does not, so Push is not offered until they are in it. Bring them in first: Fetch and Update in the Feedback report where it is offered, or "
-						 "pull in your worktree. Nothing was sent; nothing is forced.";
+		return against + " has commits this branch does not. Fetch and Update before pushing. Nothing was sent; nothing is forced.";
 	}
 } // namespace bpr::core

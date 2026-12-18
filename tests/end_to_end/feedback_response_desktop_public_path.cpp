@@ -867,14 +867,13 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		// Before any press: the standing is said as a standing, and no run starts.
 		expect(changes->banner()->text().contains(QStringLiteral("has commits this branch does not")) && !changes->banner()->text().contains(QStringLiteral("Push refused")),
 			   "This update says where the branch stands, not that a push was refused: " + changes->banner()->text().toStdString());
-		expect(window.feedback_recovery_shown().Step == core::feedback_recovery_step::fetch_and_update && window.feedback_recovery_shown().Offered, "the core offers Fetch and Update: "
-				   + std::string{ core::stable_name(window.feedback_recovery_shown().Step) });
+		expect(window.feedback_recovery_shown().Step == core::feedback_recovery_step::fetch_and_update && window.feedback_recovery_shown().Offered, "the core offers Fetch and Update: " + std::string{ core::stable_name(window.feedback_recovery_shown().Step) });
 		expect(!window.feedback_implement_button()->isEnabled() && window.feedback_implement_button()->toolTip().contains(QStringLiteral("Fetch and Update")),
 			   "Implement waits for the branch and says why: " + window.feedback_implement_button()->toolTip().toStdString());
 		auto* const update = window.feedback_update_button();
 		expect(update != nullptr && update->isVisibleTo(&window) && update->isEnabled() && update->text() == QStringLiteral("Fetch and Update"), "the report's head offers Fetch and Update");
-		expect(!changes->update_button()->isHidden() && changes->update_button()->isEnabled() && changes->update_button()->text() == QStringLiteral("Fetch and Update"),
-			   "and This update offers it beside Push: hidden=" + std::to_string(changes->update_button()->isHidden()) + " enabled=" + std::to_string(changes->update_button()->isEnabled()) + " words="
+		expect(changes->update_button()->isVisibleTo(changes) && changes->update_button()->isEnabled() && changes->update_button()->text() == QStringLiteral("Fetch and Update"),
+			   "and This update offers it under the standing line: hidden=" + std::to_string(changes->update_button()->isHidden()) + " enabled=" + std::to_string(changes->update_button()->isEnabled()) + " words="
 				   + changes->update_button()->text().toStdString());
 		const auto headSays = window.findChild<QLabel*>(QStringLiteral("workbenchFeedbackHeadDetail"))->text();
 		expect(headSays.contains(QStringLiteral("Fetch and Update fetches it")) && headSays.contains(QStringLiteral("needs a clean tree")) && headSays.contains(QStringLiteral("No run starts until then"))
@@ -939,11 +938,9 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 				settle(s.Lanes);
 				return window.feedback_implement_button()->isEnabled() && window.feedback_stage_shown() == core::feedback_stage::proposal;
 			},
-			"Implement is offered again, on the report", [&] {
-				std::cerr << "stage=" << static_cast<int>(window.feedback_stage_shown()) << " implement visible=" << window.feedback_implement_button()->isVisibleTo(&window) << " enabled=" << window.feedback_implement_button()->isEnabled()
-						  << " tip=" << window.feedback_implement_button()->toolTip().toStdString() << " asking=" << window.local_draft()->projection().Asking << " draft=" << window.local_draft()->projection().Draft.has_value()
-						  << " stageOfDraft=" << static_cast<int>(window.local_draft()->projection().Stage) << " shown=" << window.showing_local_draft() << " fixFailure=" << s.Drafts->change_runs().projection().Failure << '\n';
-			});
+			"Implement is offered again, on the report", [&] { std::cerr << "stage=" << static_cast<int>(window.feedback_stage_shown()) << " implement visible=" << window.feedback_implement_button()->isVisibleTo(&window) << " enabled=" << window.feedback_implement_button()->isEnabled()
+																		 << " tip=" << window.feedback_implement_button()->toolTip().toStdString() << " asking=" << window.local_draft()->projection().Asking << " draft=" << window.local_draft()->projection().Draft.has_value()
+																		 << " stageOfDraft=" << static_cast<int>(window.local_draft()->projection().Stage) << " shown=" << window.showing_local_draft() << " fixFailure=" << s.Drafts->change_runs().projection().Failure << '\n'; });
 
 		// A run that changes nothing says so, item by item, with its reason.
 		s.NoEdit = true;
@@ -953,14 +950,13 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 				settle(s.Lanes);
 				return s.Runs.size() > runsBefore && !application::running(s.Drafts->change_runs().projection()) && window.feedback_product_label()->isVisibleTo(&window);
 			},
-			"the fix run ended", [&] {
-				std::cerr << "runs=" << s.Runs.size() - runsBefore << " running=" << application::running(s.Drafts->change_runs().projection()) << " refused=" << s.Drafts->change_runs().projection().Refused.has_value()
-						  << " failure=" << s.Drafts->change_runs().projection().Failure << " labelHidden=" << window.feedback_product_label()->isHidden() << " labelSeen=" << window.feedback_product_label()->isVisibleTo(&window)
-						  << " stage=" << static_cast<int>(window.feedback_stage_shown()) << " words=" << window.feedback_product_label()->text().toStdString() << '\n';
-			});
+			"the fix run ended", [&] { std::cerr << "runs=" << s.Runs.size() - runsBefore << " running=" << application::running(s.Drafts->change_runs().projection()) << " refused=" << s.Drafts->change_runs().projection().Refused.has_value()
+												 << " failure=" << s.Drafts->change_runs().projection().Failure << " labelHidden=" << window.feedback_product_label()->isHidden() << " labelSeen=" << window.feedback_product_label()->isVisibleTo(&window)
+												 << " stage=" << static_cast<int>(window.feedback_stage_shown()) << " words=" << window.feedback_product_label()->text().toStdString() << '\n'; });
 		const auto said = window.feedback_product_label()->text();
 		expect(said.startsWith(QStringLiteral("The run changed no file and made no commit.")), "the report says plainly that nothing changed: " + said.toStdString());
-		expect(said.contains(QStringLiteral("Fixture agent says:")) && said.contains(QStringLiteral("the lines the reviewers name are not in this checkout")), "with the agent's own reason");
+		const auto* const claim = window.findChild<QLabel*>(QStringLiteral("localChangeClaim"));
+		expect(claim != nullptr && claim->isVisibleTo(&window) && claim->text().contains(QStringLiteral("the lines the reviewers name are not in this checkout")), "with the agent's own reason under it");
 		expect(said.count(QStringLiteral("Fixture agent said nothing of this item.")) >= 1, "and each item the run was asked: " + said.toStdString());
 		expect(!changes->banner()->text().contains(QStringLiteral("Push refused")) && github.head() == ahead && github.Calls.empty(), "no push was tried and none is said to have been refused");
 		expect(trimmed(git->output(worktree, { "status", "--porcelain" }, scratch)).empty() && trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch)) == ahead, "the worktree holds no change and no commit of the run");

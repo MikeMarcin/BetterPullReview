@@ -338,6 +338,19 @@ namespace bpr::qt {
 		Banner->setTextInteractionFlags(Qt::TextSelectableByMouse);
 		Banner->hide();
 		boxColumn->addWidget(Banner);
+		// [[BPR-2664]]. What brings GitHub's commits in, under the line that
+		// says they are missing.
+		Update = new QPushButton{ QStringLiteral("Fetch and Update"), box };
+		Update->setObjectName(QStringLiteral("localChangesUpdate"));
+		Update->setToolTip(QStringLiteral("Fetch the pull request's head and fast-forward your branch."));
+		Update->setAccessibleDescription(QStringLiteral("Fetch the pull request's head and fast-forward your branch to it. It needs a clean tree. Nothing is merged, reset, stashed or forced."));
+		Update->hide();
+		connect(Update, &QPushButton::clicked, this, [this] {
+			if (UpdatePress) {
+				UpdatePress();
+			}
+		});
+		boxColumn->addWidget(Update, 0, Qt::AlignLeft);
 		// [[BPR-2508]]. Where the branch stands against GitHub's, and Push,
 		// are the Workflow drawer's push row now: this corner once held a
 		// second status line, Check Again and the raw push command, which
@@ -356,23 +369,10 @@ namespace bpr::qt {
 		PushState->setObjectName(QStringLiteral("localChangesPushState"));
 		pushRow->addWidget(PushDot);
 		pushRow->addWidget(PushState, 1);
-		// [[BPR-2664]]. What brings GitHub's commits in, beside the push they stop.
-		Update = new QPushButton{ QStringLiteral("Fetch and Update"), pushBox };
-		Update->setObjectName(QStringLiteral("localChangesUpdate"));
-		Update->setToolTip(QStringLiteral("Fetch the pull request's head and fast-forward your branch."));
-		Update->setAccessibleDescription(QStringLiteral("Fetch the pull request's head and fast-forward your branch to it. It needs a clean tree. Nothing is merged, reset, stashed or forced."));
-		Update->hide();
-		connect(Update, &QPushButton::clicked, this, [this] {
-			if (UpdatePress) {
-				UpdatePress();
-			}
-		});
 		Push = new QPushButton{ QStringLiteral("Push"), pushBox };
 		Push->setObjectName(QStringLiteral("localChangesPush"));
 		pushRow->addWidget(Push);
 		pushColumn->addLayout(pushRow);
-		// On its own line: the state's words and Push already fill a narrow drawer's row.
-		pushColumn->addWidget(Update, 0, Qt::AlignRight);
 		Command = new QLabel{ pushBox };
 		Command->setObjectName(QStringLiteral("localChangesCommand"));
 		Command->setAccessibleName(QStringLiteral("Push command"));

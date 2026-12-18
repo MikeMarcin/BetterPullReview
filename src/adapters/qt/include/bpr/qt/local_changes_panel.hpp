@@ -79,7 +79,7 @@ namespace bpr::qt {
 		[[nodiscard]] auto push_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto command() const noexcept -> QLabel*;
 		[[nodiscard]] auto banner() const noexcept -> QLabel*;
-		/// \brief [[BPR-2664]]. **Fetch and Update** beside Push, shown while
+		/// \brief [[BPR-2664]]. **Fetch and Update** under the banner, shown while
 		/// the branch can be brought up to its pull request here (`aOffered`)
 		/// or is being (`aRunning`); a press calls `aPress`. The same fetch
 		/// and fast-forward the Feedback report offers.
@@ -125,8 +125,8 @@ namespace bpr::qt {
 		QPushButton*                    Push          = nullptr;
 		QPushButton*                    Update        = nullptr;
 		std::function<void()>           UpdatePress;
-		QLabel*                         Command       = nullptr;
-		QLabel*                         Banner        = nullptr;
+		QLabel*                         Command = nullptr;
+		QLabel*                         Banner  = nullptr;
 	};
 }
 

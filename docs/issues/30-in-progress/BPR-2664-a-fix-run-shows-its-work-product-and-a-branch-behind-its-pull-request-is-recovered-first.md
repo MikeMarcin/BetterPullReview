@@ -97,13 +97,15 @@ thread, which no surface read before [[BPR-2663]].
    fast-forward where the core plans it, and judges it again.
    `decide_worktree_offer` offers Update beside Open for a bound worktree
    that is behind (`worktree_row_facts::Behind`, `set_behind`). The button is
-   in the report's head and in This update's push box; the head's words say
+   in the report's head and in This update under its standing line; the head's
+   words say
    what the press does instead of "fetches nothing for you". The shown draft
    is read again in place afterwards, so the report stays in front.
 3. **The banner.** "Push refused" is said only of a push that was pressed
    and refused. The standing state reads "#N has commits this branch does
-   not, so Push is not offered until they are in it…". A commit's own
-   failure message was already preferred over the standing line and still is.
+   not. Fetch and Update before pushing. Nothing was sent; nothing is
+   forced." A commit's own failure message was already preferred over the
+   standing line and still is.
 4. **A run that does not start is visible.** The host's `refuse` sets
    `local_change_projection::Refused` with the reason, records a turn
    (`local_change_turn::NotStarted`, "BetterPullReview did not start this
