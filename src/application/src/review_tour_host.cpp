@@ -144,8 +144,10 @@ namespace bpr::application {
 			record_operation(Log, { .Action = core::operation_action::tour_observe_imports, .Count = static_cast<std::uint32_t>(aCandidates.size()) });
 			Imports = std::move(aCandidates);
 			State.ImportChoices.clear();
+			State.ImportEntities.clear();
 			for (const auto& item : Imports) {
 				State.ImportChoices.push_back(item.Label);
+				State.ImportEntities.push_back(item.Draft.Remote ? item.Draft.Remote->Entity : std::string{ });
 			}
 			State.Offered = Imports.empty() ? nullptr : std::make_shared<const core::review_tour>(Imports.front().Draft);
 			refresh_bound_tour();

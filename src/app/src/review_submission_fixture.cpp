@@ -290,13 +290,17 @@ namespace bpr::app::detail {
 					if (c.Source) {
 						const auto& source = *c.Source;
 						const auto  side   = source.Side == core::diff_side::left ? "LEFT" : "RIGHT";
-						result += ",\"pull_request_url\":" + json_text(api() + pull()) + ",\"pull_request_review_id\":" + std::to_string(c.Review.value()) + ",\"commit_id\":" + json_text(std::string{ core::canonical_hex(Binding.Target.Semantic.ExpectedHead).view() }) + ",\"path\":" + json_text(source.Path);
+						const auto  pushed = State->PushedComments.find(c.Id);
+						const auto  stale  = aLines && pushed != State->PushedComments.end() && pushed->second.Outdated;
+						const auto  shift  = aLines && pushed != State->PushedComments.end() && !stale ? std::int64_t{ pushed->second.Shift } : std::int64_t{ 0 };
+						result += ",\"pull_request_url\":" + json_text(api() + pull()) + ",\"pull_request_review_id\":" + std::to_string(c.Review.value()) + ",\"commit_id\":" + json_text(std::string{ core::canonical_hex(stale ? written_head(c.Review) : Binding.Target.Semantic.ExpectedHead).view() }) + ",\"path\":" + json_text(source.Path);
 						if (aLines && (c.Review.value() == 901 || std::ranges::find(State->FileSubjectCommentIds, c.Id) != State->FileSubjectCommentIds.end())) {
 							result += ",\"subject_type\":\"file\",\"line\":null,\"side\":null";
 						} else if (aLines) {
-							result += ",\"subject_type\":\"line\",\"side\":" + json_text(side) + ",\"line\":" + std::to_string(std::uint64_t{ source.LastLine } + 1);
+							// [[BPR-2676]]. Outdated, GitHub nulls the lines and keeps the sides.
+							result += ",\"subject_type\":\"line\",\"side\":" + json_text(side) + ",\"line\":" + (stale ? std::string{ "null" } : std::to_string(static_cast<std::int64_t>(source.LastLine) + 1 + shift));
 							if (source.FirstLine != source.LastLine) {
-								result += ",\"start_line\":" + std::to_string(std::uint64_t{ source.FirstLine } + 1) + ",\"start_side\":" + json_text(side);
+								result += ",\"start_line\":" + (stale ? std::string{ "null" } : std::to_string(static_cast<std::int64_t>(source.FirstLine) + 1 + shift)) + ",\"start_side\":" + json_text(side);
 							}
 							// [[BPR-1552]]. As GitHub answers after a push: `commit_id`
 							// follows the head, and where the comment was written

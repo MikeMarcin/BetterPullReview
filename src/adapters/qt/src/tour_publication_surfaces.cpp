@@ -76,6 +76,10 @@ namespace bpr::qt {
 			case state::stopped:         return QObject::tr("at step %1 of %2").arg(aHead.Step).arg(aHead.Steps);
 			case state::published:       return { };
 			case state::published_changed:
+				// [[BPR-2676]]. What keeps the update back, in the core's words.
+				if (!aHead.Why.empty()) {
+					return text(aHead.Why);
+				}
 				return aHead.Changes == 1U ? QObject::tr("1 change not on GitHub") : QObject::tr("%1 changes not on GitHub").arg(aHead.Changes);
 			}
 			return { };
@@ -91,7 +95,9 @@ namespace bpr::qt {
 	{
 		const auto title  = head_title(aHead);
 		const auto detail = head_detail(aHead);
-		return detail.isEmpty() ? title : title + QStringLiteral(", ") + detail;
+		// [[BPR-2676]]. What keeps an update back is a sentence of its own.
+		const auto sentence = aHead.State == core::tour_head_state::published_changed && !aHead.Why.empty();
+		return detail.isEmpty() ? title : title + (sentence ? QStringLiteral(". ") : QStringLiteral(", ")) + detail;
 	}
 
 	auto tour_head_missing_text(const core::tour_head& aHead) -> QString
@@ -114,7 +120,10 @@ namespace bpr::qt {
 		case core::tour_head_action::details:   return QObject::tr("Details");
 		case core::tour_head_action::resume:    return QObject::tr("Resume");
 		case core::tour_head_action::on_github: return QObject::tr("On GitHub");
-		case core::tour_head_action::update:    return QObject::tr("Update on GitHub…");
+		// [[BPR-2676]]. The owner, 2026-12-18: "'update on GitHub...' doesn't
+		// even look like a button". It is the head's default button, named
+		// as the section's own button is.
+		case core::tour_head_action::update: return QObject::tr("Publish update…");
 		}
 		return { };
 	}
@@ -247,7 +256,12 @@ namespace bpr::qt {
 			publish->setToolTip(aHead.PublishDisabled ? tour_head_missing_text(aHead) : tr("Show what GitHub will get, under the tour. Nothing is sent until Publish tour."));
 		}
 		if (auto* const update = button(core::tour_head_action::update)) {
-			update->setToolTip(tr("Show the update GitHub will get, under the tour. Nothing is sent until you publish it."));
+			update->setEnabled(!aHead.PublishDisabled);
+			update->setToolTip(aHead.PublishDisabled ? text(aHead.Why) : tr("Show the update GitHub will get, under the tour. Nothing is sent until you publish it."));
+		}
+		// The first action is the head's default button: it reads as one.
+		for (std::size_t index = 0U; index < head_actions.size(); ++index) {
+			Primary[index]->setDefault(!Primary[index]->isHidden() && Primary[index]->isEnabled());
 		}
 		if (auto* const details = button(core::tour_head_action::details)) {
 			details->setToolTip(tr("Show the publication's steps, under the tour."));
@@ -452,6 +466,7 @@ namespace bpr::qt {
 			case remedy::preview_again:    return QObject::tr("Preview again");
 			case remedy::move_stops:       return aSingle ? QObject::tr("Move the stop") : QObject::tr("Move those stops");
 			case remedy::other_connection: return QObject::tr("Use another connection");
+			case remedy::open_pending:     return QObject::tr("Open my review on GitHub");
 			}
 			return { };
 		}
@@ -464,6 +479,7 @@ namespace bpr::qt {
 			case remedy::preview_again:    return QStringLiteral("tourBannerPreviewAgain");
 			case remedy::move_stops:       return QStringLiteral("tourBannerMoveStops");
 			case remedy::other_connection: return QStringLiteral("tourBannerOtherConnection");
+			case remedy::open_pending:     return QStringLiteral("tourBannerOpenPending");
 			}
 			return { };
 		}

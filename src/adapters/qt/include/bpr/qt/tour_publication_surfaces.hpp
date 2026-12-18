@@ -27,7 +27,7 @@ namespace bpr::qt {
 	[[nodiscard]] auto tour_head_text(const core::tour_head& aHead) -> QString;
 	/// \brief What a disabled Publish… is missing, for its tooltip.
 	[[nodiscard]] auto tour_head_missing_text(const core::tour_head& aHead) -> QString;
-	/// \brief An action's label: Publish…, Details, Resume, On GitHub, Update on GitHub….
+	/// \brief An action's label: Publish…, Details, Resume, On GitHub, Publish update….
 	[[nodiscard]] auto tour_head_action_text(core::tour_head_action aAction) -> QString;
 
 	/// \brief The tour's state line and its actions; the first action is primary.

@@ -1428,7 +1428,7 @@ namespace bpr::qt {
 		// Owner on the live build, 2026-11-11: no stray status text in the
 		// Tour panel. A writing request's notice is the window's status line.
 		TourEditor->set_notice_dispatch([this](const QString& aText) { statusBar()->showMessage(aText, 8000); });
-		// RFC-BPR-0133. Publish…, Update on GitHub… and Details open the
+		// RFC-BPR-0133. Publish…, Publish update… and Details open the
 		// tour's tab, where what GitHub will show stands under the head card.
 		TourEditor->set_publication_dispatch([this] {
 			// RFC-BPR-0110 X04: a local draft's tour publishes nothing; its

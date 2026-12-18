@@ -1363,6 +1363,15 @@ bpr_enable_warnings(test_tour_stop_acceptance)
 bpr_add_network_isolated_test(NAME core_tour_stop_acceptance COMMAND test_tour_stop_acceptance)
 set_tests_properties(core_tour_stop_acceptance PROPERTIES PASS_REGULAR_EXPRESSION "tour-stop-acceptance:pass")
 
+# [[BPR-2676]]. A tour after its pull request moved: standings, the one
+# press, the author's choices and what blocks publication, in words.
+bpr_add_executable(test_tour_head_update tour_head_update_tests.cpp)
+target_link_libraries(test_tour_head_update PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_tour_head_update)
+bpr_enable_warnings(test_tour_head_update)
+bpr_add_network_isolated_test(NAME core_tour_head_update COMMAND test_tour_head_update)
+set_tests_properties(core_tour_head_update PROPERTIES PASS_REGULAR_EXPRESSION "tour-head-update:pass")
+
 bpr_add_executable(test_review_tour_markdown review_tour_markdown_tests.cpp)
 target_link_libraries(test_review_tour_markdown PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_review_tour_markdown)

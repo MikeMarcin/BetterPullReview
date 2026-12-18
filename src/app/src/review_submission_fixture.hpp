@@ -27,8 +27,19 @@ namespace bpr::app::detail {
 		std::vector<application::staged_review_entity>      PreviousReviews;
 		std::vector<application::staged_review_comment>     PreviousComments;
 		std::vector<std::string>                            StagedWritePaths;
-		std::vector<application::staged_review_comment>     StagedComments, CompatibilityComments;
-		std::optional<std::string>                          StagedDescription;
+		/// [[BPR-2676]]. What a push did to a published comment, as GitHub
+		/// answers it in the pull request's collection (BPR-1538): moved to
+		/// the new head and shifted by this many lines, or left outdated,
+		/// with `line` and `start_line` null and `commit_id` the head it was
+		/// written at. Where it was written stays on `original_*` either way.
+		struct pushed_comment
+		{
+			bool         Outdated = false;
+			std::int32_t Shift    = 0;
+		};
+		std::map<std::uint64_t, pushed_comment>         PushedComments;
+		std::vector<application::staged_review_comment> StagedComments, CompatibilityComments;
+		std::optional<std::string>                      StagedDescription;
 		/// Synthetic read-only check collections for composed Overview courses.
 		std::optional<std::string> CheckRuns, CommitStatuses;
 		std::optional<std::string> MergeAssessment, ReviewRequests, BranchRules, BranchProtection, ReviewHistory, ConversationComments;

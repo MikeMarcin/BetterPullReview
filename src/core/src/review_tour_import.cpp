@@ -84,7 +84,16 @@ namespace bpr::core {
 					continue;
 				}
 				const bool linked = std::ranges::any_of(brief.Links, [&](const auto& aLink) { return aLink.Destination == root.Binding.WebUrl; });
-				result.push_back({ root.Binding.Actor + " · " + root.Binding.Entity + " · list " + std::to_string(index + 1), std::move(draft), linked });
+				// [[BPR-2676]]. Named in words. The label was the author, GitHub's
+				// node ID of the tour's comment and the list's number ("octo ·
+				// PRR_kwDOexample · list 1"), which says nothing to the person
+				// choosing.
+				auto       label = "Tour by " + root.Binding.Actor + ", " + (draft.Stops.size() == 1U ? std::string{ "1 stop" } : std::to_string(draft.Stops.size()) + " stops");
+				const auto alike = std::ranges::count_if(result, [&label](const auto& aKnown) { return aKnown.Label == label || aKnown.Label.starts_with(label + " ("); });
+				if (alike != 0) {
+					label += " (" + std::to_string(alike + 1) + ")";
+				}
+				result.push_back({ std::move(label), std::move(draft), linked });
 			}
 		}
 		std::stable_sort(result.begin(), result.end(), [](const auto& aLeft, const auto& aRight) { return aLeft.Preferred && !aRight.Preferred; });

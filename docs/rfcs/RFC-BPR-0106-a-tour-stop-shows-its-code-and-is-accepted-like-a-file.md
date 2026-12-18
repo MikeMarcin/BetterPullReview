@@ -297,6 +297,58 @@ Accept) and `qt_tour_agent_session_view` (one Apply all per revision).
 
 The owner accepted [RFC-BPR-0133](RFC-BPR-0133-a-tour-is-written-in-its-own-tab.md) on 2026-12-01 (attended review `017a037d3aeb753a0c549dc1aecc3ea0`). For this RFC: arriving at a stop shows its code for the follower in the drawer, as written. In the tour's tab a stop shows its own lines on its card, and its place opens the file's tab at those lines. Accept is unchanged and stays the author's, in the tab and in the follower. Every obligation not named stands, and no acceptance criterion here is rewritten.
 
+### Owner amendment (2026-12-18): a tour after its pull request moves
+
+The owner, 2026-12-18 ([[BPR-2676]]): "Updating an already published tour
+after updating a PR is so freaking janky that I want to give up", "The trash
+can button is on the other side of the universe from the keep/remove options
+when the window is big" and "I also don't think the trash can should be
+locked behind the edit anymore now that we're in a report and out of a
+drawer."
+
+- **Compared without a file on screen.** The code a stop was accepted on is
+  compared with a new head as soon as the window holds that head, whatever
+  tab is in front. Before, it was compared only when a file's comparison was
+  published, so a tour read in its own tab stayed "not compared yet".
+- **One decision in the core** (`plan_tour_head_update`) says where each stop
+  stands against the current head: current; follows (not yet published, the
+  same code, at these or other lines); changed (its code is there and
+  differs); gone (its lines can no longer be found, or could be several
+  places); not compared yet. A published stop whose code is the same is
+  current: GitHub keeps its comment on that code itself.
+- **The tab says so once**, over the stops: "The pull request moved since
+  this tour was published" (or "was written"), what needs nothing, and then
+  only the stops that need the author, each with where it was and where its
+  code is now ("review.cpp:5-6 → review.cpp:6-7", "review.cpp:8 → no longer
+  in the file") and its state in words. **Update tour to the new head** is
+  offered when unpublished stops follow: one undoable edit moves each onto
+  its lines at the new head, accepted as it was. When a push brings the
+  notice the tab is scrolled to it, once; the author's own scrolling after
+  that is left alone.
+- **A stop's choices**, on the notice's row and on the stop's own card: a
+  changed stop is **Kept at its new place** (Keep on these lines when its
+  code changed where it stood), given lines by **Pick new lines**, or
+  dropped by **Drop stop**; a gone stop is given lines or dropped. Keep puts
+  the stop on the lines the comparison found and accepts it there, the
+  author's deliberate reaffirmation; a published stop is then published
+  again on those lines by RFC-BPR-0042's Retarget. For such a stop these
+  take Accept's place in the application. Pick new lines opens the stop
+  written with its file in the code; Use selected lines is unchanged.
+- **One group.** Accept, the choices and the trash stand side by side at the
+  start of the stop's foot, with the line that says where it stands beside
+  or over them and no stretch between them, at any width.
+- **Remove at rest, undone rather than confirmed.** In the tour's tab every
+  stop has its trash at rest. It removes at once, written or at rest; the
+  notice names Undo, which brings the stop back. The question it asked and
+  its Escape key are gone, and with them the red the trash turned while Shift
+  was held: red said a click would not ask, and none asks now. This amends AC06: Remove is no longer among the
+  controls that appear only while a stop is edited. Use selected lines,
+  Enhance, Cancel and Save still are.
+- **What blocks, named.** `decide_tour_publish_blockers` names every stop
+  that keeps the tour from being published and what to do about it, and the
+  first of them to go to. RFC-BPR-0099's amendment of the same date says
+  where it is shown.
+
 ## Acceptance criteria
 
 - **AC01:** Each listed way of arriving at a stop, including choosing the

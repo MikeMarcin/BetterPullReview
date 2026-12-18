@@ -98,6 +98,54 @@ Publication and update publication require every stop Accepted
 ([[BPR-2014]]). Acceptance is local and private; nothing of it is published,
 and source mapping, repair and what GitHub receives are unchanged.
 
+## After the pull request moves, 2026-12-18 ([[BPR-2676]])
+
+The owner, 2026-12-18, after a published tour could not be updated once its
+pull request had moved, and a tour drafted anew over it stopped at "Step 1,
+Stops 1 to 7, added in a pending review, got an answer that could not be
+checked": "it seems like it posted it as a single review but then was trying
+to update non-atomic."
+
+- **What an update is.** A first publication and an update send their new
+  stops the same way: one pending review holding every new line comment,
+  submitted once. An update then has what a first publication has not:
+  comments already on GitHub. Those are separate writes GitHub offers no
+  transaction for, in the order above (new destinations, then the earlier
+  comments' navigation, then the tour's own comment last), each recorded in
+  the journal before it is sent and read back after, so a stopped update
+  resumes from what is there and repeats nothing.
+- **What happens to the earlier tour** is the core's decision
+  (`plan_tour_update`, `render_tour_update`), unchanged and stated here.
+  No published comment is deleted, minimised or resolved by an update. A
+  stop published again on other lines keeps its earlier comment, which gains
+  "Continued at replacement stop. The original discussion remains here."
+  with a link to the new comment; the new comment says "Replaces original
+  discussion." with a link back. A stop
+  removed from the tour keeps its comment and discussion and loses only its
+  route links, keeping Tour overview. The tour's own comment is edited last
+  and is what makes the new route the tour: until then the earlier route
+  stands whole. A tour whose every stop was removed and written anew is the
+  same update: the new stops are one review, and the earlier comments stay.
+- **Earlier comments are read where they were written.** After a push GitHub
+  moves a review comment to the new head and shifts its line, or leaves it
+  outdated with no line (BPR-1538). The update's verification read such a
+  comment where the push left it and refused it as no tour comment, before
+  any write, with no HTTP status to report: "got an answer that could not
+  be checked". Resume and Check status ran the same read and could not
+  recover. A comment of a review published before is now held to
+  `original_commit_id`, `original_line` and `original_start_line`, which a
+  push never changes and which is what the published stop recorded. The
+  comments of the review being written are still held to the expected head.
+- **A review already pending** on the pull request under the same account is
+  found by the first read, before anything is sent: GitHub keeps one pending
+  review per person on a pull request, and a tour's new stops are a review.
+  The section says "You have an unsent review on this pull request", why,
+  that nothing was sent, and offers Open my review on GitHub and Preview
+  again. The application neither adopts nor discards that review: it may
+  hold comments the author has not sent.
+- **A GitHub tour to load is named in words** ("Tour by octo, 7 stops"),
+  not by GitHub's node ID of its comment.
+
 ## Persistence and privacy
 
 Persist only bounded local drafts, canonical remote identifiers, relevant body baselines/desired updates and recovery step state under the correct profile/account. Document the extension from metadata-only ledger assumptions and include it in storage/privacy inventories, purge and retention behavior. Shared GitHub comments are never deleted by profile purge or uninstall. BPR local loss cannot damage them; local unsent work may be lost and must not be presented as server-backed.

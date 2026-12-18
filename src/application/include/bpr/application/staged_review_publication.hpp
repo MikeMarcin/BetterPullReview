@@ -106,6 +106,11 @@ namespace bpr::application {
 		std::optional<staged_publication_record>    Record;
 		std::optional<review_mutation_failure>      Failure   = std::nullopt;
 		std::optional<staged_publication_diagnosis> Diagnosis = std::nullopt;
+		/// [[BPR-2676]]. The web address of a review the account already
+		/// has pending on the pull request, found by the first read, before
+		/// anything was sent: GitHub keeps one pending review per person, and
+		/// a tour is published as a review. Empty otherwise.
+		std::string PendingReview = { };
 	};
 	/// Publication order is pending members first, then visible destinations.
 	/// The immutable plan retains the author's route order throughout recovery.

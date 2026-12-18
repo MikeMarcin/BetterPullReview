@@ -1,0 +1,39 @@
+{
+  "schema": "bpr.tour-moved.v1",
+  "commits": {
+    "base": "95587ce2fdfcf483ef6dbd32b3e5f562d14b4dd8",
+    "head1": "6d97cbfd8ceb87169c44a0f33a12c89da5cbce94",
+    "head2": "79eb06371ec3e761ef4348d0b3cb36a337488241"
+  },
+  "blobs": {
+    "base": {
+      "review.cpp": "a8f0c4fa8ec6948e47ef27912331cb444c9d24d3",
+      "secondary.cpp": "8e3758dcf7f1d610363417a6b2e5865dc90a1d5b"
+    },
+    "head1": {
+      "review.cpp": "4d3bd9630cc0c5df57eba9c96c46f344bbd3b62f",
+      "secondary.cpp": "6d8de923ba8ae5855da7ea74af9b1646e47f65ca"
+    },
+    "head2": {
+      "review.cpp": "9363b97141fc416b3768dd3ad747952e0c28248a",
+      "secondary.cpp": "6d8de923ba8ae5855da7ea74af9b1646e47f65ca"
+    }
+  },
+  "trees": {
+    "base": "9c40b428a9d2f94fd4d3e0aa03f0d5a12e7e076b",
+    "head1": "ee02545f063e81e1474aab13b684ad94add4e63b",
+    "head2": "42229020f58c4faef99a58efe35f2bcb515347d9"
+  },
+  "packs": {
+    "initial.pack": {
+      "sha256": "b2915531bf13cab5a4cb6bbf0044a4e88ef3c3439c002aac65f8f07f1f31a3fa",
+      "bytes": 814,
+      "contains_old_head": true
+    },
+    "replacement.pack": {
+      "sha256": "8dab684c8159c5e6778ada1aca43f8e5c8b8c015b5a01cb133ca5b14fe73861d",
+      "bytes": 1141,
+      "contains_old_head": true
+    }
+  }
+}

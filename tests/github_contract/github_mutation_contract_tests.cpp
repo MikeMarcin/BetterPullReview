@@ -3122,6 +3122,34 @@ namespace {
 		response.Body = "[" + fixture_json(collected) + "]";
 		page          = parse_review_comment_collection(response, target());
 		expect(page && page->Comments.size() == 1 && !staged_review_comments(page->Comments, request), "an outdated comment is well formed in the collection but not a tour comment");
+		// [[BPR-2676]]. An update reads a review published before where its
+		// comments were written: a push leaves one outdated, with no line
+		// and at the head it was written at, or moves it to the new head
+		// and shifts its line. Read where the push left it, it was no tour
+		// comment, and no tour could be updated once its pull request moved.
+		const auto writtenAt = std::string(40U, '7');
+		collected.insert_or_assign("commit_id", writtenAt);
+		collected.insert_or_assign("original_commit_id", writtenAt);
+		collected.insert_or_assign("original_line", 13U);
+		collected.insert_or_assign("original_start_line", 11U);
+		response.Body = "[" + fixture_json(collected) + "]";
+		page          = parse_review_comment_collection(response, target());
+		expect(page && page->Comments.size() == 1 && !staged_review_comments(page->Comments, request), "outdated at an earlier head, it is still no comment of the review being written");
+		auto earlier = page ? staged_review_comments(page->Comments, request, true) : staged_review_comments({ }, request, true);
+		expect(earlier && earlier->size() == 1 && earlier->front().Source && core::canonical_hex(earlier->front().Source->Commit).view() == writtenAt && earlier->front().Source->FirstLine == 10 && earlier->front().Source->LastLine == 12 && earlier->front().Source->Side == core::diff_side::right,
+			   "an outdated comment of a review published before is read where it was written");
+		// Moved by the push: five lines down at the expected head.
+		collected.insert_or_assign("commit_id", std::string{ core::canonical_hex(target().Semantic.ExpectedHead).view() });
+		collected.insert_or_assign("line", 18U);
+		collected.insert_or_assign("start_line", 16U);
+		response.Body = "[" + fixture_json(collected) + "]";
+		page          = parse_review_comment_collection(response, target());
+		earlier       = page ? staged_review_comments(page->Comments, request, true) : staged_review_comments({ }, request, true);
+		expect(earlier && earlier->size() == 1 && earlier->front().Source && core::canonical_hex(earlier->front().Source->Commit).view() == writtenAt && earlier->front().Source->FirstLine == 10 && earlier->front().Source->LastLine == 12, "a comment the push moved is read where it was written too");
+		collected.insert_or_assign("html_url", "https://github.com/MikeMarcin/BPR-Test/pull/2#discussion_r44");
+		response.Body = "[" + fixture_json(collected) + "]";
+		page          = parse_review_comment_collection(response, target());
+		expect(page && !staged_review_comments(page->Comments, request, true), "where it was written loosens only the commit and the lines: another pull request's comment is refused");
 		test_review_comment_collection_pages();
 	}
 

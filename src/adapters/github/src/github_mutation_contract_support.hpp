@@ -473,7 +473,9 @@ namespace bpr::adapters::github::detail {
 	/// has no `line`, `side`, `start_line`, `start_side` or `subject_type`
 	/// ([[BPR-1367]], probed on MikeMarcin/BPR-Test#45): lines and sides
 	/// it may carry are not read, and the comment has no source.
-	[[nodiscard]] auto staged_comment_entity(const staged_comment_json& aComment, const application::staged_review_request& aExpected, const bool aLines = true) -> std::optional<application::staged_review_comment>;
+	/// [[BPR-2676]]. `aAnyCommit` reads a comment of a review published
+	/// before, whose commit is the head it was written at, not the expected one.
+	[[nodiscard]] auto staged_comment_entity(const staged_comment_json& aComment, const application::staged_review_request& aExpected, const bool aLines = true, const bool aAnyCommit = false) -> std::optional<application::staged_review_comment>;
 
 	using publication_state = core::review_publication_state;
 

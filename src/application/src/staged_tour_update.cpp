@@ -172,7 +172,16 @@ namespace bpr::application {
 				const auto created = std::ranges::find(aRecord.Plan.Stops, stop.Id, &staged_tour_stop::Id);
 				if (created != aRecord.Plan.Stops.end()) {
 					if (stop.Remote) {
+						// [[BPR-2676]]. The note is the application's, not an
+						// edit of the author's: a stop accepted as it was
+						// published stays accepted. Before, every stop published
+						// again on other lines read "not accepted yet" the
+						// moment its update succeeded.
+						const auto accepted = stop.Acceptance && stop.Acceptance->Body == stop.Body;
 						stop.Body += "\n\nReplaces [original discussion](" + stop.Remote->WebUrl + ").";
+						if (accepted) {
+							stop.Acceptance->Body = stop.Body;
+						}
 					}
 					const auto order    = staged_stop_order(aRecord.Plan);
 					const auto ordinal  = static_cast<std::size_t>(created - aRecord.Plan.Stops.begin());

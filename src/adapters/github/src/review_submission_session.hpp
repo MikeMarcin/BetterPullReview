@@ -140,7 +140,7 @@ namespace bpr::adapters::github::detail {
 		/// \brief [[BPR-1367]]. The comments of `aReview`, chosen by its state.
 		/// A submitted review's are read from `aCollection` when given, which
 		/// is read once and kept there.
-		[[nodiscard]] auto observe_staged_comments(const application::staged_publication_record& aRecord, const application::staged_review_entity& aReview, std::stop_token aStop, std::optional<std::vector<review_comment_collection_entry>>* aCollection = nullptr) -> std::expected<staged_comments, staged_read_failure>;
+		[[nodiscard]] auto observe_staged_comments(const application::staged_publication_record& aRecord, const application::staged_review_entity& aReview, std::stop_token aStop, std::optional<std::vector<review_comment_collection_entry>>* aCollection = nullptr, bool aWhereWritten = false) -> std::expected<staged_comments, staged_read_failure>;
 		[[nodiscard]] auto reconcile_staged(application::staged_publication_record& aRecord, std::stop_token aStop) -> std::expected<application::staged_publication_state, staged_read_failure>;
 		[[nodiscard]] auto verify_tour_update(const application::staged_publication_record&, std::stop_token) -> staged_check;
 		/// \brief `aLeftLine` also asks GitHub's merge base, before a write of
