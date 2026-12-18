@@ -2184,6 +2184,14 @@ bpr_enable_hardening(test_better_pull_review_author_mode_core_tests)
 bpr_enable_warnings(test_better_pull_review_author_mode_core_tests)
 bpr_add_network_isolated_test(NAME core_author_mode COMMAND test_better_pull_review_author_mode_core_tests)
 set_tests_properties(core_author_mode PROPERTIES PASS_REGULAR_EXPRESSION "author-mode-tests:pass")
+# [[BPR-2673]]. Revealing a worktree file in the file manager: the words,
+# the offer, the path and each platform's launch arguments.
+bpr_add_executable(test_better_pull_review_file_manager_reveal_core_tests file_manager_reveal_tests.cpp)
+target_link_libraries(test_better_pull_review_file_manager_reveal_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_file_manager_reveal_core_tests)
+bpr_enable_warnings(test_better_pull_review_file_manager_reveal_core_tests)
+bpr_add_network_isolated_test(NAME core_file_manager_reveal COMMAND test_better_pull_review_file_manager_reveal_core_tests)
+set_tests_properties(core_file_manager_reveal PROPERTIES PASS_REGULAR_EXPRESSION "file-manager-reveal-tests:pass")
 # [[BPR-2460]]. Author's worktree for a pull request read from GitHub: the
 # row's offer, the verdict on a chosen checkout, and the set-up commands.
 bpr_add_executable(test_better_pull_review_author_worktree_core_tests author_worktree_tests.cpp)

@@ -155,6 +155,34 @@ the authoring pack does not build it twice.
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8: the draft's notes read Local comments; record and storage unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
 
+### Owner amendment (2026-12-18): reveal a local file in the file manager
+
+The owner, 2026-12-18 ([[BPR-2673]]):
+
+> In Author mode, I expect to be able to reveal in Finder to browse to the
+> file when working with a local workspace. Or the equivalent on Windows like
+> Show in Explorer, and whatever they call it on Ubuntu.
+
+In author state, wherever the window shows a file of the author's worktree
+(the Files tree's menu, This update's lists, the file's document tab), and
+where it shows the worktree folder (the branch menu), a menu item shows it in
+the platform's file manager: **Reveal in Finder** on macOS and **Show in
+Explorer** on Windows, each with the item selected, and **Show in File
+Manager** on Linux, through `org.freedesktop.FileManager1.ShowItems` when the
+desktop answers it and otherwise by opening the folder that holds it. A
+deleted file is not offered it, and a failure says why in the status bar.
+
+The core decides the offer, the path (the bound worktree's root plus the
+file's relative path, never a path the window holds) and each platform's
+launch arguments. The application host observes the item through the
+read-only workspace source, so a link anywhere on the way is refused rather
+than followed, and only then hands the launch to a narrow file manager port.
+Composition runs it: one program with no shell, its standard handles alone
+inherited, under a bound, killed and reaped through the shared process
+supervision; the Linux fallback uses the desktop's own handler. Nothing is
+written. Every other obligation here stands; no acceptance criterion is
+rewritten, and the change is built and verified under [[BPR-2673]].
+
 ## Acceptance criteria
 
 - **AC01:** In a local draft, Edit on a listed file opens the whole file in the existing code editor with several carets, box selection, virtual space and undo, and a saved edit is on disk byte for byte as edited, including CRLF and LF endings, tabs and a missing final newline, with the file's mode unchanged and nothing staged or committed.

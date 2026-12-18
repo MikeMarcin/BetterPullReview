@@ -256,6 +256,10 @@ namespace bpr::qt {
 
 		LocalChanges = new local_changes_panel{ Owner };
 		LocalChanges->hide();
+		// [[BPR-2673]]. A listed file's, or folder's, menu offers the reveal.
+		LocalChanges->set_menu_extension([this](QMenu& aMenu, const std::string& aPath, const bool aDeleted) {
+			static_cast<void>(add_reveal_action(aMenu, aPath, QStringLiteral("localChangesReveal"), aDeleted));
+		});
 
 		// The Edit view's page: the file's name, Save, and the editor.
 		EditPage = new QWidget{ Owner };
@@ -727,6 +731,40 @@ namespace bpr::qt {
 		}
 	}
 
+	auto local_draft_parts::add_reveal_action(QMenu& aMenu, const std::string& aPath, const QString& aObjectName, const bool aDeleted) -> QAction*
+	{
+		const auto bound = LocalProjection.Active && !LocalProjection.Subject.Worktree.empty();
+		if (!Dispatch.Reveal || !core::reveal_offered(bound, aPath, aDeleted)) {
+			return nullptr;
+		}
+		auto* const action = aMenu.addAction(text_of(core::reveal_action_text(Dispatch.FileManager)));
+		action->setObjectName(aObjectName);
+		action->setStatusTip(aPath.empty() ? QStringLiteral("Show the worktree folder in the file manager.") : QStringLiteral("Show %1 in the file manager.").arg(text_of(aPath)));
+		connect(action, &QAction::triggered, this, [this, aPath] {
+			if (Dispatch.Reveal) {
+				Dispatch.Reveal(aPath);
+			}
+		});
+		return action;
+	}
+
+	auto local_draft_parts::reveal_outcome_text(const application::file_reveal_outcome& aOutcome, const core::file_manager aManager) -> QString
+	{
+		const auto what = aOutcome.Path.empty() ? QStringLiteral("the worktree folder") : text_of(aOutcome.Path);
+		if (aOutcome.Revealed) {
+			return { };
+		}
+		if (aOutcome.OpenedFolder) {
+			return QStringLiteral("Opened the folder that holds %1: the file manager does not select files here.").arg(what);
+		}
+		const auto verb   = aManager == core::file_manager::finder ? QStringLiteral("reveal") : QStringLiteral("show");
+		auto       reason = text_of(core::reveal_refusal_text(aOutcome.Refusal.value_or(core::reveal_refusal::launch_failed)));
+		if (!aOutcome.Detail.empty()) {
+			reason += QStringLiteral(" %1").arg(text_of(core::plain_terminal_text(aOutcome.Detail)));
+		}
+		return QStringLiteral("Could not %1 %2: %3").arg(verb, what, reason);
+	}
+
 	void local_draft_parts::ask_discard()
 	{
 		if (!Projection.Draft || !Dispatch.Discard || !settle_unsaved_edits({ }, [this] { ask_discard(); })) {
@@ -1118,6 +1156,8 @@ namespace bpr::qt {
 			menu->clear();
 			auto* const where = menu->addAction(text_of(local.Subject.Worktree));
 			where->setEnabled(false);
+			// [[BPR-2673]]. The worktree folder, shown in the file manager.
+			static_cast<void>(add_reveal_action(*menu, { }, QStringLiteral("localDraftRevealWorktree")));
 			menu->addSeparator();
 			auto* const push = menu->addAction(QStringLiteral("Push"), this, [this] { LocalChanges->push_button()->click(); });
 			push->setEnabled(local.Push.Offered);
