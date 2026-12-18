@@ -480,7 +480,7 @@ namespace {
 	void test_the_keys_are_the_chats()
 	{
 		qt::workbench_window window;
-		for (const auto* const name : { "agentExpandChatKey", "tourSideChatExpandKey", "itemSideChatExpandKey", "agentExpandChatEscape", "tourSideChatExpandEscape", "itemSideChatExpandEscape" }) {
+		for (const auto* const name : { "agentExpandChatKey", "tourSideChatExpandKey", "itemSideChatExpandKey", "changeSessionChatExpandKey", "agentExpandChatEscape", "tourSideChatExpandEscape", "itemSideChatExpandEscape", "changeSessionChatExpandEscape" }) {
 			const auto* const key = window.findChild<QShortcut*>(QString::fromLatin1(name));
 			expect(key != nullptr && key->context() == Qt::WidgetWithChildrenShortcut, std::string{ name } + " is bound in its chat");
 		}

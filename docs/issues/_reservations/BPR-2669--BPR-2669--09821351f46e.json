@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2669"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "BPR-2663 release rows: session chat keys and Copy wording",
+  "created": "2026-12-18T04:52:27.344690+00:00",
+  "base": "7a6b0f728c617389aee2ebb675e14061c6a81eea"
+}

@@ -1523,10 +1523,12 @@ namespace {
 			if (word.Where.startsWith(QStringLiteral("QAction agentCarryOver (")) || word.Where.startsWith(QStringLiteral("QAction tourCarryOver (")) || word.Where.startsWith(QStringLiteral("QAction itemChatCarryOver ("))) {
 				text.remove(QStringLiteral("Carry this conversation over to"));
 			}
-			// Copy in the Agent tab and side chats copies the agent transcript.
+			// Copy in the Agent tab, the side chats and the drawer's Changes
+			// session copies the agent transcript.
 			if (word.Where.startsWith(QStringLiteral("QAction agentCopyChat (")) || word.Where.startsWith(QStringLiteral("QAction itemChatCopyChat ("))
 				|| word.Where.startsWith(QStringLiteral("QAction tourChatCopyChat (")) || word.Where.startsWith(QStringLiteral("QToolButton agentCopyConversation ("))
-				|| word.Where.startsWith(QStringLiteral("QToolButton itemSideChatCopy (")) || word.Where.startsWith(QStringLiteral("QToolButton tourSideChatCopy ("))) {
+				|| word.Where.startsWith(QStringLiteral("QToolButton itemSideChatCopy (")) || word.Where.startsWith(QStringLiteral("QToolButton tourSideChatCopy ("))
+				|| word.Where.startsWith(QStringLiteral("QToolButton changeSessionChatCopy ("))) {
 				text.remove(QStringLiteral("Copy conversation"));
 				text.remove(QStringLiteral("Copy this conversation as text"));
 			}
@@ -1593,6 +1595,8 @@ namespace {
 			{ QStringLiteral("QLabel reviewThread (text)"), QStringLiteral("Native conversations retain their exact-head workspace and earlier agent context outside the Git cache.") },
 			{ QStringLiteral("QLabel  (text)"), QStringLiteral("Native conversations retain their exact-head workspace and earlier agent context outside the Git cache."), QStringLiteral("Review thread") },
 			{ QStringLiteral("QLabel  (text)"), QStringLiteral("Native conversations retain their exact-head workspace and earlier agent context outside the Git cache.") },
+			{ QStringLiteral("QLabel reviewThread (text)"), QStringLiteral("Copy this conversation as text") },
+			{ QStringLiteral("QToolButton changeSessionChatCopy (tooltip)"), QStringLiteral("Copy this conversation as text. Resolve this conversation.") },
 		};
 		for (const auto& word : bad) {
 			expect(review_thread_conversation_words({ word }).size() == 1U, "accepted surface wording exceptions still reject unrelated or extra review-thread conversation wording");
@@ -1616,6 +1620,8 @@ namespace {
 													{ QStringLiteral("QToolButton tourChatNewSession (accessible tree description)"), QStringLiteral("Keep this conversation in history and start fresh. Accepted tour work stays. Context sent earlier remains in the old conversation even after its selection is removed.") },
 													{ QStringLiteral("QLabel agentScopeDisclosure (text)"), QStringLiteral("Native conversations retain their exact-head workspace and earlier agent context outside the Git cache.") },
 													{ QStringLiteral("QLabel  (text)"), QStringLiteral("Native conversations retain their exact-head workspace and earlier agent context outside the Git cache."), QStringLiteral("Agent request scope") },
+													{ QStringLiteral("QToolButton changeSessionChatCopy (accessible name)"), QStringLiteral("Copy conversation") },
+													{ QStringLiteral("QToolButton changeSessionChatCopy (tooltip)"), QStringLiteral("Copy this conversation as text") },
 												})
 				   .empty(),
 			   "the accepted pull request and agent chat wording passes");
