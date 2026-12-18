@@ -30,6 +30,7 @@
 #include <QScrollBar>
 #include <QTimer>
 #include <QToolButton>
+#include <QWidget>
 
 #include <algorithm>
 #include <cstdlib>
@@ -68,6 +69,7 @@
 ///
 /// `--attended-response LOOK` stops a course where a person judges it
 /// (`answer`, `answered`, `undecided`); with `--check` it reaches the stop
+/// with its window not the active one, as it may be on a person's desktop,
 /// and leaves.
 
 namespace {
@@ -373,6 +375,23 @@ namespace {
 		return found == answers.end() ? std::string{ } : found->Text;
 	}
 
+	/// A look runs on a person's desktop, where the course's window may not be
+	/// the active one while the course makes its state. A check takes the
+	/// activation away, so a look that needs it fails at the freeze and not in
+	/// front of the person.
+	void take_activation(session& aSession)
+	{
+		auto* const other = new QWidget{ };
+		other->setAttribute(Qt::WA_DeleteOnClose);
+		QObject::connect(aSession.Window.get(), &QObject::destroyed, other, &QWidget::close);
+		other->resize(120, 80);
+		other->show();
+		other->activateWindow();
+		other->raise();
+		settle(aSession.Lanes);
+		expect(!aSession.Window->isActiveWindow() && QApplication::focusWidget() == nullptr, "the check runs with the window not the active one");
+	}
+
 	/// Holds the window for the person judging it, or leaves when only checking.
 	auto hold_look(QApplication& aApplication, session& aSession, const std::string_view aLook, const bool aCheck) -> int
 	{
@@ -399,6 +418,9 @@ namespace {
 		auto* const why       = window.feedback_implement_reason();
 		auto* const bar       = s.scroll()->verticalScrollBar();
 		expect(implement->isVisibleTo(feedback) && implement->isEnabled() && !why->isVisibleTo(feedback), "the proposal as shown can be implemented, and nothing needs saying");
+		if (aCheck) {
+			take_activation(s);
+		}
 
 		if (aLook == "answer") {
 			// The second yellow box in view, the keyboard in it.
@@ -407,13 +429,21 @@ namespace {
 			s.scroll()->ensureWidgetVisible(box, 0, 160);
 			box->setFocus(Qt::OtherFocusReason);
 			settle(s.Lanes);
-			expect(bar->value() > 0 && box->hasFocus(), "the look opens scrolled to a yellow box with the keyboard in it");
+			// On a real desktop the window may not be the active one yet: the
+			// keyboard goes to the box when it is.
+			expect(bar->value() > 0 && (!window.isActiveWindow() || box->hasFocus()), "the look opens scrolled to a yellow box with the keyboard in it");
 			return hold_look(aApplication, s, aLook, aCheck);
 		}
 
 		// Defect 2. An answer typed in the yellow box, then Return: the answer
 		// is kept, and the page and the keyboard stay where they were. The
 		// last is kept with Shift+Return: one line has no line to break.
+		// A look held for a person runs on their desktop, where the window
+		// may not be the active one while the course makes its state: there
+		// the answers are kept the same way, and where the keyboard is is the
+		// person's to judge.
+		const auto strict = aLook.empty();
+		expect(!strict || window.isActiveWindow(), "the course's window is the active one, so the keyboard's place can be read");
 		struct typed
 		{
 			std::string           Item;
@@ -432,12 +462,15 @@ namespace {
 			type(*box, given.Words);
 			const auto scrolled = bar->value();
 			const auto stood    = place(s, *box);
-			expect(scrolled > 0 && box->hasFocus() && box->text() == given.Words, "the answer is typed in a box the page was scrolled to: " + given.Item);
+			expect(scrolled > 0 && (!strict || box->hasFocus()) && box->text() == given.Words, "the answer is typed in a box the page was scrolled to: " + given.Item);
 			press(*box, Qt::Key_Return, QStringLiteral("\r"), given.Held);
 			settle(s.Lanes);
 			auto* const again   = answer_box(s, given.Item);
 			auto* const focused = QApplication::focusWidget();
 			expect(answer_of(s, given.Item) == given.Words.toStdString(), "Return keeps the answer: " + given.Item);
+			if (!strict) {
+				continue;
+			}
 			expect(again != nullptr && bar->value() == scrolled && place(s, *again) == stood,
 				   "Return leaves the page where it was: " + given.Item + " scrolled " + std::to_string(scrolled) + " then " + std::to_string(bar->value()) + ", the box at " + std::to_string(stood) + " then "
 					   + std::to_string(again != nullptr ? place(s, *again) : -1));
@@ -452,7 +485,14 @@ namespace {
 
 		// RFC-BPR-0136. An answer being typed survives a presentation made by
 		// something else: a proposal accepted above it rebuilds the cards.
-		{
+		if (!strict) {
+			accept(s, "thread:T1");
+			auto* const box = answer_box(s, "thread:T5");
+			expect(box != nullptr, "the answered item keeps its box");
+			box->setText(QStringLiteral("Nothing calls it yet; the next change does. Leave it."));
+			press(*box, Qt::Key_Return, QStringLiteral("\r"));
+			settle(s.Lanes);
+		} else {
 			auto* const box = answer_box(s, "thread:T5");
 			s.scroll()->ensureWidgetVisible(box, 0, 80);
 			box->setFocus(Qt::MouseFocusReason);
@@ -575,7 +615,10 @@ namespace {
 		auto* const why       = window.feedback_implement_reason();
 		auto* const go        = window.feedback_implement_reason_button();
 		auto* const bar       = s.scroll()->verticalScrollBar();
-		const auto  blocking  = window.feedback_implement_shown().Blocking;
+		if (aCheck) {
+			take_activation(s);
+		}
+		const auto blocking = window.feedback_implement_shown().Blocking;
 		expect(window.feedback_implement_shown().Block == core::feedback_implement_block::undecided && blocking.size() == 8U, "the core holds Implement: nothing is decided");
 		expect(implement->isVisibleTo(feedback) && !implement->isEnabled(), "Implement is shown and cannot be pressed");
 		const auto said = why->text().remove(QChar{ 0x200B });
