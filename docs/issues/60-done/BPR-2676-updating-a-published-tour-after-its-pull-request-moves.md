@@ -184,3 +184,46 @@ comments); and the owner's look, prepared and not served.
 The documentation gate passes with `main`'s `docs/issues/NEXT_ID`; on this
 lane alone it reports that the lane's counter is behind `main`'s, which the
 merge resolves.
+
+## Attended look
+
+Prepared and not served. Ten questions, each Accept or Reject:
+
+| Candidate | Kind | Question |
+|---|---|---|
+| `BPR-2676-moved-notice` | build | Does the tour say plainly that the pull request moved? |
+| `BPR-2676-only-deciding-stops` | build | Are only the stops that need you listed? |
+| `BPR-2676-follow-head` | design | Is one button right for a tour not yet published? |
+| `BPR-2676-stop-places` | build | Does each listed stop show where it was and where it is? |
+| `BPR-2676-stop-choices` | build | Do Keep, Pick new lines and Drop stop do what they say? |
+| `BPR-2676-stop-actions-together` | build | Do a stop's actions sit together, trash included, without Edit? |
+| `BPR-2676-trash-plain` | design | Is a plain trash right now that it never asks? |
+| `BPR-2676-publish-update` | build | Is Publish update a real button that says what blocks it? |
+| `BPR-2676-update-publishes` | build | Does the update publish after the push, start to finish? |
+| `BPR-2676-pending-review-words` | design | Is the unsent review message clear enough to act on? |
+
+- Attended session `3534bfdb0eb6789c06de779d9e9b2d38`, its own new session,
+  state directory
+  `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2676-tour-moved-v002`,
+  initialized against the checkout `/Users/jaeger/Documents/GitHub/BetterPullReview`
+  with the default registry.
+- Lifecycle: checked (no violation, no waiver), initialized, prepared and all
+  ten candidates marked ready on 2026-12-18. Not served, and no verdict has
+  been asked for or given.
+- Frozen root `/Users/jaeger/bpr-2676-tour-moved-v001.1byfh4q6`, frozen from
+  `67e649ef84b8` (this card's closing commit, the lane's HEAD at the freeze) by
+  `scripts/freeze_attended_build.py freeze`; it opens with
+  `python3 /Users/jaeger/bpr-2676-tour-moved-v001.1byfh4q6/launch.py`. A
+  tests-on build on the `tour-moved-v1` fixture with the Fixture agent: on
+  opening it writes and publishes a tour of three stops to the stand-in
+  GitHub, the push arrives, and the tour's tab is left in front.
+- Evidence for the build questions: the launcher's own `--check` reached
+  `ATTENDED_TOUR_MOVED_SHOWN` offscreen and started no real agent; the frozen
+  build's `tour_head_update_view` passed; and the frozen executable, run
+  offscreen with `BPR_ATTENDED_TOUR_UPDATE` set, kept stop 2, dropped stop 3
+  and published the update (`ATTENDED_TOUR_UPDATE_PUBLISHED`).
+- The three design questions show stills rendered by the frozen build's
+  `tour_head_update_view --render`: a tour not yet published after a push, the
+  trash at rest, and the banner for a review pending on GitHub.
+- Remove the root with `scripts/freeze_attended_build.py remove` once the look
+  is taken.
