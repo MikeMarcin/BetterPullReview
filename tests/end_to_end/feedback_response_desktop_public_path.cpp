@@ -936,17 +936,19 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		expect(read_file(worktree / "MAIN.md") == "from main\n" && trimmed(git->output(worktree, { "rev-list", "--count", ahead + "..HEAD" }, scratch)) == "0", "a fast-forward to GitHub's commit, with no commit of its own");
 		expect(!update->isVisibleTo(&window) && changes->update_button()->isHidden() && !changes->banner()->text().contains(QStringLiteral("has commits this branch does not")),
 			   "nothing is left to recover");
-		// The branch moved, so the draft's candidate is behind the worktree:
-		// the standing rule asks for a Refresh before a run, and says so.
+		// [[BPR-2674]]. The branch moved, so the draft's candidate was
+		// behind the worktree. A pull request's worktree is followed: the
+		// read that ends the update captures the new head with no Refresh
+		// pressed, and Implement is offered again by itself.
+		const auto capturesBefore = s.draft().Candidates.size();
 		tests::wait_for_state(
 			[&] {
 				settle(s.Lanes);
-				return window.local_draft()->refresh_button()->isEnabled();
+				const auto* const latest = core::latest_candidate(s.draft());
+				return latest != nullptr && core::canonical_hex(latest->Head).view() == ahead && !window.local_draft()->projection().RefreshOffered;
 			},
-			"the draft offers Refresh after the update");
-		expect(!window.feedback_implement_button()->isEnabled() && window.feedback_implement_button()->toolTip().startsWith(QStringLiteral("Refresh first")),
-			   "Implement says the draft must be refreshed first: " + window.feedback_implement_button()->toolTip().toStdString());
-		window.local_draft()->refresh_button()->click();
+			"the draft follows the updated branch without a press");
+		expect(s.draft().Candidates.size() >= capturesBefore && !window.local_draft()->refresh_button()->isEnabled(), "nothing is left for Refresh to capture");
 		tests::wait_for_state(
 			[&] {
 				settle(s.Lanes);

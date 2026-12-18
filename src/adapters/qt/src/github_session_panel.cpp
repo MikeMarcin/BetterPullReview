@@ -173,7 +173,9 @@ namespace bpr::qt {
 		}
 		if (RefreshAction != nullptr) {
 			connect(RefreshAction, &QAction::triggered, this, [this] {
-				if (Dispatch) {
+				// [[BPR-2674]]. Only while the pull request's own refresh is
+				// offered: the action may be enabled for a local draft alone.
+				if (Dispatch && RefreshCommandEnabled) {
 					Dispatch(application::github_intent{
 						core::refresh_pull_request_intent{ },
 					});
@@ -215,6 +217,7 @@ namespace bpr::qt {
 			}
 			break;
 		case core::github_command_id::refresh_pull_request:
+			RefreshCommandEnabled = aCommand.Enabled;
 			if (RefreshAction != nullptr) {
 				apply_action_state(
 					RefreshAction,

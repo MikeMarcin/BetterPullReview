@@ -541,12 +541,22 @@ namespace bpr::application {
 	void local_changes_host::open(local_changes_subject aSubject)
 	{
 		auto& self = *Implementation;
+		// [[BPR-2674]]. The same worktree and branch under another merge base
+		// (the draft captured a successor after a fetch or a merge): the
+		// comparison picked and the file in front stay where the author left
+		// them, and are read again. GitHub's branch is read anew, as on any open.
+		const auto& before     = self.Projection;
+		const auto  again      = before.Active && before.Subject.Worktree == aSubject.Worktree && before.Subject.Branch == aSubject.Branch && before.Subject.HostedBranch == aSubject.HostedBranch;
+		const auto  comparison = again ? before.Comparison : core::local_comparison::uncommitted;
+		auto        file       = again ? before.File : std::optional<local_changes_file>{ };
 		++self.Generation;
 		self.Waiting = { };
 		self.Images.clear();
-		self.Url        = aSubject.FallbackUrl;
-		auto excluded   = std::move(self.Projection.Excluded);
-		self.Projection = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner), .Excluded = std::move(excluded) };
+		self.Url                   = aSubject.FallbackUrl;
+		auto excluded              = std::move(self.Projection.Excluded);
+		self.Projection            = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner), .Excluded = std::move(excluded) };
+		self.Projection.Comparison = comparison;
+		self.Projection.File       = std::move(file);
 		self.publish();
 		// The worktree is read first, so This update lists it without waiting
 		// on the network.
@@ -589,6 +599,16 @@ namespace bpr::application {
 	void local_changes_host::open_file(std::string aPath)
 	{
 		Implementation->show(std::move(aPath));
+	}
+
+	void local_changes_host::open_file_in(const core::local_comparison aComparison, std::string aPath)
+	{
+		auto& self = *Implementation;
+		if (self.Projection.Comparison != aComparison) {
+			self.Projection.Comparison = aComparison;
+			self.Projection.File.reset();
+		}
+		self.show(std::move(aPath));
 	}
 
 	void local_changes_host::stage(std::vector<std::string> aPaths)

@@ -156,6 +156,7 @@ add_library(
         src/workflow_configuration.cpp
         src/workflow_action.cpp
         src/author_mode.cpp
+        src/author_source.cpp
         src/author_worktree.cpp
         # [[BPR-2673]]. Revealing a worktree file in the file manager.
         src/file_manager_reveal.cpp

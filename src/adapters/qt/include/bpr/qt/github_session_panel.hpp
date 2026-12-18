@@ -208,8 +208,13 @@ namespace bpr::qt {
 		bool                                                  KeptGrantAccountMismatch    = false;
 		bool                                                  LastDiagnosticHasHostDetail = false;
 		bool                                                  ConnectCommandEnabled       = true;
-		core::github_reason_code                              ConnectDisabledReason       = core::github_reason_code::none;
-		core::github_status                                   CurrentStatus               = core::github_status::no_profile;
+		/// [[BPR-2674]]. The pull request's refresh command as last applied.
+		/// The window lends the same action to a local draft with no pull
+		/// request read; a press then asks nothing of the pull request.
+		/// Enabled until a command says otherwise, as the action itself is.
+		bool                     RefreshCommandEnabled = true;
+		core::github_reason_code ConnectDisabledReason = core::github_reason_code::none;
+		core::github_status      CurrentStatus         = core::github_status::no_profile;
 
 		github_session_panel_statistics Statistics;
 	};

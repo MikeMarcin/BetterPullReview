@@ -186,6 +186,10 @@ namespace bpr::application {
 		void refresh();
 		void choose(core::local_comparison aComparison);
 		void open_file(std::string aPath);
+		/// \brief [[BPR-2674]]. Shows `aPath` under `aComparison`, which
+		/// becomes the comparison picked: Files, in a pull request's worktree,
+		/// shows a file against its merge base with the file on disk.
+		void open_file_in(core::local_comparison aComparison, std::string aPath);
 		void stage(std::vector<std::string> aPaths);
 		void unstage(std::vector<std::string> aPaths);
 		void stage_change(std::string aPath, core::local_change_hunk aChange);

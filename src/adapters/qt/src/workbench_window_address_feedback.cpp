@@ -2856,6 +2856,8 @@ namespace bpr::qt {
 		if (ChangeSessionChat != nullptr) {
 			ChangeSessionChat->set_standing(FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : QString{ });
 		}
+		// [[BPR-2674]]. The line over Author's diff offers the same press.
+		present_author_source();
 	}
 
 	void workbench_window::update_feedback_worktree()

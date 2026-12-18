@@ -9,6 +9,7 @@
 #include "bpr/adapters/workspace/local_workspace_source.hpp"
 #include "bpr/application/author_worktree.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
+#include "bpr/core/diff_line_matcher.hpp"
 #include "counting_workspace_source.hpp"
 #include "workspace_fixture.hpp"
 
@@ -431,6 +432,109 @@ namespace {
 		std::cout << "adopted-draft-opens-once:pass\n";
 	}
 
+	/// [[BPR-2674]]. The owner, 2026-12-18, in Author on their own pull
+	/// request's worktree: "I am currently looking at the diff of a file and
+	/// it doesn't match what's on GitHub. It matches an earlier commit and
+	/// refreshing doesn't seem to update what I'm seeing in the app." The
+	/// draft's captured comparison follows its worktree: a head that moved is
+	/// captured with no press and the file in front stays in front; a Refresh
+	/// with nothing new captures nothing; a working file the author selected
+	/// holds the capture as an offer until the author's own Refresh.
+	void test_a_pull_requests_worktree_is_followed(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit, const core::local_draft_id& aDraft,
+												   const std::filesystem::path& aWorktree)
+	{
+		auto effects   = queue{ };
+		auto decisions = queue{ };
+		auto port      = workbench_recorder{ };
+		auto reader    = [&aFixture, aGit](std::stop_token) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+			auto made = adapters::git::make_installed_git_local_draft_reader(
+				{ .GitExecutable = aGit, .IsolationRoot = std::filesystem::canonical(aFixture.Root / "host-reader"), .WindowsSystemRoot = tests::git_contract::windows_system_root() });
+			if (!made) {
+				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
+			}
+			return std::move(*made);
+		};
+		auto       workbench = application::local_draft_workbench{ [aProfile] { return adapters::sqlite::open_local_draft_store(aProfile); }, *aFixture.Source, reader, effects, decisions, port, { }, [] { return std::int64_t{ 5'000 }; }, core::make_xdiff_line_matcher() };
+		const auto drain     = [&] {
+			while (!effects.Tasks.empty() || !decisions.Tasks.empty()) {
+				for (auto* const lane : { &effects, &decisions }) {
+					while (!lane->Tasks.empty()) {
+						auto task = std::move(lane->Tasks.front());
+						lane->Tasks.pop_front();
+						task();
+					}
+				}
+			}
+		};
+		const auto commit = [&](const std::string& aText, const std::string& aMessage) {
+			write_file(aWorktree / "src" / "followed.cpp", aText);
+			aFixture.Git(aWorktree, { "add", "src/followed.cpp" });
+			aFixture.Git(aWorktree, { "commit", "--quiet", "-m", aMessage });
+			return *core::parse_git_commit_oid(aFixture.out(aWorktree, { "rev-parse", "HEAD" }));
+		};
+		const auto captures = [&] { return port.Last.Draft ? port.Last.Draft->Candidates.size() : std::size_t{ 0U }; };
+		const auto right    = [&] { return port.Last.File && port.Last.File->Presented && port.Last.File->Presented->Right ? *port.Last.File->Presented->Right : std::string{ }; };
+
+		workbench.resume(aDraft);
+		drain();
+		expect(port.Last.Draft && core::draft_on_github(*port.Last.Draft) && captures() == 1U, "the adopted draft is its pull request's worktree, with one capture");
+		const auto start = port.Last.Draft->Candidates.back().Head;
+
+		// Nothing moved: nothing is read or captured.
+		workbench.follow(start);
+		expect(effects.Tasks.empty() && decisions.Tasks.empty(), "a head the capture already holds starts no read");
+		drain();
+		expect(captures() == 1U, "and captures nothing");
+
+		// The owner's steps: a commit in the worktree. No Refresh is pressed.
+		const auto first = commit("int followed = 1;\n", "Followed");
+		expect(captures() == 1U && port.Last.Draft->Candidates.back().Head == start, "before the worktree is read the draft holds the earlier commit");
+		workbench.follow(first);
+		drain();
+		expect(captures() == 2U && port.Last.Draft->Candidates.back().Head == first && port.Last.Shown == port.Last.Draft->Candidates.back().Ordinal && !port.Last.RefreshOffered,
+			   "the moved head is captured with no press, and shown: captures " + std::to_string(captures()));
+		expect(port.Last.Draft->Candidates.front().Head == start, "the earlier capture is kept");
+		workbench.follow(first);
+		expect(effects.Tasks.empty() && decisions.Tasks.empty(), "the same head again starts no read");
+
+		// The file in front stays in front, with the new contents.
+		workbench.open_file("src/followed.cpp");
+		drain();
+		expect(port.Last.File && port.Last.File->Path == "src/followed.cpp" && right() == "int followed = 1;\n", "the committed file's captured after side is its committed text");
+		const auto second = commit("int followed = 2;\n", "Followed again");
+		workbench.follow(second);
+		drain();
+		expect(captures() == 3U && port.Last.File && port.Last.File->Path == "src/followed.cpp" && right() == "int followed = 2;\n",
+			   "an open diff follows the commit and keeps its file: " + (port.Last.File ? port.Last.File->Path : std::string{ "none" }) + " " + right());
+
+		// The window's Refresh with nothing new keeps what the draft has.
+		workbench.refresh();
+		drain();
+		expect(captures() == 3U && !port.Last.Store && port.Last.File && port.Last.File->Path == "src/followed.cpp", "a Refresh with nothing new captures nothing and keeps the file");
+
+		// A working file the author selected is theirs to capture: offered, not taken.
+		write_file(aWorktree / "src" / "working.cpp", "int working = 1;\n");
+		workbench.observe_saved("src/working.cpp");
+		drain();
+		workbench.include("src/working.cpp", true);
+		drain();
+		const auto third = commit("int followed = 3;\n", "Followed a third time");
+		workbench.follow(third);
+		drain();
+		expect(captures() == 3U && port.Last.RefreshOffered && right() == "int followed = 2;\n", "with a working file selected the capture is offered, not taken: captures " + std::to_string(captures()));
+		workbench.refresh();
+		drain();
+		expect(captures() == 4U && port.Last.Draft->Candidates.back().Head == third && !port.Last.RefreshOffered && port.Last.File && port.Last.File->Path == "src/followed.cpp"
+				   && right() == "int followed = 3;\n",
+			   "the author's Refresh captures it, and the file stays in front");
+		std::filesystem::remove(aWorktree / "src" / "working.cpp");
+		// The fixture's worktree goes back to the pull request's head for the checks after this one.
+		aFixture.Git(aWorktree, { "reset", "--quiet", "--hard", std::string{ core::canonical_hex(start).view() } });
+		workbench.shutdown();
+		drain();
+		std::cout << "pull-request-worktree-followed:pass\n";
+	}
+
 	void test_the_host(fixture& aFixture, const std::filesystem::path& aProfile, const std::filesystem::path& aGit)
 	{
 		const auto head        = aFixture.agent_commit("agent/second", "src/second.cpp", "int second;\n");
@@ -840,6 +944,7 @@ namespace {
 				   && port.Observed.front()->Target && port.Observed.front()->Target->Target == made->Target.Target,
 			   "what reading the worktree observed is handed on with its draft, of the draft's worktree and target");
 		test_opening_the_adopted_draft(aFixture, aProfile, aGit, draft, *port.Observed.front());
+		test_a_pull_requests_worktree_is_followed(aFixture, aProfile, aGit, draft, worktree);
 
 		// Remembered: checked before it is offered again.
 		host.set_associated({ application::associated_worktree{ .Draft = draft, .Location = worktree.string(), .Branch = "agent/fourth" } });

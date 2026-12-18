@@ -614,6 +614,21 @@ replaced in. Regular expressions are not offered there. Syntax colours
 follow edits ([[BPR-2675]]): a line typed in or replaced keeps its colours at
 once, and the edited text is classified again once typing pauses.
 
+Author's diff follows its worktree and says what it compares
+([[BPR-2674]]; the owner, 2026-12-18: "I am currently looking at the diff of
+a file and it doesn't match what's on GitHub. It matches an earlier commit
+and refreshing doesn't seem to update what I'm seeing in the app."). In a
+pull request's worktree a file picked in **Files** is compared against the
+merge base with the file on disk on the right, the bytes the Edit view
+reads, and the draft captures its branch again when the branch's head moves.
+A local draft with no pull request keeps its capture until the author's
+Refresh. The window's **Refresh** reads the draft's worktree and GitHub's
+branch, and coming back to the application reads the worktree. One line
+over the code names both sides by commit and where GitHub's head stands; it
+turns amber and offers **Refresh** or **Fetch and Update** when the capture
+is behind its branch or the branch lacks GitHub's head. The status line
+says "Up to date" only when neither is so.
+
 The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
 the first look on 2026-12-15: "And why does this feedback document table
 follow me out of author into discuss and review? I can't even figure out how

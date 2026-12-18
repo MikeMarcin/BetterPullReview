@@ -26,6 +26,7 @@ add_library(
         src/report_tally_view.cpp
         src/application_menu_wording.cpp
         src/workbench_window_author_mode.cpp
+        src/workbench_window_author_source.cpp
         src/workbench_window_address_feedback.cpp
         src/workbench_window_feedback_response.cpp
         src/feedback_parts.cpp
@@ -149,6 +150,7 @@ add_library(
         src/workbench_strip.cpp
         src/view_picker.cpp
         src/local_changes_panel.cpp
+        src/author_source_line.cpp
         src/document_tab_strip.cpp
         src/native_window_chrome.cpp
         src/resize_handle_cursor.cpp

@@ -471,7 +471,21 @@ namespace bpr::app {
 		[[nodiscard]] auto               change_facts() const -> core::change_run_facts;
 		std::unique_ptr<worker_executor> CommitAgentLane;
 		void                             follow_author_state(const application::local_draft_workbench_projection& aProjection);
-		folder_chooser                   Chooser;
+		/// [[BPR-2674]]. The window's Refresh on a local draft: the worktree
+		/// is read and captured, and GitHub's branch read again.
+		void refresh_sources();
+		/// [[BPR-2674]]. Files' file, in a pull request's worktree: the
+		/// worktree's host reads it against the merge base, from the disk.
+		void open_on_disk(const std::string& aPath);
+		/// [[BPR-2674]]. The author came back to the application, after a
+		/// commit made in a terminal perhaps: the worktree is read again, with
+		/// no call to GitHub.
+		void returned();
+		/// [[BPR-2674]]. Hands the draft's host the head the author's own Git
+		/// last read, once that read has settled; the host and the core decide
+		/// whether the captured comparison follows it.
+		void           follow_worktree();
+		folder_chooser Chooser;
 		/// [[BPR-2460]]. Author's worktree for a pull request read from GitHub:
 		/// reads on the workbench's effect lane, the author's Git on its own.
 		std::unique_ptr<application::author_worktree_host> Worktrees;
@@ -507,6 +521,8 @@ namespace bpr::app {
 		/// desktop goes first, so a window outliving the desktop does not call
 		/// into a deleted controller.
 		QMetaObject::Connection FindPanelGone;
+		/// [[BPR-2674]]. The application came to the front again.
+		QMetaObject::Connection Returned;
 		bool                    BringForward = false;
 		bool                    Closing      = false;
 	};

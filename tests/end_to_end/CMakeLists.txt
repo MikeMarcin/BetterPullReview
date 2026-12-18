@@ -5750,6 +5750,36 @@ if(TARGET Git::Git)
             set_property(TEST application_local_draft_author_desktop_public_path_macos_style APPEND PROPERTY ENVIRONMENT "${bpr_fixture_shell_environment}")
         endif()
     endif()
+    # [[BPR-2674]]. Author's diff shows the current source and says what it
+    # compares: a commit and push from a pull request's worktree are followed
+    # with no press, the window's Refresh reads the worktree, the Edit view
+    # and the diff agree on the after side, and GitHub ahead of the branch is
+    # flagged with Fetch and Update. A real worktree and a local bare
+    # repository standing in for GitHub; no agent runs.
+    bpr_add_executable(test_author_source_desktop_public_path author_source_desktop_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    target_link_libraries(test_author_source_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_author_source_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_author_source_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_author_source_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_author_source_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_author_source_desktop_public_path)
+    bpr_add_network_isolated_test(NAME application_author_source_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_author_source_desktop_public_path --git "$<TARGET_FILE:Git::Git>")
+    set_tests_properties(application_author_source_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/author-source-desktop"
+        PASS_REGULAR_EXPRESSION "author-source-desktop-public-path:(pass|skipped)"
+        TIMEOUT 240)
+    # The looks the owner judges reach their state under `--check`.
+    foreach(look IN ITEMS current behind github-ahead)
+        bpr_add_network_isolated_test(NAME application_author_source_look_${look} WINDOWS_UNCONTAINED
+            COMMAND test_author_source_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --look "${look}" --check)
+        set_tests_properties(application_author_source_look_${look} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            PASS_REGULAR_EXPRESSION "ATTENDED_SOURCE_${look}"
+            TIMEOUT 240)
+    endforeach()
     # RFC-BPR-0110 ([[BPR-2026]], [[BPR-2027]]). The Description and Tour
     # areas through the same window and composition, with a scripted agent.
     bpr_add_executable(test_local_draft_tour_desktop_public_path local_draft_tour_desktop_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")

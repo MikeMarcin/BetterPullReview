@@ -289,6 +289,57 @@ network, and then reads the pull request's branch on GitHub once
 sends nothing; Push still runs only on the author's press. A local draft with
 no pull request yet is still read from GitHub only on Check Again or Push.
 
+### Owner report, 2026-12-18: Author's diff follows the worktree and says what it compares
+
+The owner, of Author on their own pull request's worktree: "I am currently
+looking at the diff of a file and it doesn't match what's on GitHub. It
+matches an earlier commit and refreshing doesn't seem to update what I'm
+seeing in the app." The changes had been committed and pushed from that
+worktree, and the Edit view showed them. The diff was the draft's captured
+comparison (RFC-BPR-0108), read from the draft store. Only the candidate
+menu's own Refresh captured another: not the window's Refresh, which read
+GitHub's pull request alone, and not a commit, a push or Fetch and Update.
+Nothing on the diff said which commit it showed. [[BPR-2674]] changes this:
+
+- **A pull request's worktree is followed.** For a draft associated with or
+  linked to a pull request, each read of its worktree that finds the branch's
+  head moved captures a successor without a press and keeps the file in
+  front. `core::decide_candidate_follow` decides it. A working file the
+  author selected, an agent question under way, or a history operation's
+  result waiting for its Refresh holds the capture as an offer instead, so
+  none is moved under the author. A local draft with no pull request keeps
+  RFC-BPR-0108's rule: it is offered Refresh.
+- **Files shows the file on disk there.** In a pull request's worktree a file
+  picked in Files is compared against the branch's merge base with the file
+  on disk on the right (`core::decide_author_diff`), the same bytes the Edit
+  view reads. The diff and Edit therefore show the same after side, committed
+  or not, and a draft that already keeps its 32 captures still shows the
+  current file. Picking a file there makes Whole PR the comparison picked in
+  This update.
+- **The worktree is read when it may have changed.** The window's Refresh, on
+  a local draft, reads the worktree and GitHub's branch and captures what the
+  worktree now proposes; with no pull request read it is offered for the
+  draft alone. Coming back to the application reads the worktree, with no
+  call to GitHub. A Refresh that finds nothing new captures nothing.
+- **The diff says what it compares.** One line over Author's code names both
+  sides by commit ("Local branch at abc1234 against its merge base with main,
+  9f8e7d6." or "Files on disk, over local branch abc1234, against…") and
+  where GitHub's head stands ("GitHub head def5678 is the same commit.").
+  It takes the status bar's amber and offers one action when something
+  differs: Refresh when a capture is behind its branch, Fetch and Update
+  ([[BPR-2664]]) when GitHub's head has commits the branch lacks or is a
+  commit this worktree does not hold yet ("GitHub head def5678 is not in
+  this worktree yet."). A capture that cannot be replaced because the draft
+  is full says so. `core::decide_author_source` decides every word.
+- **The status line does not contradict it.** Under the code, "Up to date"
+  is said only when nothing is left to commit, push, capture or fetch
+  (`core::decide_author_standing`); while the capture is behind its branch
+  or the branch lacks GitHub's head, the status line claims nothing.
+
+Not changed: the 32-capture ceiling and RFC-BPR-0108 AC07 (a full draft
+refuses a new capture and evicts nothing). A file the draft opens by itself
+is its captured comparison until the author picks a file in Files.
+
 ## Acceptance criteria
 
 - **AC01:** With selected uncommitted files, Commit… makes one commit on the draft's branch holding exactly those files' captured content, recorded with the author's Git identity and signing configuration and after the repository's commit hooks ran, and every other staged or unstaged change is as it was before.

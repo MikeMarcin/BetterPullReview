@@ -264,7 +264,15 @@ namespace bpr::app {
 				},
 		});
 		View->set_dispatch({
-			.OpenFile      = [this](const std::string& aPath) { Host->open_file(aPath); },
+			.OpenFile      = [this](const std::string& aPath) {
+				Host->open_file(aPath);
+				// [[BPR-2674]]. A pull request's worktree compares itself:
+				// the same file against its merge base, from the disk. That
+				// read replaces the Edit view's file, so unsaved edits are
+				// asked about first (RFC-BPR-0113 AC05).
+				if (View->settle_unsaved_edits(aPath, [this, aPath] { open_on_disk(aPath); })) {
+					open_on_disk(aPath);
+				} },
 			.Include       = [this](const std::string& aPath, const bool aIncluded) { Host->include(aPath, aIncluded); },
 			.Refresh       = [this] { Host->refresh(); },
 			.ShowCandidate = [this](const std::uint64_t aOrdinal) { Host->show_candidate(aOrdinal); },
@@ -320,6 +328,16 @@ namespace bpr::app {
 		// RFC-BPR-0113 AC05. Closing the window or quitting asks first about
 		// the Edit view's unsaved edits.
 		Window.set_leave_guard([this](std::function<void()> aThen) { return Closing || View == nullptr || View->settle_unsaved_edits({ }, std::move(aThen)); });
+		// [[BPR-2674]]. The window's Refresh, on a local draft, reads its
+		// worktree and GitHub's branch again.
+		Window.set_local_refresh_dispatch([this] { refresh_sources(); });
+		if (auto* const application = qobject_cast<QGuiApplication*>(QCoreApplication::instance()); application != nullptr) {
+			Returned = QObject::connect(application, &QGuiApplication::applicationStateChanged, &Window, [this](const Qt::ApplicationState aState) {
+				if (aState == Qt::ApplicationActive) {
+					returned();
+				}
+			});
+		}
 		// [[BPR-2460]]. Author's worktree for a pull request read from GitHub.
 		// Choose Worktree… stood in the Workflow tab wired to nothing: the
 		// window's chooser was never set by any composition. Its gestures go
@@ -375,6 +393,7 @@ namespace bpr::app {
 		// session does) would otherwise run the panel's destroyed handler on
 		// Find once it is gone: an access violation on Windows.
 		QObject::disconnect(FindPanelGone);
+		QObject::disconnect(Returned);
 		shutdown();
 	}
 
@@ -443,6 +462,65 @@ namespace bpr::app {
 			TourEditInFlight = false;
 			flush_tour_edits();
 		}
+		// [[BPR-2674]]. A question or a read that held the worktree's
+		// following back has ended.
+		follow_worktree();
+	}
+
+	void local_draft_desktop::refresh_sources()
+	{
+		if (Closing || !tour_shown()) {
+			return;
+		}
+		// The author's own Refresh: the worktree is read and what it proposes
+		// is captured (RFC-BPR-0108's accepted refresh), and GitHub's branch
+		// is read again through the author's Git. Nothing is written to
+		// either.
+		Host->refresh();
+		const auto& changes = Changes->projection();
+		if (changes.Active && (changes.Running == application::local_changes_operation::none || changes.Running == application::local_changes_operation::reading)) {
+			Changes->check_again();
+		}
+	}
+
+	void local_draft_desktop::open_on_disk(const std::string& aPath)
+	{
+		const auto& draft = View->projection().Draft;
+		if (Closing || aPath.empty() || !draft || !core::draft_on_github(*draft) || !Changes->projection().Active) {
+			return;
+		}
+		Changes->open_file_in(core::local_comparison::whole_pull_request, aPath);
+	}
+
+	void local_draft_desktop::returned()
+	{
+		if (Closing || View == nullptr || !tour_shown()) {
+			return;
+		}
+		// Only a settled worktree of a draft in front, with no run changing
+		// it: the read is the author's Git reading its own files.
+		const auto& changes = Changes->projection();
+		if (changes.Active && changes.Observed && changes.Running == application::local_changes_operation::none && !application::running(ChangeRuns->projection())) {
+			Changes->refresh();
+		}
+	}
+
+	void local_draft_desktop::follow_worktree()
+	{
+		if (Closing || View == nullptr || !tour_shown()) {
+			return;
+		}
+		// Only what the author's own Git read, settled: not while it writes,
+		// not while a change run is changing the worktree, and not while the
+		// draft is asked or read. Each of those ends in a projection, which
+		// comes here again.
+		const auto& changes = Changes->projection();
+		const auto& draft   = View->projection();
+		if (!changes.Active || !changes.Observed || changes.Running != application::local_changes_operation::none || !changes.Excluded.empty() || application::running(ChangeRuns->projection())
+			|| draft.Busy || draft.Asking || !draft.Draft || changes.Subject.Worktree != draft.Draft->Worktree.Location) {
+			return;
+		}
+		Host->follow(changes.Status.Head);
 	}
 
 	auto local_draft_desktop::tour_shown() const -> bool
@@ -1892,6 +1970,10 @@ namespace bpr::app {
 					Host->observe_saved(aProjection.Saved);
 				}
 			}
+			// [[BPR-2674]]. A commit, a push, a fetch or a commit made in a
+			// terminal moved the branch: the draft's captured comparison is
+			// read against it, so the diff is not left at an earlier commit.
+			follow_worktree();
 		}
 	}
 
@@ -2234,6 +2316,7 @@ namespace bpr::app {
 			Window.set_local_draft_entry_dispatch({ }, { });
 			Window.set_author_worktree_dispatch({ });
 			Window.set_leave_guard({ });
+			Window.set_local_refresh_dispatch({ });
 		}
 		if (Worktrees) {
 			Worktrees->shutdown();

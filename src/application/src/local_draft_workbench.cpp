@@ -4,6 +4,7 @@
 #include "bpr/application/babysat_feedback.hpp"
 #include "bpr/application/babysitting_host.hpp"
 #include "bpr/core/agent_grant.hpp"
+#include "bpr/core/author_source.hpp"
 #include "bpr/core/babysat_author_preparation.hpp"
 #include "bpr/core/diff_compute.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
@@ -1246,14 +1247,62 @@ namespace bpr::application {
 				});
 		}
 
-		void refresh()
+		/// [[BPR-2674]]. The worktree was read again by the author's own Git,
+		/// at `aHead`. A head the latest capture is not at is read here once,
+		/// and the core decides whether it is captured or offered.
+		void follow(const std::optional<core::git_commit_oid>& aHead)
+		{
+			const auto* const latest = Projection.Draft ? core::latest_candidate(*Projection.Draft) : nullptr;
+			if (latest == nullptr || !aHead || Projection.Stage != local_draft_stage::open || Projection.WorktreeMissing) {
+				return;
+			}
+			// A question with an agent, or another read of this draft, ends
+			// first; whoever saw it end asks again.
+			// A history operation's result waits for the author's own Refresh,
+			// which records it against the head it replaced ([[BPR-2070]]).
+			if (Projection.Asking || Projection.Busy || PendingHistory) {
+				return;
+			}
+			const auto key = std::pair{ latest->Ordinal, *aHead };
+			if ((*aHead == latest->Head && !Followed) || Followed == std::optional{ key }) {
+				return;
+			}
+			// Back at the capture's head (a commit undone): read once more,
+			// so the offer goes, and then nothing until the head moves again.
+			Followed = *aHead == latest->Head ? std::nullopt : std::optional{ key };
+			refresh(false);
+		}
+
+		void refresh(const bool aPressed = true)
 		{
 			if (!Projection.Draft) {
 				return;
 			}
+			// One read at a time: the author's press waits for a read that
+			// follows the worktree, so neither finds the draft moved by the other.
+			const auto following = Following == std::optional{ Generation };
+			if (following) {
+				if (aPressed) {
+					PressedWaiting = Generation;
+				}
+				return;
+			}
+			if (!aPressed) {
+				Following = Generation;
+			}
+			struct refreshed
+			{
+				local_draft_open_result Result;
+				/// A successor was captured and stored.
+				bool Captured = false;
+			};
+			// The file in front stays in front across a successor that still changes it.
+			auto shownPath = Projection.File ? Projection.File->Path : std::string{ };
 			run(
-				[draft = *Projection.Draft, included = Projection.Included, history = std::exchange(PendingHistory, std::nullopt)](implementation& aSelf, const std::stop_token aStop) -> local_draft_open_result {
-					auto  result = local_draft_open_result{ .Outcome = local_draft_open_outcome::resumed, .Draft = draft };
+				[draft = *Projection.Draft, included = Projection.Included, history = aPressed ? std::exchange(PendingHistory, std::nullopt) : PendingHistory, engaged = Projection.Asking,
+				 aPressed](implementation& aSelf, const std::stop_token aStop) -> refreshed {
+					auto  out    = refreshed{ .Result = local_draft_open_result{ .Outcome = local_draft_open_outcome::resumed, .Draft = draft } };
+					auto& result = out.Result;
 					auto  reader = aSelf.git(aStop);
 					auto* stored = aSelf.store();
 					if (!reader || stored == nullptr) {
@@ -1261,28 +1310,43 @@ namespace bpr::application {
 						if (!reader) {
 							result.Discovery.Git = reader.error();
 						}
-						return result;
+						return out;
 					}
 					auto discovered = discover_local_draft(aSelf.Source, **reader, draft.Worktree.Location, draft.Target, aStop);
 					if (!discovered) {
 						result.Discovery.Root.Location = draft.Worktree.Location;
 						result.Recovery                = recovery_for(discovered.error());
-						return result;
+						return out;
 					}
 					result.Discovery = std::move(*discovered);
 					// Another branch, worktree or location records nothing.
 					if (core::match_worktree(draft, result.Discovery.Root, result.Discovery.Branch) != core::worktree_match::same) {
-						return result;
+						return out;
 					}
 					result.Recovery = recovery_for(result.Discovery);
 					if (result.Recovery != local_draft_recovery::none) {
-						return result;
+						return out;
 					}
-					const auto kept    = still_listed(included, result.Discovery.Working);
-					auto       capture = capture_local_draft(aSelf.Source, **reader, result.Discovery, kept, aSelf.Now(), aStop);
+					const auto kept = still_listed(included, result.Discovery.Working);
+					// [[BPR-2674]]. The core decides whether this read is
+					// captured: the author's Refresh always, a pull request's
+					// worktree without a press, and otherwise it is offered.
+					const auto* const latest = core::latest_candidate(draft);
+					const auto        follow = core::decide_candidate_follow({ .OnGitHub        = core::draft_on_github(draft),
+																			   .SameWorktree    = true,
+																			   .Differs         = latest == nullptr || differs(*latest, result.Discovery, kept),
+																			   .WorkingSelected = !kept.empty(),
+																			   .Engaged         = engaged,
+																			   .Pressed         = aPressed });
+					// A press with nothing new to capture keeps what it has: the
+					// window's Refresh is pressed often, and a draft holds few captures.
+					if (follow != core::candidate_follow::capture && !(aPressed && history)) {
+						return out;
+					}
+					auto capture = capture_local_draft(aSelf.Source, **reader, result.Discovery, kept, aSelf.Now(), aStop);
 					if (!capture) {
 						result.Capture = capture.error();
-						return result;
+						return out;
 					}
 					// The author may have selected working files since the run.
 					// Explicit additions always belong to a successor.
@@ -1295,7 +1359,7 @@ namespace bpr::application {
 						if (next.error() == core::draft_refusal::candidates_full) {
 							result.Store = local_draft_store_error{ .Failure = local_draft_store_failure::full, .Used = draft.Candidates.size(), .Limit = core::maximum_local_draft_candidates };
 						}
-						return result;
+						return out;
 					}
 					// RFC-BPR-0110: every stop's lines on the successor, from its
 					// captured bytes; the stops' own bindings never move.
@@ -1312,13 +1376,40 @@ namespace bpr::application {
 						if (auto current = stored->find(draft.Id)) {
 							result.Draft = std::move(*current);
 						}
-						return result;
+						return out;
 					}
 					result.Draft = std::move(*next);
-					return result;
+					out.Captured = true;
+					return out;
 				},
-				[](implementation& aSelf, local_draft_open_result aResult) {
-					auto& view     = aSelf.Projection;
+				[aPressed, front = std::move(shownPath)](implementation& aSelf, refreshed aDone) {
+					auto& aResult = aDone.Result;
+					auto& view    = aSelf.Projection;
+					if (!aPressed) {
+						aSelf.Following.reset();
+					}
+					// A read that captured nothing and was not the author's
+					// press leaves the draft, the capture shown and the
+					// selection as they are: only the observation moves.
+					if (!aPressed && !aDone.Captured) {
+						if (view.Draft && aResult.Draft && view.Draft->Id == aResult.Draft->Id && aResult.Discovery.Root.Repository) {
+							view.Git = aResult.Discovery.Git;
+							aSelf.observe(std::move(aResult.Discovery));
+							view.Included = still_listed(view.Included, view.Working);
+							aSelf.update_refresh();
+						}
+						aSelf.publish();
+						if (std::exchange(aSelf.PressedWaiting, std::nullopt) == std::optional{ aSelf.Generation }) {
+							aSelf.refresh(true);
+						}
+						return;
+					}
+					if (aDone.Captured) {
+						aSelf.PendingHistory.reset();
+						aSelf.Followed.reset();
+					}
+					// A press that waited for this read is answered by it.
+					aSelf.PressedWaiting.reset();
 					view.Reread    = aResult.Store && aResult.Store->Failure == local_draft_store_failure::stale;
 					view.Store     = aResult.Store;
 					view.Capture   = aResult.Capture;
@@ -1338,7 +1429,15 @@ namespace bpr::application {
 					}
 					aSelf.publish();
 					if (!view.File) {
-						aSelf.open_first_file();
+						// [[BPR-2674]]. The file that was in front, when the
+						// successor still changes it: an open diff is read
+						// again where the author is, not swapped for the first.
+						const auto still = latest != nullptr && !front.empty() && std::ranges::find(latest->Changes, front, &core::draft_path_change::Path) != latest->Changes.end();
+						if (still) {
+							aSelf.open_file(front);
+						} else {
+							aSelf.open_first_file();
+						}
 					}
 					aSelf.refresh_home();
 				});
@@ -2430,7 +2529,14 @@ namespace bpr::application {
 		local_draft_home_projection          Home;
 		std::optional<local_draft_discovery> Discovery;
 		std::optional<core::history_result>  PendingHistory;
-		std::uint64_t                        Generation = 0;
+		/// [[BPR-2674]]. The capture and the head the worktree was last read
+		/// for without a press, so one head is read once.
+		std::optional<std::pair<std::uint64_t, core::git_commit_oid>> Followed;
+		/// The generation whose following read is in flight, and the one the
+		/// author pressed Refresh in while it was.
+		std::optional<std::uint64_t> Following;
+		std::optional<std::uint64_t> PressedWaiting;
+		std::uint64_t                Generation = 0;
 		/// [[BPR-2629]]. The candidate `Publishing`'s read of GitHub was about, by ordinal.
 		std::uint64_t              CheckedCandidate = 0U;
 		std::atomic<std::uint64_t> Pending{ 0U };
@@ -2491,6 +2597,11 @@ namespace bpr::application {
 	void local_draft_workbench::refresh()
 	{
 		Implementation->refresh();
+	}
+
+	void local_draft_workbench::follow(const std::optional<core::git_commit_oid>& aHead)
+	{
+		Implementation->follow(aHead);
 	}
 
 	void local_draft_workbench::show_candidate(const std::uint64_t aOrdinal)
