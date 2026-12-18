@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2688"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Cmd+Q does not quit after answering in the feedback report",
+  "created": "2026-12-18T21:06:56.319457+00:00",
+  "base": "4ec8f5b26c9b95950bdca6fabd9b28528ffdd737"
+}

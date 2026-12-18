@@ -210,3 +210,9 @@ Built with the dev preset through the jobserver on macOS, after merging main
 - What the host says of a fix run reaches the report when the draft or a
   change run is presented, not on every change to the worktree's status, so
   the line can be one presentation behind.
+
+## Owner verdict
+
+Attended session `632d740f7b9af64c7f6659b45dca663d` (state `~/.mask/attended-review/owner-review-20261218-bpr2683-feedback-implement-v001`), handed back 2026-12-18. All three questions were accepted: `implement-1-enabled`, `implement-2-reason` and `implement-3-return`. The host is stopped and the frozen root removed.
+
+The owner added a note on `implement-3-return`: "May just be a frozen build quirk but cmd+q wasnt closing the app anymore." Follow-up: BPR-2688.
