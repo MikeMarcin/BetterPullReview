@@ -185,7 +185,10 @@ namespace bpr::app {
 									  follow_up_conversation(identity, Window->conversation_panel()->cards()->field_text(identity).value_or(QString{ })); },
 							  });
 		attach_agent_queue();
-		Window->agent_tab()->set_availability_observer([this](const bool aSettled) { observe_ask_queue(aSettled); });
+		Window->agent_tab()->set_availability_observer([this](const bool aSettled) {
+			observe_ask_queue(aSettled);
+			observe_placement_agent_readiness();
+		});
 		auto* const tab = Window->agent_tab();
 		// RFC-BPR-0126 ([[BPR-2151]]). The pending list's controls, on the
 		// session's one queue.
