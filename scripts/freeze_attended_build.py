@@ -1077,10 +1077,11 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
         return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
                 "argument": "--prompt-check", "opens": "on the import preview with two changes and five refusals"}
     if preparation == "source":
-        # [[BPR-2674]]. Author on a changed file, under the line that names
-        # what the diff compares. The course starts no agent.
+        # [[BPR-2674]], [[BPR-2677]]. Author on a changed file, with the
+        # notice over its diff when it is not current. The course starts no
+        # agent.
         return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
-                "argument": "--look", "opens": "in Author on a changed file, under the line that names what the diff compares"}
+                "argument": "--look", "opens": "in Author on a changed file, with the notice over its diff when it is not current"}
     return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
             "argument": "--attended-preparation" if preparation in ("preparation", "feedback", "reviewed") else "--attended-history" if history else "--attended-response",
             "opens": "on the reviewed pull request" if preparation == "reviewed" else "on the prepared answer" if preparation == "preparation" else "on the branch history report" if history else "in Author on Feedback"}
