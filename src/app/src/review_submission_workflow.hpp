@@ -339,6 +339,7 @@ namespace bpr::app {
 		/// left it there.
 		std::optional<application::staged_leftover_review> Leftover;
 		std::optional<core::leftover_review_choice>        Settling;
+		bool                                               SettlingStopped = false;
 		std::optional<core::leftover_review_attempt>       LeftoverAttempt;
 	};
 	/// PR-level replies share the existing witnessed publication host and journal.

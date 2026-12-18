@@ -95,17 +95,19 @@ namespace {
 	{
 		using choice         = leftover_review_choice;
 		using outcome        = leftover_review_outcome;
-		const auto submitted = decide_leftover_outcome({ choice::submit, outcome::submitted }, true);
+		const auto submitted = decide_leftover_outcome({ choice::submit, outcome::submitted }, leftover_publication::current);
 		expect(submitted.Publish && submitted.Status == "Your review is submitted. Publishing the tour.", "a submitted review lets the publication go on at once");
-		const auto discarded = decide_leftover_outcome({ choice::discard, outcome::discarded }, true);
+		const auto discarded = decide_leftover_outcome({ choice::discard, outcome::discarded }, leftover_publication::current);
 		expect(discarded.Publish && discarded.Status == "Your unsent review is discarded. Publishing the tour.", "so does a discarded one");
-		const auto gone = decide_leftover_outcome({ choice::discard, outcome::gone }, true);
+		const auto gone = decide_leftover_outcome({ choice::discard, outcome::gone }, leftover_publication::current);
 		expect(gone.Publish && has(gone.Status, "no longer on GitHub"), "a review finished elsewhere meanwhile is out of the way too");
-		const auto stale = decide_leftover_outcome({ choice::submit, outcome::submitted }, false);
+		const auto stale = decide_leftover_outcome({ choice::submit, outcome::submitted }, leftover_publication::changed);
 		expect(!stale.Publish && stale.Status == "Your review is submitted. The tour changed meanwhile: preview it again to publish.", "a tour edited meanwhile is previewed again, never published unseen");
+		const auto halted = decide_leftover_outcome({ choice::discard, outcome::discarded }, leftover_publication::stopped);
+		expect(!halted.Publish && halted.Status == "Your unsent review is discarded. You stopped before the tour was sent: preview it again to publish.", "a Stop that came too late for the review still keeps the tour from being sent");
 		for (const auto failed : { outcome::changed, outcome::refused, outcome::unknown, outcome::unavailable, outcome::stopped }) {
 			for (const auto chosen : { choice::submit, choice::discard }) {
-				const auto step   = decide_leftover_outcome({ chosen, failed }, true);
+				const auto step   = decide_leftover_outcome({ chosen, failed }, leftover_publication::current);
 				const auto notice = decide_leftover_review({ .Comments = 2U }, leftover_review_attempt{ chosen, failed });
 				expect(!step.Publish && !step.Status.empty(), "an attempt that left the review there publishes nothing");
 				expect(notice.Why.starts_with(step.Status) && has(notice.Why, "It holds 2 comments") && notice.Offers.size() == 3U, "the banner returns, saying first what happened, with the same choices");

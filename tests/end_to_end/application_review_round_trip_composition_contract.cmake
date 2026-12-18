@@ -5066,7 +5066,8 @@ function(bpr_verify_app_source_tree app_source_root)
     # serialized operation, one terminal. On that terminal it asks the core
     # (decide_leftover_outcome) and, when the previewed plan is still the
     # tour's, sends that plan through the unchanged publish path with a new
-    # grant (send_publication, the tail dispatch already ran). The session
+    # grant (send_publication, the tail dispatch already ran); a Stop pressed
+    # while the review was dealt with sends nothing more. The session
     # sends one request of the existing closed catalog (submit_comment with
     # the review's own summary, or discard_pending) after reading that the
     # review is still the one shown; no journal row, provider, credential or
@@ -5078,7 +5079,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # discard or submit a check takes that way through the banner's buttons).
     # The other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "abac209251773c35e14be73b8389591e1bb33ff985009924922fc64ca71eed5d"
+        "25fd53b04ff5becf9d165c592ffca80602449133a81ccabef4cec6ff469aca4d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

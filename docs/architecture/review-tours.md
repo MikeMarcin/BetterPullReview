@@ -916,7 +916,10 @@ deletes it only when the author says so.
 - **Composition.** `review_tour_publication_workflow` keeps the leftover
   review, the attempt that last failed and the choice under way; on a
   terminal it asks the core and, when the previewed plan is still the
-  tour's, sends that same plan with a new grant (`send_publication`).
+  tour's, sends that same plan with a new grant (`send_publication`). Stop
+  pressed while the review is dealt with holds the tour back even when it
+  came too late for the review (`leftover_publication::stopped`): the status
+  line says what happened to the review and asks for a new preview.
 - **Qt.** The banner shows the core's lines and one button for each offer,
   wrapping in a narrow tab. Discard opens `destructive_question`
   (`tourDiscardPendingConfirmation`, Cancel under the keyboard); a banner

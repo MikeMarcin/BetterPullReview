@@ -152,7 +152,7 @@ namespace bpr::core {
 				 .Status = "The tour is published straight after." };
 	}
 
-	auto decide_leftover_outcome(const leftover_review_attempt aAttempt, const bool aPlanCurrent) -> leftover_review_step
+	auto decide_leftover_outcome(const leftover_review_attempt aAttempt, const leftover_publication aPublication) -> leftover_review_step
 	{
 		auto done = std::string{ };
 		switch (aAttempt.Outcome) {
@@ -166,6 +166,11 @@ namespace bpr::core {
 		case leftover_review_outcome::stopped:
 			return { .Publish = false, .Status = said_of(aAttempt) };
 		}
-		return { .Publish = aPlanCurrent, .Status = done + (aPlanCurrent ? " Publishing the tour." : " The tour changed meanwhile: preview it again to publish.") };
+		switch (aPublication) {
+		case leftover_publication::current: return { .Publish = true, .Status = done + " Publishing the tour." };
+		case leftover_publication::changed: return { .Publish = false, .Status = done + " The tour changed meanwhile: preview it again to publish." };
+		case leftover_publication::stopped: break;
+		}
+		return { .Publish = false, .Status = done + " You stopped before the tour was sent: preview it again to publish." };
 	}
 }

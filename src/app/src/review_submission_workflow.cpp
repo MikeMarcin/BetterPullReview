@@ -1331,8 +1331,9 @@ namespace bpr::app {
 			if (Context) {
 				Host->cancel(*Context);
 			}
-			Status    = Settling ? "Stopping." : "Stopping. Confirmed receipts are retained; check status before Resume.";
-			Previewed = false;
+			Status          = Settling ? "Stopping." : "Stopping. Confirmed receipts are retained; check status before Resume.";
+			SettlingStopped = Settling.has_value();
+			Previewed       = false;
 			present();
 			return;
 		}
@@ -1432,8 +1433,9 @@ namespace bpr::app {
 			present();
 			return;
 		}
-		Settling = aChoice;
-		Status   = core::leftover_review_working(aChoice).Status;
+		Settling        = aChoice;
+		SettlingStopped = false;
+		Status          = core::leftover_review_working(aChoice).Status;
 		present();
 	}
 	void review_tour_publication_workflow::publish(const application::review_submission_host_terminal& aTerminal)
@@ -1452,7 +1454,10 @@ namespace bpr::app {
 			Settling.reset();
 			const auto attempt = core::leftover_review_attempt{ settled->Choice, settled->Outcome };
 			const auto current = Plan && !Record && Binding && *Plan->Submission.LiveBinding == *Binding && Draft.Draft && Plan->Generation == Draft.Draft->Revision;
-			const auto step    = core::decide_leftover_outcome(attempt, current);
+			// A Stop that came too late for the review still stops the tour.
+			const auto stopped = std::exchange(SettlingStopped, false);
+			const auto step    = core::decide_leftover_outcome(attempt, stopped ? core::leftover_publication::stopped : current ? core::leftover_publication::current
+																																: core::leftover_publication::changed);
 			Status             = step.Status;
 			using outcome      = core::leftover_review_outcome;
 			if (settled->Outcome == outcome::submitted || settled->Outcome == outcome::discarded || settled->Outcome == outcome::gone) {

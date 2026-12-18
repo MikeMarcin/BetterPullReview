@@ -145,11 +145,20 @@ namespace bpr::core {
 		std::string Status;
 		auto        operator==(const leftover_review_step&) const -> bool = default;
 	};
+	/// \brief Where the previewed publication stands when an attempt ends.
+	enum class leftover_publication : std::uint8_t {
+		/// The previewed plan is still the tour's.
+		current,
+		/// The tour changed while the review was dealt with.
+		changed,
+		/// The author pressed Stop while the review was dealt with.
+		stopped,
+	};
 	/// \brief After `aAttempt`: the publication goes on when the review is out
-	/// of the way and `aPlanCurrent` says the previewed plan is still the
-	/// tour's; with the review gone and the plan stale it asks for a new
-	/// preview; otherwise the banner returns.
-	[[nodiscard]] auto decide_leftover_outcome(leftover_review_attempt aAttempt, bool aPlanCurrent) -> leftover_review_step;
+	/// of the way and the previewed plan is `current`; with the review gone
+	/// and the plan changed, or the author having stopped, it asks for a new
+	/// preview and sends nothing; otherwise the banner returns.
+	[[nodiscard]] auto decide_leftover_outcome(leftover_review_attempt aAttempt, leftover_publication aPublication) -> leftover_review_step;
 }
 
 #endif
