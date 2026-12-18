@@ -2,13 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2663"
 title: "The address-feedback fix run is a session in the chats drawer"
-status: "In Progress"
+status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"design","reservation":"docs/issues/_reservations/BPR-2663--BPR-2663--09e4796340b4.json","found_by":"owner, 2026-12-17: \"When we actually go to address feedback with the agent it seems like I have no visibility into what it's doing. This should start a session in the chats drawer so I can follow the transcript.\"","related_cards":["BPR-2109","BPR-2572","BPR-2634","BPR-2639","BPR-2642","BPR-2643","BPR-2653"],"related_rfcs":["RFC-BPR-0145","RFC-BPR-0123","RFC-BPR-0122","RFC-BPR-0115"],"frontend_design":"frontend-design:frontend-design loaded before the session's row and chat were designed"}
-acceptance: []
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "670cf29b2", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_change_session_chat$'", "detail": "Passes: the session's turns from the kept runs, the live turn while a run goes, a kept run not shown twice, other conversations left out, the bound on a long question, the row's facts and which run reveals it."}}, {"criterion": "AC2", "outcome": "pass", "revision": "670cf29b2", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_feedback_fix_desktop_public_path$'", "detail": "Passes through the real composition with the Fixture agent: Implement opens the Changes session in the drawer beside the report with its live turn, Stop and the agent's activity; the ended run is one turn with the agent's account and is kept; Close lists the session as a row that opens it again; an item's Fix is its second turn and brings it in front again."}}, {"criterion": "AC3", "outcome": "pass", "revision": "10622bc08", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_drawer_surfaces_fit_scale_(100|125|200)$'", "detail": "Passes at 100, 125 and 200 percent: the session running, reading, ended, kept, as a row, recording and cleared never pans the drawer and every control is whole at each width."}}, {"criterion": "AC4", "outcome": "pass", "revision": "10622bc08", "evidence": {"kind": "command", "command": "cmake --build --preset dev --target coding-format-check; python3 _coding-standard/scripts/tidy.py --build-dir build/dev --paths <changed sources>; python3 scripts/verify_documentation.py --root .", "detail": "Format check passes with clang-format 22; clang-tidy passes on the changed sources (its one warning, local_draft_change_host.cpp's TargetTip conversion, is on a line from f30d1dd73 this card did not write); DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2663: The address-feedback fix run is a session in the chats drawer
