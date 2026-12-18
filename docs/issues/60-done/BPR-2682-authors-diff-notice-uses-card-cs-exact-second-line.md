@@ -77,3 +77,7 @@ At this card's commit, built with the dev preset through the jobserver:
 - The owner's judgement. An attended look asks one Accept/Reject question
   for each of behind and GitHub ahead.
 - Windows and Linux: nothing was built or run there.
+
+## Owner verdict
+
+Attended session `fa49198df4f85ad43c78981091e05a79` (state `~/.mask/attended-review/owner-review-20261218-bpr2682-author-source-c-words-v001`), handed back 2026-12-18. Both `c-words-1-behind` and `c-words-2-github-ahead` accepted. Host stopped; frozen root removed.
