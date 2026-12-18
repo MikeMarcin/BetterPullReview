@@ -130,3 +130,11 @@ their own.
   agent. The stills are `qt_tour_stop_acceptance_card --render` at
   `017c4bd8f` (it adds More's open menu to the stills; the editor's sources
   are those of `c867fd023`); the references are the owner's screenshots.
+
+## Owner verdict
+
+Attended session `0623f6f8a7e6e19f2d17af4c5290fdd0` (state `~/.mask/attended-review/owner-review-20261218-bpr2687-stop-one-row-v001`), handed back 2026-12-18. Host stopped; frozen root removed.
+
+- `BPR-2687-one-row`: accepted, with a note: "now the trashcan belongs in that right group. And the enhance button should get sized to match the trash button, so all 3 match style." Follow-up: BPR-2690.
+- `BPR-2687-pick-lines-in-more`: accepted.
+- `BPR-2687-link-options-gone`: accepted.
