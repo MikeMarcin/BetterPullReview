@@ -158,6 +158,8 @@ add_library(
         src/author_mode.cpp
         src/author_source.cpp
         src/author_worktree.cpp
+        # [[BPR-2673]]. Revealing a worktree file in the file manager.
+        src/file_manager_reveal.cpp
         src/address_feedback.cpp
         src/feedback_evaluation.cpp
         src/feedback_fix.cpp

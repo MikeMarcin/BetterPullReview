@@ -5,6 +5,7 @@
 #include "bpr/application/appearance_runtime_ports.hpp"
 #include "bpr/application/author_git_port.hpp"
 #include "bpr/application/author_worktree.hpp"
+#include "bpr/application/file_reveal.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_change_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
@@ -393,6 +394,12 @@ namespace bpr::app {
 		application::effect_executor*                    AuthorGitLane = nullptr;
 		std::unique_ptr<application::local_changes_host> Changes;
 		std::filesystem::path                            ConsentFile;
+		/// [[BPR-2673]]. Reveals the author's worktree files in the platform's
+		/// file manager, through the read-only source above; on the
+		/// workbench's effect lane.
+		std::unique_ptr<application::file_manager_port> FileManager;
+		std::unique_ptr<application::file_reveal_host>  Reveals;
+		void                                            reveal(const std::string& aPath);
 		/// RFC-BPR-0115 ([[BPR-2068]]). Change runs in the draft's own
 		/// worktree, and the Edits this worktree answers
 		/// (`agent-worktree-grants.txt`, one `DRAFT AGENT` a line).

@@ -259,6 +259,10 @@ namespace bpr::qt {
 
 		LocalChanges = new local_changes_panel{ Owner };
 		LocalChanges->hide();
+		// [[BPR-2673]]. A listed file's, or folder's, menu offers the reveal.
+		LocalChanges->set_menu_extension([this](QMenu& aMenu, const std::string& aPath, const bool aDeleted) {
+			static_cast<void>(add_reveal_action(aMenu, aPath, QStringLiteral("localChangesReveal"), aDeleted));
+		});
 
 		// The Edit view's page: the file's name, Save, and the editor.
 		EditPage = new QWidget{ Owner };
@@ -302,6 +306,20 @@ namespace bpr::qt {
 		// float over the text as the pane's Find does.
 		Editor->set_line_numbers({ }, { });
 		EditFind = new editor_find{ *Editor, *EditPage, QStringLiteral("file") };
+		// [[BPR-2675]]. The owner, 2026-12-18: "any change to the file seems
+		// to break syntax highlighting for changed lines." The editor carries
+		// a line's colours across an edit at once; once typing pauses, the
+		// edited text is classified again, through the host, and adopted only
+		// while it is still the text shown.
+		EditSyntaxPause = new QTimer{ this };
+		EditSyntaxPause->setObjectName(QStringLiteral("localDraftEditSyntaxPause"));
+		EditSyntaxPause->setSingleShot(true);
+		EditSyntaxPause->setInterval(edit_syntax_pause_ms);
+		connect(EditSyntaxPause, &QTimer::timeout, this, [this] {
+			if (EditSyntaxDispatch && !EditPath.empty() && !Editor->read_only()) {
+				EditSyntaxDispatch(EditPath, Editor->text());
+			}
+		});
 		EditPage->hide();
 
 		// The Notes tab's page. RFC-BPR-0127 ([[BPR-2161]]): its notes are
@@ -638,11 +656,18 @@ namespace bpr::qt {
 
 	void local_draft_parts::adopt_edit_syntax(const std::string& aDocument, application::shared_token_spans aSpans)
 	{
-		if (!aSpans || EditDirty || edit_document() != aDocument) {
+		// [[BPR-2675]]. Before, only the text read from disk was coloured, so
+		// a line edited stayed plain until it was saved.
+		if (!aSpans || EditPath.empty() || Editor->text() != aDocument) {
 			return;
 		}
-		const auto classified = classify_text_lines(std::span{ EditRead }, std::move(aSpans));
+		const auto classified = classify_text_lines(std::span{ reinterpret_cast<const std::uint8_t*>(aDocument.data()), aDocument.size() }, std::move(aSpans));
 		Editor->set_syntax(suggestion_syntax_lines(classified, aDocument, SyntaxColors));
+	}
+
+	void local_draft_parts::set_edit_syntax_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch)
+	{
+		EditSyntaxDispatch = std::move(aDispatch);
 	}
 
 	void local_draft_parts::adopt_appearance(const appearance_profile& aProfile)
@@ -737,6 +762,40 @@ namespace bpr::qt {
 		if (chosen && !chosen->trimmed().isEmpty() && chosen->trimmed() != current) {
 			Dispatch.Rename(utf8(chosen->trimmed()));
 		}
+	}
+
+	auto local_draft_parts::add_reveal_action(QMenu& aMenu, const std::string& aPath, const QString& aObjectName, const bool aDeleted) -> QAction*
+	{
+		const auto bound = LocalProjection.Active && !LocalProjection.Subject.Worktree.empty();
+		if (!Dispatch.Reveal || !core::reveal_offered(bound, aPath, aDeleted)) {
+			return nullptr;
+		}
+		auto* const action = aMenu.addAction(text_of(core::reveal_action_text(Dispatch.FileManager)));
+		action->setObjectName(aObjectName);
+		action->setStatusTip(aPath.empty() ? QStringLiteral("Show the worktree folder in the file manager.") : QStringLiteral("Show %1 in the file manager.").arg(text_of(aPath)));
+		connect(action, &QAction::triggered, this, [this, aPath] {
+			if (Dispatch.Reveal) {
+				Dispatch.Reveal(aPath);
+			}
+		});
+		return action;
+	}
+
+	auto local_draft_parts::reveal_outcome_text(const application::file_reveal_outcome& aOutcome, const core::file_manager aManager) -> QString
+	{
+		const auto what = aOutcome.Path.empty() ? QStringLiteral("the worktree folder") : text_of(aOutcome.Path);
+		if (aOutcome.Revealed) {
+			return { };
+		}
+		if (aOutcome.OpenedFolder) {
+			return QStringLiteral("Opened the folder that holds %1: the file manager does not select files here.").arg(what);
+		}
+		const auto verb   = aManager == core::file_manager::finder ? QStringLiteral("reveal") : QStringLiteral("show");
+		auto       reason = text_of(core::reveal_refusal_text(aOutcome.Refusal.value_or(core::reveal_refusal::launch_failed)));
+		if (!aOutcome.Detail.empty()) {
+			reason += QStringLiteral(" %1").arg(text_of(core::plain_terminal_text(aOutcome.Detail)));
+		}
+		return QStringLiteral("Could not %1 %2: %3").arg(verb, what, reason);
 	}
 
 	void local_draft_parts::ask_discard()
@@ -1133,6 +1192,8 @@ namespace bpr::qt {
 			menu->clear();
 			auto* const where = menu->addAction(text_of(local.Subject.Worktree));
 			where->setEnabled(false);
+			// [[BPR-2673]]. The worktree folder, shown in the file manager.
+			static_cast<void>(add_reveal_action(*menu, { }, QStringLiteral("localDraftRevealWorktree")));
 			menu->addSeparator();
 			auto* const push = menu->addAction(QStringLiteral("Push"), this, [this] { LocalChanges->push_button()->click(); });
 			push->setEnabled(local.Push.Offered);
@@ -1258,6 +1319,7 @@ namespace bpr::qt {
 			Editor->set_read_only(false);
 			Editor->set_text(std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() });
 			Editor->Changed = [this] {
+				EditSyntaxPause->start();
 				const auto text = Editor->text();
 				EditDirty       = std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() } != text;
 				present_edit();

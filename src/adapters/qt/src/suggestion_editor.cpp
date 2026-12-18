@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -293,6 +294,85 @@ namespace bpr::qt {
 			return aEnding == core::text_line_ending::crlf ? 2U : aEnding == core::text_line_ending::lf ? 1U
 																										: 0U;
 		}
+
+		/// [[BPR-2675]]. The colours of `aContent`, a line that an edit made
+		/// from `aBefore` (the old line its start came from) and `aAfter` (the
+		/// old line its end came from; the same line for an edit within one).
+		/// What stands before the change keeps `aBefore`'s colours, what
+		/// stands after it `aAfter`'s, moved by the change's length, and text
+		/// typed inside one token, or at the end of one that ends the line,
+		/// takes that token's. `aCaret`, the caret's UTF-16 unit when it is
+		/// on this line, is where the change ends: text typed or deleted at a
+		/// caret ends there, which decides an edit that could be read either
+		/// way (an `i` typed before `int`).
+		auto carry_line_formats(const suggestion_line_syntax& aBefore, const suggestion_line_syntax& aAfter, const std::string& aContent, const std::optional<int> aCaret)
+			-> QList<QTextLayout::FormatRange>
+		{
+			using range_list = QList<QTextLayout::FormatRange>;
+			if (aBefore.Content == aContent) {
+				return aBefore.Formats;
+			}
+			if (aAfter.Content == aContent) {
+				return aAfter.Formats;
+			}
+			const auto same   = &aBefore == &aAfter;
+			const auto before = QString::fromUtf8(aBefore.Content.data(), static_cast<qsizetype>(aBefore.Content.size()));
+			const auto after  = same ? before : QString::fromUtf8(aAfter.Content.data(), static_cast<qsizetype>(aAfter.Content.size()));
+			const auto now    = QString::fromUtf8(aContent.data(), static_cast<qsizetype>(aContent.size()));
+			// A line is bounded far below `int`, which a format range counts in.
+			const auto beforeSize = static_cast<int>(before.size());
+			const auto afterSize  = static_cast<int>(after.size());
+			const auto nowSize    = static_cast<int>(now.size());
+			// Within one line the kept start and the kept end may not overlap.
+			auto head = 0;
+			auto tail = 0;
+			if (aCaret && *aCaret >= 0 && *aCaret <= nowSize) {
+				const auto tailRoom = std::min(nowSize - *aCaret, afterSize);
+				while (tail < tailRoom && after[afterSize - 1 - tail] == now[nowSize - 1 - tail]) {
+					++tail;
+				}
+				const auto headRoom = std::min(nowSize - tail, same ? afterSize - tail : beforeSize);
+				while (head < headRoom && before[head] == now[head]) {
+					++head;
+				}
+			} else {
+				while (head < beforeSize && head < nowSize && before[head] == now[head]) {
+					++head;
+				}
+				const auto tailRoom = std::min(nowSize - head, same ? afterSize - head : afterSize);
+				while (tail < tailRoom && after[afterSize - 1 - tail] == now[nowSize - 1 - tail]) {
+					++tail;
+				}
+			}
+			const auto oldEnd  = afterSize - tail;
+			const auto newEnd  = nowSize - tail;
+			const auto shift   = nowSize - afterSize;
+			auto       carried = range_list{ };
+			for (const auto& range : aBefore.Formats) {
+				const auto to = std::min(range.start + range.length, head);
+				if (range.start < to) {
+					carried.append({ .start = range.start, .length = to - range.start, .format = range.format });
+				}
+			}
+			for (const auto& range : aAfter.Formats) {
+				const auto from = std::max(range.start, oldEnd);
+				const auto to   = std::min(range.start + range.length, afterSize);
+				if (from < to) {
+					carried.append({ .start = from + shift, .length = to - from, .format = range.format });
+				}
+			}
+			if (same && head > 0 && newEnd > head) {
+				for (const auto& range : aBefore.Formats) {
+					const auto end    = range.start + range.length;
+					const auto inside = range.start < head && (end > oldEnd || (tail == 0 && end >= afterSize));
+					if (inside) {
+						carried.append({ .start = head, .length = newEnd - head, .format = range.format });
+						break;
+					}
+				}
+			}
+			return carried;
+		}
 	}
 
 	auto suggestion_code_font() -> QFont
@@ -353,6 +433,7 @@ namespace bpr::qt {
 		if (!same) {
 			Syntax.clear();
 			SyntaxByContent.clear();
+			Shown.clear();
 		}
 		update_scrollbars();
 		viewport()->update();
@@ -456,17 +537,102 @@ namespace bpr::qt {
 		for (std::size_t index = 0; index < Syntax.size(); ++index) {
 			SyntaxByContent.try_emplace(Syntax[index].Content, index);
 		}
+		// [[BPR-2675]]. Every line the classification describes takes its
+		// colours; any other keeps what it carried.
+		const auto& lines = Editor.state().Lines;
+		auto        shown = std::vector<suggestion_line_syntax>{ };
+		shown.reserve(lines.size());
+		for (std::uint64_t line = 0; line < lines.size(); ++line) {
+			const auto& content = lines[line].Content;
+			if (const auto* formats = classified_syntax(line, content); formats != nullptr) {
+				shown.push_back({ .Content = content, .Formats = *formats });
+			} else if (line < Shown.size() && Shown[line].Content == content) {
+				shown.push_back(std::move(Shown[line]));
+			} else {
+				shown.push_back({ .Content = content, .Formats = { } });
+			}
+		}
+		Shown = std::move(shown);
 		viewport()->update();
+	}
+
+	auto suggestion_editor::classified_syntax(const std::uint64_t aLine, const std::string& aContent) const -> const QList<QTextLayout::FormatRange>*
+	{
+		if (aLine < Syntax.size() && Syntax[aLine].Content == aContent) {
+			return &Syntax[aLine].Formats;
+		}
+		const auto moved = SyntaxByContent.find(aContent);
+		return moved == SyntaxByContent.end() ? nullptr : &Syntax[moved->second].Formats;
 	}
 
 	auto suggestion_editor::syntax_of(const std::uint64_t aLine) const -> const QList<QTextLayout::FormatRange>*
 	{
 		const auto& content = Editor.state().Lines[aLine].Content;
-		if (aLine < Syntax.size() && Syntax[aLine].Content == content) {
-			return &Syntax[aLine].Formats;
+		if (aLine < Shown.size() && Shown[aLine].Content == content) {
+			return &Shown[aLine].Formats;
 		}
-		const auto moved = SyntaxByContent.find(content);
-		return moved == SyntaxByContent.end() ? nullptr : &Syntax[moved->second].Formats;
+		return classified_syntax(aLine, content);
+	}
+
+	auto suggestion_editor::line_syntax(const std::uint64_t aLine) const -> QList<QTextLayout::FormatRange>
+	{
+		if (aLine >= Editor.state().Lines.size()) {
+			return { };
+		}
+		const auto* formats = syntax_of(aLine);
+		return formats == nullptr ? QList<QTextLayout::FormatRange>{ } : *formats;
+	}
+
+	void suggestion_editor::carry_syntax()
+	{
+		if (Shown.empty()) {
+			return;
+		}
+		// The lines the edit left alone at either end keep their colours;
+		// the rest are carried from the old lines they replace.
+		const auto& lines    = Editor.state().Lines;
+		const auto  oldCount = Shown.size();
+		const auto  newCount = lines.size();
+		auto        head     = std::size_t{ 0 };
+		while (head < oldCount && head < newCount && Shown[head].Content == lines[head].Content) {
+			++head;
+		}
+		auto tail = std::size_t{ 0 };
+		while (tail < oldCount - head && tail < newCount - head && Shown[oldCount - 1U - tail].Content == lines[newCount - 1U - tail].Content) {
+			++tail;
+		}
+		const auto oldLines = oldCount - head - tail;
+		const auto newLines = newCount - head - tail;
+		if (oldLines == 0U && newLines == 0U) {
+			return;
+		}
+		// The primary caret ends the change on its line.
+		const auto& caret   = Editor.state().Carets[Editor.state().Primary].Head;
+		const auto  atCaret = [&](const std::uint64_t aLine) -> std::optional<int> {
+			if (caret.Line != aLine) {
+				return std::nullopt;
+			}
+			const auto& content = lines[aLine].Content;
+			const auto  bytes   = std::min(Editor.byte_offset_of(caret) - Editor.byte_offset_of({ .Line = aLine, .Column = 0U }), content.size());
+			return static_cast<int>(QString::fromUtf8(content.data(), static_cast<qsizetype>(bytes)).size());
+		};
+		auto carried = std::vector<suggestion_line_syntax>{ };
+		carried.reserve(newLines);
+		for (std::size_t index = 0; index < newLines; ++index) {
+			const auto& content = lines[head + index].Content;
+			if (const auto* formats = classified_syntax(head + index, content); formats != nullptr) {
+				carried.push_back({ .Content = content, .Formats = *formats });
+			} else if (oldLines == 0U) {
+				carried.push_back({ .Content = content, .Formats = { } });
+			} else {
+				const auto& from = Shown[head + std::min(index, oldLines - 1U)];
+				const auto& to   = Shown[head + oldLines - 1U - std::min(newLines - 1U - index, oldLines - 1U)];
+				carried.push_back({ .Content = content, .Formats = carry_line_formats(from, to, content, atCaret(head + index)) });
+			}
+		}
+		const auto first = Shown.begin() + static_cast<std::ptrdiff_t>(head);
+		Shown.erase(first, first + static_cast<std::ptrdiff_t>(oldLines));
+		Shown.insert(Shown.begin() + static_cast<std::ptrdiff_t>(head), std::make_move_iterator(carried.begin()), std::make_move_iterator(carried.end()));
 	}
 
 	void suggestion_editor::select_bytes(const std::uint64_t aStart, const std::uint64_t aEnd)
@@ -856,6 +1022,7 @@ namespace bpr::qt {
 		const auto edited  = edit && changed && Editor.text() != before;
 		if (edited) {
 			measure_lines();
+			carry_syntax();
 		}
 		// [[RFC-BPR-0090]]. A refused edit changes nothing and says so: the
 		// editable lines' edge flashes once.
@@ -1246,6 +1413,14 @@ namespace bpr::qt {
 			// Last change) never takes it from here.
 			const auto modifiers = key->modifiers();
 			if (arrow_motion(key->key()) && modifiers.testFlag(Qt::AltModifier) && modifiers.testFlag(Qt::ShiftModifier)) {
+				aEvent->accept();
+				return true;
+			}
+			// [[BPR-2675]]. Text typed is the text's, as in Qt's own text
+			// boxes: a window command on a bare letter (N, a local comment)
+			// took the letter from the file being edited.
+			const auto typed = key->text();
+			if (!ReadOnly && !typed.isEmpty() && typed.front().isPrint() && !modifiers.testAnyFlags(Qt::ControlModifier | Qt::MetaModifier)) {
 				aEvent->accept();
 				return true;
 			}

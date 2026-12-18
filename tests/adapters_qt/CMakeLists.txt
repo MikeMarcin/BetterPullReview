@@ -3524,6 +3524,17 @@ bpr_add_network_isolated_test(NAME qt_local_draft_window COMMAND test_local_draf
 set_tests_properties(qt_local_draft_window PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment}"
     PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
+# [[BPR-2673]]. Author's reveal through the real window: Files, This update,
+# a draft file's tab and the branch menu offer it under each platform's name
+# and send the worktree path to a stand-in host; nothing is launched.
+bpr_add_executable(test_file_reveal_menu file_reveal_menu_tests.cpp)
+target_link_libraries(test_file_reveal_menu PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_file_reveal_menu)
+bpr_enable_warnings(test_file_reveal_menu)
+bpr_add_network_isolated_test(NAME qt_file_reveal_menu COMMAND test_file_reveal_menu)
+set_tests_properties(qt_file_reveal_menu PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "file-reveal-menu:pass" TIMEOUT 120)
 if(APPLE)
     # [[BPR-2629]]. The publish steps in every state as the owner's window
     # draws them, every window kept off screen: each control is drawn whole.

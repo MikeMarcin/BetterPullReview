@@ -1,5 +1,6 @@
 #include "local_draft_desktop.hpp"
 #include "bpr/application/writing_hooks.hpp"
+#include "file_manager_launcher.hpp"
 
 #include "bpr/adapters/git/installed_author_git.hpp"
 #include "bpr/adapters/git/installed_git_publication.hpp"
@@ -32,6 +33,7 @@
 #include <QGuiApplication>
 #include <QMessageBox>
 #include <QRandomGenerator>
+#include <QStatusBar>
 
 #include <algorithm>
 #include <array>
@@ -62,8 +64,10 @@ namespace bpr::app {
 		: Window{ aWindow }
 		, Source{ adapters::workspace::make_local_workspace_source() }
 	{
-		auto git = [root = aProfileRoot, executable = aGitExecutable, windows = std::move(aWindowsSystemRoot)](
-					   const std::stop_token aStop) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
+		// [[BPR-2673]]. Explorer is named from the Windows directory, read before the Git reader takes it.
+		auto windowsDirectory = windows_directory(aWindowsSystemRoot);
+		auto git              = [root = aProfileRoot, executable = aGitExecutable, windows = std::move(aWindowsSystemRoot)](
+									const std::stop_token aStop) -> application::publication_git_result<std::unique_ptr<application::local_draft_git_port>> {
 			const auto isolation = root / "local-draft-git-v1";
 			if (executable.empty() || !adapters::sqlite::create_storage_root_owner_private(isolation)) {
 				return std::unexpected{ application::publication_git_error{ .Failure = application::publication_git_failure::unavailable } };
@@ -145,7 +149,16 @@ namespace bpr::app {
 			OwnAuthorGitLane = std::make_unique<worker_executor>();
 		}
 		AuthorGitLane = aAuthorGitLane != nullptr ? aAuthorGitLane : OwnAuthorGitLane.get();
-		Changes       = std::make_unique<application::local_changes_host>(
+		// [[BPR-2673]]. Reveal in Finder (Show in Explorer, Show in File
+		// Manager): the item checked beneath the worktree, then shown.
+		FileManager = std::make_unique<system_file_manager>();
+		Reveals     = std::make_unique<application::file_reveal_host>(*Source, *FileManager, application::native_file_manager(), std::move(windowsDirectory), aEffects, aDecisions);
+		Reveals->observe([this](const application::file_reveal_outcome& aOutcome) {
+			if (const auto words = qt::local_draft_parts::reveal_outcome_text(aOutcome, Reveals->manager()); !Closing && !words.isEmpty()) {
+				Window.statusBar()->showMessage(words, 8000);
+			}
+		});
+		Changes = std::make_unique<application::local_changes_host>(
 			*AuthorGit, *WorktreeFiles, core::make_xdiff_line_matcher(), *AuthorGitLane, aDecisions, *this,
 			application::local_changes_consent{
 				.Allowed =
@@ -299,6 +312,8 @@ namespace bpr::app {
 			.FixFeedback   = author_git_qualified ? std::function<void(core::feedback_fix_brief)>{ [this](core::feedback_fix_brief aBrief) { fix_feedback(std::move(aBrief)); } } : nullptr,
 			.CheckFeedback = [this](core::feedback_check_question aQuestion) { check_feedback(std::move(aQuestion)); },
 			.DraftReplies  = [this](core::feedback_reply_brief aBrief) { draft_replies(std::move(aBrief)); },
+			.Reveal        = [this](const std::string& aPath) { reveal(aPath); },
+			.FileManager   = Reveals->manager(),
 		});
 		Window.set_feedback_change_dispatch({ .Keep   = [this](const std::string& aPath) { ChangeRuns->keep(aPath); },
 											  .Revert = [this](const std::string& aPath) { ChangeRuns->revert(aPath); },
@@ -2318,13 +2333,24 @@ namespace bpr::app {
 		if (Changes) {
 			Changes->shutdown();
 		}
+		if (Reveals) {
+			Reveals->shutdown();
+		}
 		if (Host) {
 			Host->shutdown();
 		}
 	}
 
+	void local_draft_desktop::reveal(const std::string& aPath)
+	{
+		// The worktree is the one the Changes host is on, never a path the
+		// window holds; the host refuses one it is not on.
+		const auto& local = Changes->projection();
+		Reveals->reveal({ .Root = local.Active ? local.Subject.Worktree : std::string{ }, .Path = aPath });
+	}
+
 	auto local_draft_desktop::is_quiescent() const noexcept -> bool
 	{
-		return (!Host || Host->is_quiescent()) && (!Changes || Changes->is_quiescent()) && (!ChangeRuns || ChangeRuns->is_quiescent()) && (!Find || Find->is_quiescent()) && (!Worktrees || Worktrees->is_quiescent());
+		return (!Host || Host->is_quiescent()) && (!Changes || Changes->is_quiescent()) && (!ChangeRuns || ChangeRuns->is_quiescent()) && (!Find || Find->is_quiescent()) && (!Worktrees || Worktrees->is_quiescent()) && (!Reveals || Reveals->quiescent());
 	}
 }

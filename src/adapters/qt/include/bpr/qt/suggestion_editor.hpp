@@ -116,14 +116,20 @@ namespace bpr::qt {
 		void set_contrast_variant(core::appearance_variant aVariant);
 		/// \brief Colours lines from a classification of the text (BPR-1156).
 		/// \details Formats are the shared code painter's ranges, in UTF-16
-		/// units of each line. A line is coloured only by an entry whose
-		/// content it still equals, at its own index or elsewhere, so a line
-		/// typed since the classification stays plain until the next one
-		/// arrives and a line that merely moved keeps its colours. Other text
+		/// units of each line. A line equal to an entry's content, at its own
+		/// index or elsewhere, takes that entry's colours, so a line that
+		/// merely moved keeps them. [[BPR-2675]]. A line edited since takes
+		/// the colours it had, carried across the edit: what stands before
+		/// and after the change keeps its colours, and text typed inside one
+		/// token takes that token's. The next classification replaces the
+		/// carried colours; the owner of the text asks for it. Other text
 		/// clears the colours.
 		void set_syntax(std::vector<suggestion_line_syntax> aLines);
 		/// \brief How many lines the syntax colours last given describe.
 		[[nodiscard]] auto syntax_lines() const noexcept -> std::size_t { return Syntax.size(); }
+		/// \brief The colours line `aLine` is painted in now: classified or
+		/// carried across an edit, none when it has none.
+		[[nodiscard]] auto line_syntax(std::uint64_t aLine) const -> QList<QTextLayout::FormatRange>;
 		/// \brief Places the only caret by byte offsets of the text: a
 		/// selection of [`aStart`, `aEnd`), or a caret when they are equal.
 		void select_bytes(std::uint64_t aStart, std::uint64_t aEnd);
@@ -330,6 +336,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto visible_rows() const -> int;
 		[[nodiscard]] auto column_x(std::uint64_t aColumn) const -> qreal;
 		[[nodiscard]] auto syntax_of(std::uint64_t aLine) const -> const QList<QTextLayout::FormatRange>*;
+		/// The classification's colours of a line of `aContent` at `aLine`, if it has any.
+		[[nodiscard]] auto classified_syntax(std::uint64_t aLine, const std::string& aContent) const -> const QList<QTextLayout::FormatRange>*;
+		/// [[BPR-2675]]. Moves the shown colours across the edit just made.
+		void               carry_syntax();
 		[[nodiscard]] auto selection_ink(const QColor& aColour, const QColor& aFill) const -> QColor;
 		/// [[RFC-BPR-0090]]. The ink of a colour on a read-only line, on `ReadOnlyGround`.
 		[[nodiscard]] auto read_only_ink(const QColor& aColour) const -> QColor;
@@ -341,7 +351,11 @@ namespace bpr::qt {
 		QFont                                        CodeFont;
 		std::vector<suggestion_line_syntax>          Syntax;
 		std::unordered_map<std::string, std::size_t> SyntaxByContent;
-		bool                                         ReadOnly = false;
+		/// [[BPR-2675]]. The colours shown, one entry per line of the text,
+		/// or none before a classification: the classification's where a
+		/// line still equals one, else carried across the edits since.
+		std::vector<suggestion_line_syntax> Shown;
+		bool                                ReadOnly = false;
 		/// The widest line in columns, measured when the text changes rather than per gesture.
 		std::uint64_t WidestLine = 0U;
 		/// The pitch, baseline and cell width of the code font, as the review panes lay it out.

@@ -83,6 +83,19 @@ bpr_enable_warnings(test_clone_folder_scan)
 bpr_add_network_isolated_test(NAME workspace_clone_folder_scan COMMAND test_clone_folder_scan)
 set_tests_properties(workspace_clone_folder_scan PROPERTIES PASS_REGULAR_EXPRESSION "clone-folder-scan:pass" TIMEOUT 60)
 
+# [[BPR-2673]]. Revealing a worktree file in the file manager: the host on a
+# real folder through the read-only source, links refused, and a stand-in file
+# manager that records the core's launch and starts nothing.
+bpr_add_executable(test_file_reveal_host file_reveal_host_tests.cpp)
+target_link_libraries(test_file_reveal_host PRIVATE BetterPullReview::AdapterWorkspace BetterPullReview::AdapterSQLite BetterPullReview::Application)
+bpr_enable_hardening(test_file_reveal_host)
+if(WIN32)
+    target_link_libraries(test_file_reveal_host PRIVATE advapi32 BetterPullReview::Platform)
+endif()
+bpr_enable_warnings(test_file_reveal_host)
+bpr_add_network_isolated_test(NAME application_file_reveal_host COMMAND test_file_reveal_host)
+set_tests_properties(application_file_reveal_host PROPERTIES PASS_REGULAR_EXPRESSION "file-reveal-host:pass" TIMEOUT 60)
+
 # RFC-BPR-0108 ([[BPR-2019]], [[BPR-2020]]). A local PR draft from real
 # worktrees: the remote chain, the comparison, working edits, the store.
 if(TARGET Git::Git)

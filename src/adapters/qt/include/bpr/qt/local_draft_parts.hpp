@@ -2,6 +2,7 @@
 #define BPR_SRC_ADAPTERS_QT_INCLUDE_BPR_QT_LOCAL_DRAFT_PARTS_HPP
 
 #include "bpr/application/appearance_runtime_ports.hpp"
+#include "bpr/application/file_reveal.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/author_mode.hpp"
@@ -9,6 +10,7 @@
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
+#include "bpr/core/file_manager_reveal.hpp"
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/appearance_profile.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
@@ -26,6 +28,7 @@
 #include <string>
 #include <vector>
 
+class QAction;
 class QComboBox;
 class QFont;
 class QLabel;
@@ -33,6 +36,7 @@ class QLineEdit;
 class QListWidget;
 class QMenu;
 class QPushButton;
+class QTimer;
 class QToolButton;
 class QWidget;
 
@@ -106,6 +110,13 @@ namespace bpr::qt {
 		/// RFC-BPR-0123 ([[BPR-2110]]). Draft replies: a read-only question
 		/// with this brief. Without it the control is absent.
 		std::function<void(core::feedback_reply_brief)> DraftReplies;
+		/// [[BPR-2673]]. Reveal a file of the author's worktree in the
+		/// platform's file manager, by its path relative to the worktree
+		/// (empty: the worktree folder). The host joins it to the worktree it
+		/// is bound to. Without it no reveal is offered.
+		std::function<void(const std::string&)> Reveal;
+		/// [[BPR-2673]]. The file manager that names the action.
+		core::file_manager FileManager = core::file_manager::finder;
 	};
 
 	/// \brief [[BPR-2196]]. What the window decided for Author, through the core.
@@ -191,7 +202,14 @@ namespace bpr::qt {
 		void present_local(const application::local_changes_projection& aProjection);
 		void set_code_font(const QFont& aFont);
 		/// \brief The Edit view's syntax colours, adopted when they describe the text it holds.
+		/// \details [[BPR-2675]]. The text it holds now, edited or not: an
+		/// answer for any other text is stale and dropped.
 		void adopt_edit_syntax(const std::string& aDocument, application::shared_token_spans aSpans);
+		/// \brief [[BPR-2675]]. Asks for the colours of the Edit view's text
+		/// (its path and its text), once typing pauses after an edit.
+		void set_edit_syntax_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch);
+		/// \brief How long typing pauses before the edited text's colours are asked for.
+		static constexpr int edit_syntax_pause_ms = 120;
 		/// \brief The panes' code colours, variant and font, so the Edit view reads as Review does.
 		void adopt_appearance(const appearance_profile& aProfile);
 
@@ -273,6 +291,16 @@ namespace bpr::qt {
 		void set_rename_question(std::function<std::optional<QString>(const QString&)> aQuestion);
 		/// \brief Rename… in the candidate pop-up: the pull request's title.
 		void ask_rename();
+		/// \brief [[BPR-2673]]. Adds the reveal ("Reveal in Finder", "Show
+		/// in Explorer", "Show in File Manager") for a worktree path (empty:
+		/// the worktree folder) to a menu, when the core offers it: the window
+		/// is on the author's own worktree, the path is admitted and the file
+		/// is not deleted. Null when it is not offered.
+		auto add_reveal_action(QMenu& aMenu, const std::string& aPath, const QString& aObjectName, bool aDeleted = false) -> QAction*;
+		/// \brief [[BPR-2673]]. What the status bar says of a reveal: why it
+		/// failed, or that a folder was opened instead; empty when the item
+		/// was shown.
+		[[nodiscard]] static auto reveal_outcome_text(const application::file_reveal_outcome& aOutcome, core::file_manager aManager) -> QString;
 
 		// Controls, for courses.
 		[[nodiscard]] auto identity() const noexcept -> QLabel*;
@@ -402,6 +430,10 @@ namespace bpr::qt {
 		code_role_colors          SyntaxColors;
 		/// The draft last presented; another draft opens on Review.
 		std::string PresentedDraft;
+
+		/// [[BPR-2675]]. Asks for the edited text's colours when typing pauses.
+		QTimer*                                                     EditSyntaxPause = nullptr;
+		std::function<void(const std::string&, const std::string&)> EditSyntaxDispatch;
 	};
 }
 

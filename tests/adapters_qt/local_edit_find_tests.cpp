@@ -9,6 +9,11 @@
 /// Case, Escape), Find and Replace (its key, the bar's chevron, Replace,
 /// Replace All, each one step of the editor's undo) and whose Find the key is
 /// when the comparison, a read-only file or another mode is in front.
+///
+/// [[BPR-2675]]. The owner, accepting BPR-2672: "any change to the file
+/// seems to break syntax highlighting for changed lines." A line typed in or
+/// replaced keeps its colours at once and is classified again, through the
+/// window's syntax dispatch, once typing pauses; a stale answer is dropped.
 
 #include "../support/cut_controls.hpp"
 #include "../support/document_tab_stand_in.hpp"
@@ -32,6 +37,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFontMetrics>
 #include <QImage>
@@ -41,11 +47,13 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyleHints>
+#include <QThread>
 #include <QToolButton>
 #include <QWindow>
 #include <qpa/qwindowsysteminterface.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -54,6 +62,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -777,6 +786,198 @@ namespace {
 	/// Not a check: the Edit view holding a file of the caller's, drawn for an
 	/// attended look's pictures (its gutter in a light and a dark theme, Find
 	/// on \p aQuery, and the replace row) into `BPR_LOCAL_EDIT_FIND_RENDER_DIR`.
+	/// [[BPR-2675]]. A stand-in classifier: `int`, `unsigned` and `return`
+	/// are keywords and a run of digits is a number, by bytes of each line,
+	/// as the host's classifier counts.
+	[[nodiscard]] auto classify(const std::string& aText) -> application::shared_token_spans
+	{
+		auto spans = application::token_span_list{ };
+		auto line  = std::uint32_t{ 0 };
+		auto start = std::size_t{ 0 };
+		while (start <= aText.size()) {
+			const auto end     = std::min(aText.find('\n', start), aText.size());
+			const auto content = std::string_view{ aText }.substr(start, end - start);
+			for (std::size_t at = 0; at < content.size();) {
+				const auto word = [&](const char aChar) { return std::isalnum(static_cast<unsigned char>(aChar)) != 0 || aChar == '_'; };
+				if (!word(content[at])) {
+					++at;
+					continue;
+				}
+				auto stop = at;
+				while (stop < content.size() && word(content[stop])) {
+					++stop;
+				}
+				const auto token   = content.substr(at, stop - at);
+				const auto keyword = token == "int" || token == "unsigned" || token == "return";
+				const auto number  = std::ranges::all_of(token, [](const char aChar) { return std::isdigit(static_cast<unsigned char>(aChar)) != 0; });
+				if (keyword || number) {
+					spans.push_back({ .Line = line, .Column = static_cast<std::uint32_t>(at), .Length = static_cast<std::uint32_t>(stop - at), .Role = keyword ? core::appearance_role::syntax_keyword : core::appearance_role::syntax_number });
+				}
+				at = stop;
+			}
+			if (end == aText.size()) {
+				break;
+			}
+			start = end + 1U;
+			++line;
+		}
+		return std::make_shared<const application::token_span_list>(std::move(spans));
+	}
+
+	/// Whether line `aLine` is painted with a range of exactly [`aStart`,
+	/// `aStart` + `aLength`) in `aColour`.
+	[[nodiscard]] auto coloured(const qt::suggestion_editor& aEditor, const std::uint64_t aLine, const int aStart, const int aLength, const QColor& aColour) -> bool
+	{
+		const auto formats = aEditor.line_syntax(aLine);
+		return std::ranges::any_of(formats, [&](const QTextLayout::FormatRange& aRange) {
+			return aRange.start == aStart && aRange.length == aLength && aRange.format.hasProperty(QTextFormat::ForegroundBrush) && aRange.format.foreground().color() == aColour;
+		});
+	}
+
+	/// Whether the row of `aLine` has a pixel drawn in `aColour`.
+	[[nodiscard]] auto row_has_ink(qt::suggestion_editor& aEditor, const std::uint64_t aLine, const QColor& aColour) -> bool
+	{
+		settle();
+		const auto image = aEditor.viewport()->grab().toImage();
+		const auto ratio = aEditor.viewport()->devicePixelRatioF();
+		const auto cell  = aEditor.cell_rectangle({ .Line = aLine, .Column = 0U });
+		const auto top   = static_cast<int>(std::floor(cell.top() * ratio));
+		const auto under = static_cast<int>(std::ceil(cell.bottom() * ratio));
+		for (int y = std::max(0, top); y < std::min(image.height(), under); ++y) {
+			for (int x = 0; x < image.width(); ++x) {
+				if (distance(image.pixelColor(x, y), aColour) <= 40) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/// The owner, accepting BPR-2672: "any change to the file seems to break
+	/// syntax highlighting for changed lines." Typed and replaced lines keep
+	/// their colours, are classified again once typing pauses, and a stale
+	/// classification is dropped; the find marks and the comparison's marks
+	/// stand beside them.
+	void edited_lines_keep_their_colours()
+	{
+		const auto  view   = open_edit_view();
+		auto&       window = *view->Window;
+		auto* const editor = view->editor();
+		auto        asked  = std::vector<std::pair<std::string, std::string>>{ };
+		window.set_local_syntax_dispatch([&asked](const std::string& aPath, const std::string& aDocument) { asked.emplace_back(aPath, aDocument); });
+		const auto answer = [&](const std::string& aDocument) {
+			window.adopt_local_syntax(aDocument, classify(aDocument));
+			settle();
+		};
+		// Waits out the pause: the window asks once for the text it holds.
+		const auto askedAfterPause = [&] {
+			auto clock = QElapsedTimer{ };
+			clock.start();
+			const auto before = asked.size();
+			while (asked.size() == before && clock.elapsed() < 3000) {
+				QApplication::processEvents();
+				QThread::msleep(5);
+			}
+			return asked.size() > before;
+		};
+		answer(view->Text);
+		const auto keyword = view->Profile.color(core::appearance_role::syntax_keyword);
+		const auto number  = view->Profile.color(core::appearance_role::syntax_number);
+		expect(keyword != number && distance(keyword, editor->palette().text().color()) > 60, "the stand-in's keyword colour is told from the text's");
+		// Line 6 is "\tint counter = 0;".
+		constexpr auto line = std::uint64_t{ 6U };
+		expect(coloured(*editor, line, 1, 3, keyword) && coloured(*editor, line, 15, 1, number), "the file as read is coloured");
+		expect(row_has_ink(*editor, line, keyword), "and its keyword is painted in the keyword's colour");
+
+		// Typed: "unsigned " before int, key by key.
+		const auto at = view->Text.find("\tint counter") + 1U;
+		editor->select_bytes(at, at);
+		editor->setFocus(Qt::OtherFocusReason);
+		settle();
+		asked.clear();
+		for (const auto letter : QStringLiteral("unsigned ")) {
+			const auto key = letter == QLatin1Char{ ' ' } ? Qt::Key_Space : static_cast<Qt::Key>(Qt::Key_A + (letter.unicode() - u'a'));
+			platform_key(window, QKeyCombination{ key }, QString{ letter });
+		}
+		auto typed = view->Text;
+		typed.insert(at, "unsigned ");
+		expect(editor->text() == typed, "the keys typed into the file, N too: a window command on a bare letter does not take it from the text");
+		expect(coloured(*editor, line, 10, 3, keyword) && coloured(*editor, line, 24, 1, number), "at once, the typed line keeps its colours, moved along with its text");
+		expect(coloured(*editor, 2U, 0, 3, keyword), "a line not edited keeps its own");
+		expect(row_has_ink(*editor, line, keyword), "and the edited line is painted in them");
+		expect(askedAfterPause() && asked.back() == std::pair{ view->Path, typed }, "once typing pauses, the edited text is asked to be classified");
+		expect(asked.size() < 9U, "not once a key: the pause coalesces them");
+		// A stale answer, for the file as read, is dropped.
+		answer(view->Text);
+		expect(coloured(*editor, line, 10, 3, keyword) && !coloured(*editor, line, 1, 8, keyword), "an answer for text no longer shown changes nothing");
+		answer(typed);
+		expect(coloured(*editor, line, 1, 8, keyword) && coloured(*editor, line, 10, 3, keyword) && coloured(*editor, line, 24, 1, number), "the answer for the text shown colours the edited line afresh");
+		// Two edits without the event loop between them: one question.
+		asked.clear();
+		// At the end of line 6, so the step is not the typing's.
+		const auto lineEnd = typed.find(";\n", at) + 1U;
+		editor->select_bytes(lineEnd, lineEnd);
+		expect(editor->apply(core::insert_text{ .Text = "1" }) && editor->apply(core::insert_text{ .Text = "2" }), "two edits at once");
+		expect(askedAfterPause() && asked.size() == 1U && asked.back().second == editor->text(), "are asked about once, for the text after both");
+		for (int step = 0; step < 4 && editor->text() != typed; ++step) {
+			editor->apply(core::undo_edit{ });
+		}
+		expect(editor->text() == typed, "undo the two edits");
+		expect(coloured(*editor, line, 1, 8, keyword), "a line undone to classified text has that classification's colours");
+		for (int step = 0; step < 12 && editor->text() != view->Text; ++step) {
+			editor->apply(core::undo_edit{ });
+		}
+		expect(editor->text() == view->Text, "undo the typing");
+		settle();
+		expect(coloured(*editor, line, 1, 3, keyword) && coloured(*editor, line, 15, 1, number), "and the line as read has its colours");
+
+		// Replaced, with Find open and its marks shown.
+		platform_key(window, first_key(qt::shortcut_command::find_replace));
+		type_query(*view, QStringLiteral("counter"));
+		view->bar()->replacement_editor()->setPlainText(QStringLiteral("tally"));
+		settle();
+		expect(editor->selected_bytes().first == view->Text.find("counter"), "the first counter, on line 6, is in front");
+		asked.clear();
+		view->bar()->replace_button()->click();
+		settle();
+		auto replaced = view->Text;
+		replaced.replace(replaced.find("counter"), 7U, "tally");
+		expect(editor->text() == replaced, "Replace changes line 6");
+		expect(coloured(*editor, line, 1, 3, keyword) && coloured(*editor, line, 13, 1, number), "at once, the replaced line keeps its colours");
+		expect(editor->find_marks() == 51U, "the find marks stand beside them");
+		expect(askedAfterPause() && asked.back().second == replaced, "and the replaced text is asked about");
+		answer(replaced);
+		expect(coloured(*editor, line, 1, 3, keyword) && coloured(*editor, line, 13, 1, number), "its answer colours the replaced line");
+		expect(editor->find_marks() == 51U, "and leaves the find marks");
+		expect(row_has_ink(*editor, line, keyword), "both painted");
+		// Replace All: every changed line keeps and regains its colours.
+		view->bar()->replace_all_button()->click();
+		settle();
+		expect(coloured(*editor, 7U, 17, 1, number), "Replace All: a replaced line keeps its number's colour, moved");
+		expect(askedAfterPause() && asked.back().second == editor->text(), "and the text is asked about");
+		answer(editor->text());
+		expect(coloured(*editor, 7U, 17, 1, number) && coloured(*editor, line, 1, 3, keyword), "and the answer colours it");
+		view->find()->close();
+		// The comparison's mark stays in its lane, and the edited line is dashed.
+		editor->scroll_to_line(0U);
+		settle();
+		{
+			auto* const gutter = editor->gutter_widget();
+			const auto  image  = gutter->grab().toImage();
+			const auto  ground = view->Profile.color(core::appearance_role::code_gutter_background);
+			const auto  ratio  = gutter->devicePixelRatioF();
+			const auto  device = [ratio](const qreal aLogical) { return static_cast<int>(std::lround(aLogical * ratio)); };
+			const auto  row    = editor->line_height();
+			const auto  added  = ink_in(image, QRect{ image.width() - device(5.0), device(2 * row) + 1, device(5.0), device(row) - 2 }, ground);
+			expect(added.First >= 0 && near(added.Strongest, QColor{ 26, 127, 55 }, 40), "the comparison's added line keeps its bar");
+			const auto edited = ink_in(image, QRect{ image.width() - device(5.0), device(static_cast<qreal>(line) * row) + 1, device(5.0), device(row) - 2 }, ground);
+			expect(edited.First >= 0 && near(edited.Strongest, QColor{ 9, 105, 218 }, 40), "the edited line has its unsaved mark");
+		}
+		expect(coloured(*editor, line, 1, 3, keyword) && row_has_ink(*editor, line, keyword), "beside the coloured text");
+		save_render(*view, "edited-colours");
+		std::cout << "edited-colours:pass\n";
+	}
+
 	void render_look(const QString& aFile, const QString& aName, const QString& aQuery, const QString& aReplacement)
 	{
 		auto file = QFile{ aFile };
@@ -814,6 +1015,7 @@ auto main(int argc, char** argv) -> int
 	replace_goes_through_the_editors_undo();
 	the_find_key_goes_to_the_page_in_front();
 	the_bar_fits_a_narrow_editor();
+	edited_lines_keep_their_colours();
 	std::cout << "local-edit-find:pass\n";
 	return EXIT_SUCCESS;
 }

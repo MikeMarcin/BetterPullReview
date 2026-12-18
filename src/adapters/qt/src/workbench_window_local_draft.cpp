@@ -716,6 +716,12 @@ namespace bpr::qt {
 				update_status_text();
 			}
 		};
+		// [[BPR-2675]]. The Edit view's edited text is coloured by the same host.
+		LocalDraft->set_edit_syntax_dispatch([this](const std::string& aPath, const std::string& aDocument) {
+			if (LocalDraftShown && LocalSyntaxDispatch) {
+				LocalSyntaxDispatch(aPath, aDocument);
+			}
+		});
 		// The review bar: the candidate and branch lead it, the publishing
 		// steps stand where Compose review does.
 		if (ReviewBar != nullptr) {
