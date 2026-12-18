@@ -105,8 +105,8 @@ edited as the overview's description is: the pencil hides, the title is a
 wrapping editor that stays whole, nothing else sits on the title row but the
 chat toggle, and **Cancel** (Esc, the text as the editor opened
 on it) and **Save** (Command/Control+Return, the default) sit at the card's
-foot, after Show in code and the trash (**Remove stop**), which asks before it removes, at the trash itself, and names Undo, which brings the stop back; a Shift-click removes at once, and the trash is red while Shift is held on it ([[BPR-2676]], [[BPR-2679]]: in the tour's tab every stop has its trash at rest, on its card, the first of its actions, before Accept or the choices a moved pull request left it). **Use selected lines** is a quiet link offered only while the stop is
-written. The card's trash and every stop's menu remove that stop; Undo brings
+foot, after Show in code and the trash (**Remove stop**), which asks before it removes, at the trash itself, and names Undo, which brings the stop back; a Shift-click removes at once, and the trash is red while Shift is held on it ([[BPR-2676]], [[BPR-2679]]: in the tour's tab every stop has its trash at rest, on its card, the first of its actions, before Accept or the choices a moved pull request left it). **Pick new lines** is a quiet link offered only while the stop is
+written, on every stop, moved or not, and first in its **More** menu; **Link selected lines** is More's alone and **Use selected lines** only a key ([[BPR-2686]]; owner, 2026-12-18: that pair was "pretty useless"). The card's trash and every stop's menu remove that stop; Undo brings
 it back. Readiness reads from the ring: a green tick for Ready, an amber
 number for Editing, a warning on the ring for Needs attention, a dashed ring
 for Suggested. Until RFC-BPR-0133 an **Expand** button opened a tour page in

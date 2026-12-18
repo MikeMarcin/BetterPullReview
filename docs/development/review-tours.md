@@ -13,10 +13,15 @@ stop** (`Alt+Shift+T`).
 
 ## Pointing a stop at other lines
 
-Edit the stop, then choose **Use selected lines** to point it at the lines
-selected in the comparison. With the tour outline focused, **Alt+Shift+U**
-(Option+Shift+U on macOS) does the same while the stop is being edited.
-Reading or collapsing the stop withholds that action; no code is copied.
+Edit the stop, then choose **Pick new lines** on its row (or first in its
+**More** menu). It is offered on every stop, whether or not a push moved it.
+The stop's file comes in front under a band that names the stop, says where it
+is now and what to do: select its lines in the code, then **Use these lines**,
+or **Cancel** to return to the stop still being written. With the tour outline
+focused, **Alt+Shift+U** (Option+Shift+U on macOS) points the stop being
+written at the lines selected in the comparison at once. Reading or collapsing
+the stop withholds both; no code is copied. **Link selected lines** is in the
+written stop's **More** menu.
 
 ## Before you publish
 
@@ -76,7 +81,7 @@ stop. Select its linked title to open and scroll to that stop.
   the exact Git mapping proves the selected bytes unchanged at the current
   head and the whole range fits a current diff hunk. It keeps the explanation.
   Changed, ambiguous, missing or unavailable source needs your own inspection
-  and **Use selected lines**; BPR does not choose a replacement for it.
+  and **Pick new lines**; BPR does not choose a replacement for it.
 - **Move to nearest change…** previews the new line range and actual pinned
   source text. **Apply destination** makes one ordinary edit; **Cancel** keeps
   the original. The range can include the hunk's context: GitHub.com and the
@@ -179,8 +184,8 @@ acceptance of each stop, and publication eligibility, and includes pending propo
 **Source needs attention** describes changed, ambiguous, missing or unavailable
 source evidence. **Lines not confirmed** means there is no confirmed source
 binding; accepting an explanation does not supply one. To confirm a proposed
-place, choose **Show in code**, select its exact lines, edit the stop, and choose
-**Use selected lines**. A confirmed author-selected replacement alone needs no
+place, edit the stop, choose **Pick new lines**, select its exact lines, and choose
+**Use these lines**. A confirmed author-selected replacement alone needs no
 attention warning. Editing text or reordering preserves its confirmed binding.
 
 After a head change, an answer must distinguish the revision its workspace read
