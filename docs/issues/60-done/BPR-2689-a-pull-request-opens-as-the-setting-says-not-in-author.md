@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2689"
 title: "A pull request opens as the setting says, never switched to Author by its load"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0112"]
 depends_on: ["BPR-2196"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2689--BPR-2689--3638f400c1f2.json","found_by":"owner, 2026-12-18, in chat","related_cards":["BPR-2196","BPR-0661"]}
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "431171a09", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(core_author_mode|qt_workbench_window_scale_(100|100_wide|200))$'", "detail": "All pass. core_author_mode: pull_request_opening_mode answers Overview and Review for my draft, my open pull request and anyone else's under those settings; a local draft (linked or not) still opens in Author. test_my_draft_pull_request_opens_as_the_setting_says: with the default setting my draft pull request stays on Overview with Author offered, a second read leaves it there, and Author is entered when chosen, with Ready for review as its handoff; another draft of mine opens on Overview too."}}, {"criterion": "AC2", "outcome": "pass", "revision": "431171a09", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(core_author_mode|qt_workbench_window_scale_100|qt_settings_window|qt_agent_configuration_dialogs|core_agent_configuration)$'", "detail": "All pass. With Author set, my draft pull request opens in Author and anyone else's on Overview. Settings > Review's row offers Overview, Review, Last used and Author (openModalityAuthor) in one group; the exported Review section names open_in author."}}, {"criterion": "AC3", "outcome": "pass", "revision": "431171a09", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(sqlite_workbench_settings_storage|sqlite_agent_configuration_storage|application_workbench_preferences_consumers|settings_inventory_comparison_contract)$'", "detail": "All pass. test_open_in_author_migrates_from_forty_six: a version-46 file (old CHECK 0..2) migrates to 47 keeping Review and its flow edit; Author stores and reopens. Every older-version fixture derived from today's file carries the real old open_modality bound (legacy_open_bound) and migrates as before."}}, {"criterion": "AC4", "outcome": "pass", "revision": "431171a09", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(local_draft|local_draft_window|application_local_draft_(author|publication|tour|workflow)?_?desktop_public_path|application_review_tour_composition_public_path|application_feedback_(evaluation|fix|implement|response|result)_desktop_public_path|application_update_from_target_desktop_public_path|application_author_source_desktop_public_path|application_draft_description_public_path|application_personal_discovery_public_path|application_composed_drawer_fit_scale_100|qt_drawer_surfaces_fit_scale_100|test_waits_contract)$' && cmake --build --preset dev --target coding-format-check && PYTHONPATH=.agents/skills/implement-rfc/scripts python3 scripts/verify_documentation.py --root .", "detail": "24 of 24 courses pass, local drafts still opening in Author. clang-format 22.1.8: Formatting check passed. clang-tidy passed on the seven changed production sources. DOCUMENTATION_OK."}}]
 ---
 
 # BPR-2689: A pull request opens as the setting says, never switched to Author by its load
@@ -71,7 +72,7 @@ was last left in, so Author once chosen came back on the next load.
 - **AC4.** A local draft still opens in Author; documentation and format
   gates pass.
 
-## Intended verification
+## Verification
 
 `core_author_mode`, `qt_workbench_window` (the rewritten
 `test_my_draft_pull_request_opens_as_the_setting_says`), the workbench
