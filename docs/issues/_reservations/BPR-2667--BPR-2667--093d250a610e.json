@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2667"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Windows first epoch handoff deferral",
+  "created": "2026-12-18T00:59:24.957280+00:00",
+  "base": "35ad1524f99eb91e5259338c25fdf70ad03b0eca"
+}
