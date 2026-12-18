@@ -70,7 +70,11 @@ run on open or refresh and no "fix all".
 
 A change run starts only when the worktree holds what the current candidate
 describes (no refresh is pending), the checked-out branch is the draft's
-source branch, and no editor in the draft has unsaved edits. While one is
+source branch, and no editor in the draft has unsaved edits. A feedback fix
+(RFC-BPR-0145) is the one run a pending refresh does not hold
+([[BPR-2683]]): it is briefed from the reviewers' words, not from the
+candidate, and it is started from the Feedback report, which offers no
+Refresh. While one is
 running, a second change run, Save, Commit… and Push are unavailable in that
 draft and say why. Read-only conversations continue.
 

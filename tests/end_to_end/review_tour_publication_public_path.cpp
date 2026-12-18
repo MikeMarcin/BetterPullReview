@@ -643,6 +643,28 @@ auto main(int argc, char** argv) -> int
 			reach([&] { return draft().Stops[2].Mapping == core::tour_mapping::author_selected && draft().Stops[2].Mapped && draft().Stops[2].Mapped->Commit == pushedHead; }, "moved: Use these lines gives the stop lines at the new head");
 			reach([&] { return window.tour_tab_shown() && !editor.picking_lines() && !picking() && editor.stop_view().Mode != core::tour_stop_view_mode::edit && core::tour_stop_accepted(draft(), draft().Stops[2]); }, "moved: back on the tour the stop is saved and accepted on its new lines");
 			expect(draft().Stops[2].Title == before.Title && draft().Stops[2].Body == before.Body, "the stop keeps its words");
+			// [[BPR-2686]]. Pick new lines is on a written stop's own row on
+			// every stop, here the one the push left alone: the same band,
+			// saying where the stop is now, and Cancel returns to the stop
+			// still written, with the words being written and its lines.
+			{
+				const auto good = draft().Stops[3];
+				editor.go_to_stop(ids[3]);
+				editor.begin_stop_edit();
+				reach([&] { return editor.stop_being_written() == ids[3]; }, "good: the stop is written");
+				editor.stop_body()->setPlainText(QString::fromStdString(good.Body + " Unsaved."));
+				auto* const row = named(QStringLiteral("tourEditPickLines"));
+				expect(row != nullptr && row->isVisibleTo(&editor) && row->text() == QStringLiteral("Pick new lines"), "good: the written stop's row offers Pick new lines");
+				row->click();
+				reach([&] { return editor.picking_lines() == ids[3] && !window.tour_tab_shown() && picking(); }, "good: Pick new lines brings the stop's file in front, under the band");
+				expect(bandText("tourLinePickWas").starts_with("It is at secondary.cpp:"), "good: the band says where the stop is now: " + bandText("tourLinePickWas"));
+				window.tour_line_pick()->cancel_button()->click();
+				reach([&] { return window.tour_tab_shown() && !editor.picking_lines() && !picking() && editor.stop_being_written() == ids[3]; }, "good: Cancel returns to the stop, still written");
+				expect(editor.stop_body()->toPlainText().endsWith(QStringLiteral(" Unsaved.")), "good: its unsaved words are kept: " + editor.stop_body()->toPlainText().toStdString());
+				expect(draft().Stops[3].Mapping == good.Mapping && draft().Stops[3].Mapped == good.Mapped, "good: its lines are as they were");
+				editor.cancel_stop_edit();
+				reach([&] { return editor.stop_view().Mode != core::tour_stop_view_mode::edit && draft().Stops[3].Title == good.Title && draft().Stops[3].Body == good.Body && draft().Stops[3].Mapped == good.Mapped; }, "good: Cancel puts back the words the edit began with");
+			}
 			reach([&] { return core::decide_tour_publish_blockers(draft()).Summary.empty(); }, "moved: nothing keeps the update back");
 			saved(editor);
 			reach([&] { return !editor.findChild<QWidget*>(QStringLiteral("tourMovedNotice"))->isVisibleTo(&editor); }, "moved: the notice goes once nothing is left to decide");

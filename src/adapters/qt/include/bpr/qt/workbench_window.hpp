@@ -36,6 +36,7 @@
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_fix_product.hpp"
+#include "bpr/core/feedback_implement.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
@@ -170,6 +171,9 @@ namespace bpr::qt {
 	class tour_line_pick_band;
 	class compose_review_sheet;
 	class report_page_find;
+	namespace detail {
+		class kept_scroll_place;
+	}
 	class replies_sheet;
 	class home_babysitting_section;
 	class prepared_answer_mark;
@@ -1971,6 +1975,16 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_without_agent_action() const noexcept -> QAction* { return FeedbackWithoutAgentAction; }
 		[[nodiscard]] auto feedback_iterate_button() const noexcept -> QPushButton* { return FeedbackIterateButton; }
 		[[nodiscard]] auto feedback_implement_button() const noexcept -> QPushButton* { return FeedbackImplementButton; }
+		/// \brief [[BPR-2683]]. Implement as the core decided it
+		/// (`core::decide_feedback_implement`), and the line that stands over
+		/// the foot's row whenever it may not be pressed: why and what to do,
+		/// the items in the way by name, and the one action that mends it
+		/// (go to the first of those items, or Fetch and Update). The owner,
+		/// 2026-12-18: "the implement button is disabled, not clickable. So
+		/// I'm stuck." A disabled Implement is never without that line.
+		[[nodiscard]] auto feedback_implement_shown() const noexcept -> const core::feedback_implement& { return FeedbackImplementShown; }
+		[[nodiscard]] auto feedback_implement_reason() const noexcept -> QLabel* { return FeedbackImplementWhy; }
+		[[nodiscard]] auto feedback_implement_reason_button() const noexcept -> QPushButton* { return FeedbackImplementGo; }
 		[[nodiscard]] auto feedback_stop_button() const noexcept -> QPushButton* { return FeedbackStopButton; }
 		[[nodiscard]] auto feedback_iterate_field() const noexcept -> QLineEdit* { return FeedbackIterateField; }
 		[[nodiscard]] auto feedback_iterate_about() const noexcept -> QLabel* { return FeedbackIterateAbout; }
@@ -4121,6 +4135,12 @@ namespace bpr::qt {
 		report_page_find* FeedbackFind = nullptr;
 		void              present_feedback_undecided();
 		void              go_to_next_undecided();
+		/// [[BPR-2683]]. Scrolls the report to an item's card and puts the
+		/// keyboard on its disposition; false for an item with no card.
+		auto go_to_feedback_item(const std::string& aItem) -> bool;
+		/// [[BPR-2683]]. The item I am in, kept where it stands on the page
+		/// while the report's cards are rebuilt (`build_feedback_items`).
+		detail::kept_scroll_place* FeedbackPlace = nullptr;
 		/// \brief Who Find's key belongs to now (`core::decide_find_key`).
 		[[nodiscard]] auto find_key_owner() const -> core::find_key_owner;
 		/// [[BPR-2639]], [[BPR-2644]]. What the window keeps of an Author
@@ -4504,11 +4524,17 @@ namespace bpr::qt {
 		void                                          redraft_feedback_replies(const std::vector<std::string>& aSelected);
 		std::vector<std::string>                      FeedbackReviewsAnswered;
 		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
-		QLabel*                  FeedbackStages             = nullptr;
-		QToolButton*             FeedbackAddressButton      = nullptr;
-		QAction*                 FeedbackWithoutAgentAction = nullptr;
-		QPushButton*             FeedbackIterateButton      = nullptr;
-		QPushButton*             FeedbackImplementButton    = nullptr;
+		QLabel*      FeedbackStages             = nullptr;
+		QToolButton* FeedbackAddressButton      = nullptr;
+		QAction*     FeedbackWithoutAgentAction = nullptr;
+		QPushButton* FeedbackIterateButton      = nullptr;
+		QPushButton* FeedbackImplementButton    = nullptr;
+		/// [[BPR-2683]]. Implement as decided, its reason line and the line's action.
+		core::feedback_implement FeedbackImplementShown;
+		QWidget*                 FeedbackImplementWhyRow = nullptr;
+		QLabel*                  FeedbackImplementWhy    = nullptr;
+		QPushButton*             FeedbackImplementGo     = nullptr;
+		void                     present_feedback_implement();
 		QPushButton*             FeedbackStopButton         = nullptr;
 		QWidget*                 FeedbackIterateRow         = nullptr;
 		QLineEdit*               FeedbackIterateField       = nullptr;

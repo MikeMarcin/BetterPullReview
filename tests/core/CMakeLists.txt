@@ -2309,6 +2309,15 @@ bpr_enable_warnings(test_better_pull_review_feedback_fix_product_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_fix_product COMMAND test_better_pull_review_feedback_fix_product_core_tests)
 set_tests_properties(core_feedback_fix_product PROPERTIES PASS_REGULAR_EXPRESSION "feedback-fix-product-tests:pass")
 
+# [[BPR-2683]]. Whether Implement may be pressed, what a press does, and the
+# reason, the items in the way and the action when it may not be.
+bpr_add_executable(test_better_pull_review_feedback_implement_core_tests feedback_implement_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_implement_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_implement_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_implement_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_implement COMMAND test_better_pull_review_feedback_implement_core_tests)
+set_tests_properties(core_feedback_implement PROPERTIES PASS_REGULAR_EXPRESSION "feedback-implement-tests:pass")
+
 # [[BPR-2644]]. An Author document's tab (the tour's, Feedback's report) is
 # Author's: it leaves and comes back with the mode, where it stood.
 bpr_add_executable(test_better_pull_review_author_tab_core_tests author_tab_tests.cpp)

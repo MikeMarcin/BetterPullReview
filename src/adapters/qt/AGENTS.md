@@ -290,6 +290,25 @@ themes, rendering mechanics, and event translation.
   find widget for a page of words. What is undecided, the next undecided
   item and the head's words are the core's (`undecided_feedback_items`,
   `next_undecided_feedback_item`, `undecided_feedback_words`).
+- Implement on Feedback's report is the core's decision, and a disabled
+  Implement always has its reason beside it ([[BPR-2683]]; owner,
+  2026-12-18: "the implement button is disabled, not clickable. So I'm
+  stuck"). `present_feedback_implement` shows
+  `core::decide_feedback_implement`: the button's enabled state, the line
+  over its row (`workbenchFeedbackImplementWhy`) and that line's one action
+  (`workbenchFeedbackImplementGo`). Do not work out the enabled state in the
+  window, and do not leave a reason in a tooltip alone. The same goes for any
+  decision button added to the report's foot.
+- `build_feedback_items` rebuilds every card, and carries what the user
+  holds across it ([[BPR-2683]], RFC-BPR-0136; owner, 2026-12-18, of Return
+  in an answer's field: "it scrolled me back to the top"): the card in use
+  stays where it was on the page, the keyboard returns to the control of the
+  same object name in the same item, and an answer being typed keeps its
+  words and is not committed by the rebuild. A control added to an item's
+  card that can hold the keyboard needs an object name, or the rebuild drops
+  the keyboard from it. Never hide or delete a card's focused control before
+  taking the keyboard from it: Qt hands it to the next control and the
+  scroll area follows.
 - A moved tour's notice, its trash and its picking mode ([[BPR-2679]];
   owner, 2026-12-18: Pick new lines "landed on a diff with no guidance on
   what to do", "Delete should ask for confirmation, with Shift bypassing
@@ -303,6 +322,10 @@ themes, rendering mechanics, and event translation.
   state. The question is a non-modal `QMenu` at the control pressed
   (`remove_question()`); a test answers it by triggering `tourStopRemoveYes`
   or `tourStopRemoveKeep`, and sends a real Shift mouse press to bypass it.
+  A written stop's row offers Pick new lines (`tourEditPickLines`, first in
+  More's menu too) on every stop, moved or not, through `choose_stop`
+  ([[BPR-2686]]; owner: the Use selected lines / Link selected lines pair
+  was "pretty useless"); do not put either back on the row.
   The band over the code is `tour_line_pick_band`, placed by
   `workbench_window_tour_line_pick.cpp` while `picking_lines()` names a stop
   and the code is in front; ending a pick goes through `finish_line_pick` or

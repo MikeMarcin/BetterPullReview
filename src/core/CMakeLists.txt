@@ -170,6 +170,8 @@ add_library(
         src/feedback_report.cpp
         src/change_session_chat.cpp
         src/feedback_fix_product.cpp
+        # [[BPR-2683]]. Whether Implement may be pressed, and why not.
+        src/feedback_implement.cpp
         src/author_tab.cpp
         src/feedback_items.cpp
         src/babysat_status.cpp

@@ -443,6 +443,21 @@ echo "ATTENDED_RESPONSE_$6"
             result = launch(response, "--check")
             expect(result.returncode == 0 and "ATTENDED_SOURCE_" + step in result.stdout,
                    f"the frozen sample verifies the requested source look: {result.stdout!r} {result.stderr!r}")
+        # [[BPR-2683]]. The Feedback report's Implement: the course takes the
+        # look by name, with the frozen fixture agent.
+        implement = program.with_name("feedback_implement_desktop_public_path")
+        implement.write_text(program.read_text().replace("ATTENDED_RESPONSE_", "ATTENDED_IMPLEMENT_"))
+        implement.chmod(0o700)
+        images = freeze.desktop_images(response / "src", plan, history=False, preparation="implement")
+        expect(images["program"].endswith("feedback_implement_desktop_public_path") and images["argument"] == "--attended-response",
+               f"the Implement look is bound to its own course: {images!r}")
+        for step in ("answer", "answered", "undecided"):
+            (response / "launch.py").write_text(freeze.render_launcher(
+                root=response, title="Implement", commit="0" * 40, fixture="parser", open_file=None,
+                required=[], next_push=False, ready="ATTENDED_IMPLEMENT_" + step, response={**images, "step": step}))
+            result = launch(response, "--check")
+            expect(result.returncode == 0 and "ATTENDED_IMPLEMENT_" + step in result.stdout,
+                   f"the frozen sample verifies the requested Implement look: {result.stdout!r} {result.stderr!r}")
         for key, binary in (("proposal", "feedback_evaluation_desktop_public_path"), ("result", "feedback_result_desktop_public_path")):
             sample = program.with_name(binary)
             sample.write_text(program.read_text().replace("ATTENDED_RESPONSE_", f"ATTENDED_{key.upper()}_"))

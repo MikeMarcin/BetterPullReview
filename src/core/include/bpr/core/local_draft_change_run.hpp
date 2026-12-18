@@ -124,7 +124,10 @@ namespace bpr::core {
 		/// Anything else of the draft is with the agent (a question or a check).
 		bool Asking = false;
 		/// The worktree holds something the current candidate does not
-		/// describe: a refresh would capture a successor.
+		/// describe: a refresh would capture a successor. [[BPR-2683]]: it
+		/// holds every change run but a feedback fix, which is briefed from
+		/// the reviewers' words and not from the capture, and is started from
+		/// a report that offers no Refresh.
 		bool RefreshPending = false;
 		/// The checked-out branch, and the draft's source branch.
 		std::string Branch;
