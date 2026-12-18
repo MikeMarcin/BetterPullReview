@@ -176,3 +176,15 @@ tool and the build frozen again. The launcher template does not handle
   Files shows, and when the worktree is read. None of it changes.
 - The 32-capture ceiling.
 - The Workflow drawer's own words for a branch behind its pull request.
+
+
+## Owner verdict
+
+Attended session `c217f316c0781387fb5b184d2c43419b` (state `~/.mask/attended-review/owner-review-20261218-bpr2677-author-source-notice-v001`), handed back 2026-12-18. Host stopped; frozen root removed.
+
+- `notice-1-design`: selected A (a row over the code). Note: "I like the style of A with the content of C."
+- `notice-2-current`: accepted.
+- `notice-3-behind`: accepted. Note: prefers the phrasing of C.
+- `notice-4-github-ahead`: accepted. Note: prefers the phrasing of C.
+
+The wording change goes to BPR-2678.

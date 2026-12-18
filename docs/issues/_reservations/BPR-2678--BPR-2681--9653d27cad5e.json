@@ -1,0 +1,13 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2678",
+    "BPR-2679",
+    "BPR-2680",
+    "BPR-2681"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "BPR-2677 wording rework; BPR-2676 tour rework; pending review discard/submit; stop excerpt in moved notice",
+  "created": "2026-12-18T16:53:55.212181+00:00",
+  "base": "c5e6fcec25592091b8b660ec83c3a648ad3db968"
+}

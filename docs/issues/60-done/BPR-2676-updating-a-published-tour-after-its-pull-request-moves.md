@@ -227,3 +227,17 @@ Prepared and not served. Ten questions, each Accept or Reject:
   trash at rest, and the banner for a review pending on GitHub.
 - Remove the root with `scripts/freeze_attended_build.py remove` once the look
   is taken.
+
+
+## Owner verdict
+
+Attended session `3534bfdb0eb6789c06de779d9e9b2d38` (state `~/.mask/attended-review/owner-review-20261218-bpr2676-tour-moved-v002`), handed back 2026-12-18. Host stopped; frozen root removed.
+
+- Accepted: follow-head, moved-notice, only-deciding-stops, stop-places, publish-update.
+- `stop-actions-together`: accepted. Note: the trash should sit in a consistent place so deleting several stops needs no hunting.
+- `stop-choices`: rejected. Pick new lines landed on a diff with no guidance on what to do; and there is no agentic way to fix up the tour, which is what the owner wants most of the time.
+- `trash-plain`: rejected. Delete should ask for confirmation, with Shift bypassing it; otherwise a stop is too easy to delete by accident.
+- `pending-review-words`: rejected. It names the problem but not how to fix it.
+- `update-publishes`: rejected as untestable through the fixture ("No idea. Don't think I can test through the fixture.").
+
+Follow-ups: BPR-2679 (stop choices, agentic fix-up, trash placement and confirmation, a live-testable update), BPR-2680 (leftover pending review: say how to fix it and offer discard or submit in the app), BPR-2681 (show a stop's new code in the moved notice).
