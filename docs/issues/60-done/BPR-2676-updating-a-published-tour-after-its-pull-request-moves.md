@@ -2,12 +2,13 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2676"
 title: "Updating a published tour after its pull request moves"
-status: "In Progress"
+status: "Done"
 rfcs: ["RFC-BPR-0042", "RFC-BPR-0099", "RFC-BPR-0106", "RFC-BPR-0133"]
 depends_on: []
 priority: "P1"
 platforms: ["mac", "windows", "linux"]
 metadata: {"kind":"defect","reservation":"docs/issues/_reservations/BPR-2676--BPR-2676--242cccf7e521.json","found_by":"owner, 2026-12-18: \"Updating an already published tour after updating a PR is so freaking janky that I want to give up.\"","related_cards":["BPR-1538","BPR-2014","BPR-1992","BPR-2451"]}
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_review_tour_publication_moved$'", "detail": "Passes. After the fixture's push, with the tour's tab in front and no file opened, all four stops are compared: none is left not compared yet."}}, {"criterion": "AC2", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_tour_head_update$|^core_tour_publication_head$'", "detail": "Both pass: each stop's standing, places and choices for a draft and for a published tour after a push; Update tour to the new head and Keep as one restore each; the blocking sentence for every cause; the head of a published tour."}}, {"criterion": "AC3", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_head_update_view$'", "detail": "Passes at 1100 and 2560 pixels: the notice, only stops 2 and 3 listed with their places and choices, each group's controls at most 12 pixels apart and starting at the stop's words; a tour not yet published offers Update tour to the new head as one undoable edit; a push that arrives while the tour is scrolled to its end brings the notice into view once, which fails with the reveal taken out."}}, {"criterion": "AC4", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_head_update_view$|^qt_tour_stop_card_cleanup$|^application_composed_drawer_fit_scale_100$'", "detail": "All pass: the trash shows at rest on the open stop and on every card, a press removes exactly its own stop at once with no question, and Undo restores it."}}, {"criterion": "AC5", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_review_tour_publication_moved$'", "detail": "Passes: Keep on stop 2, Pick new lines and Use these lines on stop 3, then Publish update: one further review created and submitted once, two new comments, the earlier comment says Continued at, the head reads Published. With the read of earlier comments reverted to the expected head the same course stops at 'Publishing stopped at step 1 of 5 ... got an answer that could not be checked'."}}, {"criterion": "AC6", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_review_tour_publication_moved$' ; ctest --preset dev -R '^application_review_tour_publication_conflict$'", "detail": "Both pass: every stop removed and two written anew; with a review pending the banner reads 'You have an unsent review on this pull request', offers Open my review on GitHub and nothing is written; with it gone the new tour publishes as one review submitted once and no earlier comment is emptied."}}, {"criterion": "AC7", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R 'github_mutation_contract'", "detail": "Passes: an outdated comment and a comment a push moved are read where they were written for a review published before; the same comments are refused for the review being written; another pull request's comment is refused either way."}}, {"criterion": "AC8", "outcome": "pass", "revision": "ecacc7271", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_review_tour_publication_moved$' ; ctest --preset dev -R '^application_review_tour_publication_(reconciliation|held-read|manual)$'", "detail": "All pass: the choices read 'Tour by octo-reviewer, N stops' with no node ID or middle dot in their text, and the courses select a tour by the identity carried as the item's data."}}]
 ---
 
 # BPR-2676: Updating a published tour after its pull request moves
@@ -104,7 +105,8 @@ saw ten steps because the update never got past the read before step 1.
 - **GitHub adapter**: comments of a review published before are read where
   they were written (`original_commit_id`, `original_line`,
   `original_start_line`).
-- **Qt**: the notice over the stops with its rows and choices; each stop's
+- **Qt**: the notice over the stops with its rows and choices, scrolled to
+  once when a push brings it; each stop's
   actions as one group at the start of its foot (Accept or Keep / Pick new
   lines, then the trash) with the stop's standing in words; the trash on every
   stop at rest, removing at once with Undo; Publish update… as a push button,
@@ -119,7 +121,11 @@ saw ten steps because the update never got past the read before step 1.
   candidates, not a pull request's head, and says its own reasons.
 - Tests-on only: the `tour-moved-v1` fixture name and
   `--attended-tour-moved-look`, which writes, accepts and publishes a tour to
-  the fixture and leaves the tour's tab in front once the push is read.
+  the fixture and leaves the tour's tab in front once the push is read. With
+  `BPR_ATTENDED_TOUR_UPDATE` set, a check then makes the update itself
+  through the tab's buttons (Keep on stop 2, Drop stop 3, Publish update…,
+  Publish update) and prints `ATTENDED_TOUR_UPDATE_PUBLISHED` when the tour
+  reads Published again.
 
 Kept as decided before, and now stated in RFC-BPR-0042: an update deletes,
 minimises and resolves nothing. A stop published again keeps its earlier
@@ -158,3 +164,23 @@ are gone rather than made permanent. The stop-actions look asks.
 - **AC7** Earlier comments are read where they were written; the review
   being written is still held to the expected head.
 - **AC8** No GitHub node ID is shown where a tour to load is named.
+
+## Done
+
+Built at `ecacc7271`. Focused rows pass on macOS in the dev preset: the core,
+GitHub contract, Qt tour and `application_review_tour_publication_*` rows, the
+three composed drawer-fit rows, the keyboard shortcut rows, the architecture
+boundaries and the format gate; clang-tidy over the 28 changed translation
+units reports nothing in this card's lines.
+
+Not verified: Windows and Linux; the whole suite; the full
+`application_composition_contract` (its focused source-digest check passes
+after the reseal); live GitHub (the courses run against the fixture, which
+serves an outdated comment and a moved comment as BPR-1538 recorded GitHub
+doing); a stopped update resumed part-way after a push (the existing
+`update` and resume courses cover the journal, not together with pushed
+comments); and the owner's look, prepared and not served.
+
+The documentation gate passes with `main`'s `docs/issues/NEXT_ID`; on this
+lane alone it reports that the lane's counter is behind `main`'s, which the
+merge resolves.
