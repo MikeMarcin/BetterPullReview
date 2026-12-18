@@ -250,6 +250,39 @@ namespace bpr::core {
 
 	/// \brief A commit as the line names it: its first seven hex digits.
 	[[nodiscard]] auto short_commit_name(const git_commit_oid& aCommit) -> std::string;
+
+	/// What the status line under Author's code may say of the worktree.
+	enum class author_standing : std::uint8_t {
+		/// Files are uncommitted or commits wait to be pushed: their counts.
+		counts,
+		/// Nothing is left to commit, push, capture or fetch.
+		up_to_date,
+		/// The capture or GitHub's head differs, which the line over the code
+		/// says; the status line claims nothing.
+		silent,
+	};
+
+	[[nodiscard]] auto stable_name(author_standing aStanding) noexcept -> std::string_view;
+
+	/// What the standing is decided from.
+	struct author_standing_facts
+	{
+		std::size_t Uncommitted = 0U;
+		std::size_t ToPush      = 0U;
+		/// The head of the capture shown and the head last read from the
+		/// worktree.
+		std::optional<git_commit_oid> Captured;
+		std::optional<git_commit_oid> Head;
+		/// The draft's own read found the worktree differs from its capture.
+		bool Differs = false;
+		/// Where GitHub's head stands to the branch.
+		feedback_head_state Hosted = feedback_head_state::unobserved;
+	};
+
+	/// "Up to date" is a claim about everything the author could be behind
+	/// on: it is not made while the capture shown is behind its branch or
+	/// GitHub's head is one the branch lacks.
+	[[nodiscard]] auto decide_author_standing(const author_standing_facts& aFacts) noexcept -> author_standing;
 } // namespace bpr::core
 
 #endif // BPR_SRC_CORE_INCLUDE_BPR_CORE_AUTHOR_SOURCE_HPP

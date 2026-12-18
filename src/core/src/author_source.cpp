@@ -121,6 +121,26 @@ namespace bpr::core {
 		return aFacts.OnGitHub && aFacts.SamePath && *aFacts.Live == local_comparison::whole_pull_request ? author_diff_source::live : author_diff_source::captured;
 	}
 
+	auto stable_name(const author_standing aStanding) noexcept -> std::string_view
+	{
+		switch (aStanding) {
+		case author_standing::counts:     return "counts";
+		case author_standing::up_to_date: return "up_to_date";
+		case author_standing::silent:     return "silent";
+		}
+		return "silent";
+	}
+
+	auto decide_author_standing(const author_standing_facts& aFacts) noexcept -> author_standing
+	{
+		if (aFacts.Uncommitted > 0U || aFacts.ToPush > 0U) {
+			return author_standing::counts;
+		}
+		const auto moved   = aFacts.Captured && aFacts.Head && *aFacts.Captured != *aFacts.Head;
+		const auto lacking = aFacts.Hosted == feedback_head_state::behind || aFacts.Hosted == feedback_head_state::diverged || aFacts.Hosted == feedback_head_state::head_missing;
+		return moved || aFacts.Differs || lacking ? author_standing::silent : author_standing::up_to_date;
+	}
+
 	auto stable_name(const author_source_view aView) noexcept -> std::string_view
 	{
 		switch (aView) {

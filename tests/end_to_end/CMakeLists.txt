@@ -5777,7 +5777,7 @@ if(TARGET Git::Git)
             COMMAND test_author_source_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --look "${look}" --check)
         set_tests_properties(application_author_source_look_${look} PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-            PASS_REGULAR_EXPRESSION "ATTENDED_AUTHOR_SOURCE_${look}"
+            PASS_REGULAR_EXPRESSION "ATTENDED_SOURCE_${look}"
             TIMEOUT 240)
     endforeach()
     # RFC-BPR-0110 ([[BPR-2026]], [[BPR-2027]]). The Description and Tour

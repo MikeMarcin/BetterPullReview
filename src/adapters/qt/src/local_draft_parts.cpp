@@ -1,5 +1,7 @@
 #include "bpr/qt/local_draft_parts.hpp"
 
+#include "bpr/core/address_feedback.hpp"
+#include "bpr/core/author_source.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/terminal_text.hpp"
 #include "bpr/qt/agent_feature.hpp"
@@ -1325,7 +1327,25 @@ namespace bpr::qt {
 				counts << QStringLiteral("%1 to push").arg(ahead);
 			}
 			const auto ink = Owner->palette().color(QPalette::Window).lightness() < 128 ? QStringLiteral("#d29922") : QStringLiteral("#9a6700");
-			text += counts.isEmpty() ? QStringLiteral("&nbsp;&nbsp;<span>Up to date</span>") : QStringLiteral("&nbsp;&nbsp;<span style=\"color:%1\">%2</span>").arg(ink, counts.join(QStringLiteral(", ")));
+			// [[BPR-2674]]. "Up to date" is not said under a line that says
+			// the capture is behind its branch or the branch behind GitHub.
+			auto captured = std::optional<core::git_commit_oid>{ };
+			if (Projection.Draft) {
+				if (const auto shown = std::ranges::find(Projection.Draft->Candidates, Projection.Shown, &core::local_draft_candidate::Ordinal); shown != Projection.Draft->Candidates.end()) {
+					captured = shown->Head;
+				}
+			}
+			const auto standing = core::decide_author_standing({ .Uncommitted = uncommitted,
+																 .ToPush      = ahead,
+																 .Captured    = captured,
+																 .Head        = LocalProjection.Status.Head,
+																 .Differs     = Projection.RefreshOffered,
+																 .Hosted      = core::feedback_head_of(LocalProjection.Status, LocalProjection.Hosted).State });
+			if (standing == core::author_standing::counts) {
+				text += QStringLiteral("&nbsp;&nbsp;<span style=\"color:%1\">%2</span>").arg(ink, counts.join(QStringLiteral(", ")));
+			} else if (standing == core::author_standing::up_to_date) {
+				text += QStringLiteral("&nbsp;&nbsp;<span>Up to date</span>");
+			}
 		} else if (Projection.Draft && !Projection.RefreshOffered) {
 			text += QStringLiteral("&nbsp;&nbsp;<span>Worktree unchanged</span>");
 		}

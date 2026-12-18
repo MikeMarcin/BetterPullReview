@@ -287,7 +287,7 @@ namespace {
 		auto pump = QTimer{ };
 		QObject::connect(&pump, &QTimer::timeout, aSession.Window.get(), [&aSession] { aSession.Lanes.drain(); });
 		pump.start(16);
-		std::cout << "ATTENDED_AUTHOR_SOURCE_" << aLook << std::endl;
+		std::cout << "ATTENDED_SOURCE_" << aLook << std::endl;
 		return QApplication::exec();
 	}
 
@@ -332,6 +332,7 @@ namespace {
 		s.until([&] { return s.page()->local_projection().Hosted.Observed && s.line()->text().contains(QStringLiteral("GitHub head %1 is the same commit.").arg(short_of(first))); },
 				"Refresh reads GitHub's branch and the line says where it stands");
 		expect(!s.line()->source().Attention && s.line()->offer_button()->isHidden() && s.captures() == 1U, "nothing differs: the line is quiet, with no action, and Refresh captured nothing");
+		expect(s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")), "and the status line agrees: " + s.page()->status_text(2, 2).toStdString());
 		capture(window, QStringLiteral("author-source-current"));
 		if (aLook == "current") {
 			return aHold ? hold(s, aLook) : EXIT_SUCCESS;
@@ -394,7 +395,9 @@ namespace {
 		expect(s.captures() == 3U && s.line()->source().OnDisk, "no capture was needed to show it");
 		aGit(made.Worktree, { "checkout", "--quiet", "--", file });
 
-		// GitHub's head ahead of the branch: another author pushed.
+		// GitHub's head ahead of the branch: another author pushed. Reading
+		// GitHub's branch fetches nothing, so the commit is one this
+		// worktree does not hold yet, and the line says that.
 		const auto other = made.Root / "other";
 		aGit(made.Root, { "clone", "--quiet", "--branch", "fix/port-parsing", made.Hosted.string(), other.string() });
 		commit(aGit, other, "docs/ports.md", "# Ports\n\nPorts are parsed strictly: 1 to 65535.\n", "Say the range");
@@ -407,8 +410,9 @@ namespace {
 				&& s.page()->local_projection().Running == application::local_changes_operation::none;
 		},
 				"GitHub ahead of the branch is flagged, with Fetch and Update");
-		expect(s.line()->source().Attention && s.line()->text().endsWith(QStringLiteral("GitHub head %1 has 1 commit this branch lacks.").arg(short_of(ahead))), "the line says how they differ: " + s.line()->text().toStdString());
+		expect(s.line()->source().Attention && s.line()->text().endsWith(QStringLiteral("GitHub head %1 is not in this worktree yet.").arg(short_of(ahead))), "the line says how they differ: " + s.line()->text().toStdString());
 		expect(s.line()->offer_button()->text() == QStringLiteral("Fetch and Update") && s.line()->offer_button()->isEnabled(), "and offers the press that mends it");
+		expect(!s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")), "the status line does not say Up to date under it: " + s.page()->status_text(2, 2).toStdString());
 		capture(window, QStringLiteral("author-source-github-ahead"));
 		if (aLook == "github-ahead") {
 			return aHold ? hold(s, aLook) : EXIT_SUCCESS;
@@ -449,6 +453,7 @@ namespace {
 		expect(s.line()->text().contains(QStringLiteral("The local branch has moved to %1 since this was captured.").arg(short_of(second))), "by the commit it moved to: " + s.line()->text().toStdString());
 		expect(s.line()->source().Attention && s.line()->offer_button()->text() == QStringLiteral("Refresh"), "in the amber, with Refresh");
 		expect(s.captures() == 1U && s.shown() == first_commit, "a local draft's capture is not replaced without the author");
+		s.until([&] { return !s.page()->status_text(2, 2).contains(QStringLiteral("Up to date")); }, "the status line does not say Up to date under a capture that is behind");
 		capture(window, QStringLiteral("author-source-behind"));
 		if (aLook == "behind") {
 			return aHold ? hold(s, aLook) : EXIT_SUCCESS;
@@ -507,7 +512,7 @@ try {
 		}
 		const auto result = look == "behind" ? a_local_draft(*git, gitExecutable, look, !check) : a_pull_requests_worktree(*git, gitExecutable, look, !check);
 		if (check && result == EXIT_SUCCESS) {
-			std::cout << "ATTENDED_AUTHOR_SOURCE_" << look << '\n';
+			std::cout << "ATTENDED_SOURCE_" << look << '\n';
 		}
 		return result;
 	}

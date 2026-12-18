@@ -208,6 +208,24 @@ namespace {
 			   "the line's states keep their names");
 	}
 
+	void standing()
+	{
+		using core::author_standing;
+		using core::feedback_head_state;
+		const auto one = core::parse_git_commit_oid("1111111111111111111111111111111111111111");
+		const auto two = core::parse_git_commit_oid("2222222222222222222222222222222222222222");
+		expect(core::decide_author_standing({ .Captured = one, .Head = one, .Hosted = feedback_head_state::same }) == author_standing::up_to_date, "nothing left to do is up to date");
+		expect(core::decide_author_standing({ }) == author_standing::up_to_date, "a branch GitHub was not read for claims only what was read");
+		expect(core::decide_author_standing({ .Uncommitted = 2U, .Captured = one, .Head = two }) == author_standing::counts, "uncommitted files are counted");
+		expect(core::decide_author_standing({ .ToPush = 1U, .Hosted = feedback_head_state::ahead }) == author_standing::counts, "commits to push are counted");
+		expect(core::decide_author_standing({ .Captured = one, .Head = two }) == author_standing::silent, "a capture behind its branch is not up to date");
+		expect(core::decide_author_standing({ .Captured = one, .Head = one, .Differs = true }) == author_standing::silent, "nor one the worktree differs from");
+		for (const auto hosted : { feedback_head_state::behind, feedback_head_state::diverged, feedback_head_state::head_missing }) {
+			expect(core::decide_author_standing({ .Captured = one, .Head = one, .Hosted = hosted }) == author_standing::silent, "nor a branch that lacks GitHub's head");
+		}
+		expect(core::stable_name(author_standing::silent) == "silent" && core::stable_name(author_standing::counts) == "counts" && core::stable_name(author_standing::up_to_date) == "up_to_date", "stable names");
+	}
+
 	void which_diff()
 	{
 		using core::author_diff_source;
@@ -258,6 +276,7 @@ auto main() -> int
 	github();
 	on_disk();
 	which_diff();
+	standing();
 	std::cout << "author-source-tests:pass\n";
 	return EXIT_SUCCESS;
 }

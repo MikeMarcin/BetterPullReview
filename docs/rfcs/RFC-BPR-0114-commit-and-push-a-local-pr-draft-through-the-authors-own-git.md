@@ -327,9 +327,14 @@ Nothing on the diff said which commit it showed. [[BPR-2674]] changes this:
   where GitHub's head stands ("GitHub head def5678 is the same commit.").
   It takes the status bar's amber and offers one action when something
   differs: Refresh when a capture is behind its branch, Fetch and Update
-  ([[BPR-2664]]) when GitHub's head has commits the branch lacks. A capture
-  that cannot be replaced because the draft is full says so.
-  `core::decide_author_source` decides every word.
+  ([[BPR-2664]]) when GitHub's head has commits the branch lacks or is a
+  commit this worktree does not hold yet ("GitHub head def5678 is not in
+  this worktree yet."). A capture that cannot be replaced because the draft
+  is full says so. `core::decide_author_source` decides every word.
+- **The status line does not contradict it.** Under the code, "Up to date"
+  is said only when nothing is left to commit, push, capture or fetch
+  (`core::decide_author_standing`); while the capture is behind its branch
+  or the branch lacks GitHub's head, the status line claims nothing.
 
 Not changed: the 32-capture ceiling and RFC-BPR-0108 AC07 (a full draft
 refuses a new capture and evicts nothing). A file the draft opens by itself
