@@ -82,6 +82,8 @@ add_library(
         src/local_draft_discovery.cpp
         src/local_draft_publishing.cpp
         src/local_changes_host.cpp
+        # [[BPR-2673]]. Reveal a worktree file in the file manager.
+        src/file_reveal.cpp
         src/local_draft_change_host.cpp
         src/author_worktree.cpp
         src/description_draft_host.cpp

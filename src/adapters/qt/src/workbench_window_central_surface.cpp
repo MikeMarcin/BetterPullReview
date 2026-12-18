@@ -24,6 +24,7 @@
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/overview_tour_summary.hpp"
 #include "bpr/qt/private_review_panel.hpp"
@@ -554,6 +555,13 @@ namespace bpr::qt {
 		ExplainFileButton = FileAskButton;
 		DocumentTabs->set_active_tab_control(FileAskButton);
 		DocumentTabs->set_menu_extension([this](const document_tab_presentation& aTab, QMenu& aMenu) {
+			// [[BPR-2673]]. A local draft's file is on disk: its tab reveals it.
+			if (aTab.Local) {
+				if (LocalDraft != nullptr) {
+					static_cast<void>(LocalDraft->add_reveal_action(aMenu, aTab.Path.toStdString(), QStringLiteral("documentTabReveal")));
+				}
+				return;
+			}
 			const auto* const result = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
 			if (!QuickAskSource || aTab.Path.isEmpty() || (result && result->Alignment.Key.EarlierUnavailable && aTab.Path == active_document_path())) {
 				return;

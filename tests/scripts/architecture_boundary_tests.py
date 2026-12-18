@@ -1512,6 +1512,27 @@ class ArchitectureBoundaryTests(unittest.TestCase):
                 changed = dict(sources, **{path: source.replace(boundary, "removed_boundary")})
                 self.assert_failure("Tour editor lost its " + boundary + " boundary", changed)
 
+    def test_file_manager_launcher_runs_only_the_cores_command(self) -> None:
+        # [[BPR-2673]]. The file manager launch is a QProcess owner of its own:
+        # the core's one command, no shell or environment, its standard
+        # handles alone inherited, bounded, and killed through the supervision.
+        path = "src/app/src/file_manager_launcher.cpp"
+        source = (REPOSITORY_ROOT / path).read_text(encoding="utf-8")
+        sources = {path: source, "src/app/CMakeLists.txt":
+                   "add_library(better_pull_review_composition STATIC src/file_manager_launcher.cpp)\n"
+                   + APP_FIXTURE_AGENT_TARGET}
+        result = self.run_check(sources)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for primitive in ("startCommand", "splitCommand", "startDetached", "QProcess::execute", "qEnvironmentVariable"):
+            with self.subTest(primitive=primitive):
+                changed = dict(sources, **{path: source + primitive + ";\n"})
+                self.assert_failure("The file manager launcher runs only the core's command", changed)
+        for boundary in ("unix_descriptor_sweep::bound()", "CloseFileDescriptors", "CreateNewSession",
+                         "kill_process_group_and_reap", "QProcess::nullDevice()", "process.waitForFinished"):
+            with self.subTest(boundary=boundary):
+                changed = dict(sources, **{path: source.replace(boundary, "removed_boundary")})
+                self.assert_failure("The file manager launcher lost its " + boundary + " boundary", changed)
+
     def test_long_block_comment_spans_are_stripped_without_native_recursion(self) -> None:
         # Release 0.5.5: the comment pattern recursed once per character, so
         # a `/*` in a string literal followed by a long file overflowed the

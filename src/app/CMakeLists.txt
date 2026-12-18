@@ -234,6 +234,8 @@ if(BPR_BUILD_QT)
             src/tour_assist.cpp
             src/private_review_workflow.cpp
             src/local_draft_desktop.cpp
+            # [[BPR-2673]]. Reveal in Finder, Show in Explorer, Show in File Manager.
+            src/file_manager_launcher.cpp
             src/local_draft_search.cpp
             src/local_draft_workflow_exchange.cpp
             src/local_draft_handoff.cpp

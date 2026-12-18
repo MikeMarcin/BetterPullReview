@@ -396,6 +396,8 @@ SOURCE_GLOBS = tuple(f"src/**/*.{suffix}" for suffix in SOURCE_SUFFIXES)
 PLATFORM_WINDOWS_PRIVATE_OBJECT = "src/platform/include/bpr/platform/windows_private_object.hpp"
 PLATFORM_WINDOWS_STANDARD_HANDLES = "src/platform/include/bpr/platform/windows_standard_handles.hpp"
 PLATFORM_WINDOWS_KILL_ON_CLOSE_JOB = "src/platform/include/bpr/platform/windows_kill_on_close_job.hpp"
+# [[BPR-2673]] The one launch of the platform's file manager.
+APP_FILE_MANAGER_LAUNCHER = "src/app/src/file_manager_launcher.cpp"
 
 
 def _owner_cmake(g: Gate, allowed: str, allowed_name: str) -> tuple[str, str]:
@@ -420,6 +422,8 @@ def _owner_cmake(g: Gate, allowed: str, allowed_name: str) -> tuple[str, str]:
     if allowed == "src/app/src/tour_editor.cpp":
         return app_cmake(g), "better_pull_review_tour_runtime"
     if allowed == "src/app/src/terminal_diagnostics.cpp":
+        return app_cmake(g), "better_pull_review_composition"
+    if allowed == APP_FILE_MANAGER_LAUNCHER:
         return app_cmake(g), "better_pull_review_composition"
     if g.m(allowed, "^src/app/src/designated_live_macos_(capsule|supervisor)_identity\\.cpp$"):
         # [[BPR-1447]] Pre-existing CommonCrypto users whose target ownership
@@ -511,7 +515,36 @@ effect_owner(
     PROCESS_SUPPORT_HEADER,
     AGENT_PROCESS_RUNNER,
     "src/adapters/update/src/macos_release_update.cpp",
+    # [[BPR-2673]] Reveal in Finder, Show in Explorer, Show in File Manager.
+    APP_FILE_MANAGER_LAUNCHER,
 )
+
+
+@rule("arch.file-manager-launcher")
+def file_manager_launcher(g: Gate) -> Iterator[str]:
+    """[[BPR-2673]] The file manager launch runs the core's one command with
+    no shell, its standard handles alone inherited, under a bound, and kills
+    and reaps through the shared supervision."""
+    if not g.exists(APP_FILE_MANAGER_LAUNCHER):
+        return
+    contents = g.read(APP_FILE_MANAGER_LAUNCHER)
+    for fragment in missing_fragments(
+        contents,
+        (
+            "windows_standard_handles::launch_restriction",
+            "inheritance.apply",
+            "!inheritance.restricted()",
+            "unix_descriptor_sweep::bound()",
+            "CloseFileDescriptors",
+            "CreateNewSession",
+            "kill_process_group_and_reap",
+            "QProcess::nullDevice()",
+            "process.waitForFinished",
+        ),
+    ):
+        yield say(f"The file manager launcher lost its {fragment} boundary")
+    if g.m(contents, "(startCommand|splitCommand|startDetached|QProcess::execute|QProcessEnvironment|qEnvironmentVariable|getenv)"):
+        yield say("The file manager launcher runs only the core's command, with no shell and no environment of its own")
 
 
 @rule("arch.author-git-catalogue")

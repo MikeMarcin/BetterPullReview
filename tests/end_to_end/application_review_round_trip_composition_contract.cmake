@@ -3139,6 +3139,10 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/diagnostic_controls.cpp"
         "src/diagnostic_export_directory.cpp"
         "src/discuss_busy_fixture.hpp"
+        # [[BPR-2673]]. The file manager launch Author's reveal runs; outside
+        # the pinned production manifest, so no digest changes.
+        "src/file_manager_launcher.cpp"
+        "src/file_manager_launcher.hpp"
         "src/foundation_application.cpp"
         "src/github_application.cpp"
         "src/github_application/agent_composition.cpp"
