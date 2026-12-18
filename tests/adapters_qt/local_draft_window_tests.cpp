@@ -1088,7 +1088,7 @@ namespace {
 		window.present_local_changes(local);
 		QApplication::processEvents();
 		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::capture_behind, "a diff behind its branch wears the notice");
-		expect(notice->text() == QStringLiteral("This diff is behind your branch.") && notice->words()->text() == notice->text(), "one sentence, with no commit in it: " + notice->text().toStdString());
+		expect(notice->text() == QStringLiteral("This diff is behind your branch. Your branch has moved since this diff was captured.") && notice->words()->text() == notice->text(), "in words, with no commit in them: " + notice->text().toStdString());
 		expect(notice->detail() == QStringLiteral("This diff shows your branch at aaaaaaa. It is now at ddddddd.") && notice->toolTip() == notice->detail() && notice->words()->toolTip() == notice->detail(),
 			   "the commits are its tooltip: " + notice->detail().toStdString());
 		expect(notice->accessibleDescription() == notice->text() + QLatin1Char{ ' ' } + notice->detail(), "and are read after the sentence");
@@ -1152,8 +1152,8 @@ namespace {
 		local.Hosted.Behind   = 3U;
 		window.present_local_changes(local);
 		QApplication::processEvents();
-		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::github_ahead && notice->text() == QStringLiteral("GitHub has 3 commits your branch does not."),
-			   "GitHub ahead of the branch is said in one sentence: " + notice->text().toStdString());
+		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::github_ahead && notice->text() == QStringLiteral("GitHub has 3 commits your branch does not. Your branch is behind GitHub's."),
+			   "GitHub ahead of the branch is said in words: " + notice->text().toStdString());
 		expect(notice->toolTip() == QStringLiteral("Your branch is at ddddddd. GitHub's is at eeeeeee."), "its commits in the tooltip: " + notice->toolTip().toStdString());
 		// No worktree host is composed here, so Fetch and Update cannot run:
 		// the notice offers nothing it could not do.

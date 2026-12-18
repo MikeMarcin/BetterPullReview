@@ -92,7 +92,7 @@ namespace {
 		expect(source.Capture == author_source_capture::behind && source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && source.OfferEnabled
 				   && source.attention() && source.Head == commit('d'),
 			   "a capture behind its branch is flagged and offers Refresh");
-		expect(words.Notice == "This diff is behind your branch." && words.Offer == "Refresh", "it says so in one sentence, with the one action: " + words.Notice);
+		expect(words.Notice == "This diff is behind your branch. Your branch has moved since this diff was captured." && words.Offer == "Refresh", "it says so in words, with no commit, with the one action: " + words.Notice);
 		expect(words.Detail == "This diff shows your branch at aaaaaaa. It is now at ddddddd.", "the commits are its detail: " + words.Detail);
 		expect_plain(words, "a diff behind its branch");
 		// The head alone says so, before the draft's own read of the worktree does.
@@ -116,7 +116,7 @@ namespace {
 		facts.Differs = true;
 		source        = core::decide_author_source(facts);
 		words         = core::author_source_words_of(source);
-		expect(source.Notice == author_source_notice::capture_behind && words.Notice == "This diff is behind your worktree."
+		expect(source.Notice == author_source_notice::capture_behind && words.Notice == "This diff is behind your worktree. Your worktree has changed since this diff was captured."
 				   && words.Detail == "This diff shows your branch at aaaaaaa. Your worktree has changed since it was captured.",
 			   "a moved target or merge base is said as a worktree the diff is behind: " + words.Notice + " " + words.Detail);
 
@@ -162,11 +162,11 @@ namespace {
 		auto words           = core::author_source_words_of(source);
 		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && source.OfferEnabled && source.attention(),
 			   "a branch behind its pull request is flagged and offers Fetch and Update");
-		expect(words.Notice == "GitHub has 3 commits your branch does not." && words.Offer == "Fetch and Update", "in one sentence, with the one action: " + words.Notice);
+		expect(words.Notice == "GitHub has 3 commits your branch does not. Your branch is behind GitHub's." && words.Offer == "Fetch and Update", "in words, with no commit, with the one action: " + words.Notice);
 		expect(words.Detail == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.", "the commits are its detail: " + words.Detail);
 		expect_plain(words, "GitHub ahead");
 		facts.Hosted = hosted(feedback_head_state::behind, 'a', 'e', 0U, 1U);
-		expect(core::author_source_words_of(core::decide_author_source(facts)).Notice == "GitHub has 1 commit your branch does not.", "one commit is singular");
+		expect(core::author_source_words_of(core::decide_author_source(facts)).Notice == "GitHub has 1 commit your branch does not. Your branch is behind GitHub's.", "one commit is singular");
 		facts.UpdatePossible = false;
 		source               = core::decide_author_source(facts);
 		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::none && !source.OfferEnabled, "where Fetch and Update cannot run it is said and not offered");
@@ -184,7 +184,7 @@ namespace {
 		facts.Hosted = hosted(feedback_head_state::head_missing, 'a', 'e');
 		source       = core::decide_author_source(facts);
 		words        = core::author_source_words_of(source);
-		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && words.Notice == "GitHub has commits your branch does not."
+		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update && words.Notice == "GitHub has commits your branch does not. Your branch is behind GitHub's."
 				   && words.Detail == "Your branch is at aaaaaaa. GitHub's is at eeeeeee.",
 			   "a head the worktree lacks offers Fetch and Update, with no count: " + words.Notice);
 		// Diverged: nothing here forces or merges.
@@ -200,7 +200,7 @@ namespace {
 		facts.Differs = true;
 		source        = core::decide_author_source(facts);
 		words         = core::author_source_words_of(source);
-		expect(source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && words.Notice == "This diff is behind your branch.",
+		expect(source.Notice == author_source_notice::capture_behind && source.Offer == author_source_offer::refresh && words.Notice == "This diff is behind your branch. Your branch has moved since this diff was captured.",
 			   "one notice at a time, the capture first: " + words.Notice);
 		// A full draft has no action: what GitHub has is said before it.
 		facts.Kept = 32U;
@@ -228,7 +228,7 @@ namespace {
 		facts.UpdatePossible = true;
 		source               = core::decide_author_source(facts);
 		expect(source.Notice == author_source_notice::github_ahead && source.Offer == author_source_offer::fetch_and_update
-				   && core::author_source_words_of(source).Notice == "GitHub has 2 commits your branch does not.",
+				   && core::author_source_words_of(source).Notice == "GitHub has 2 commits your branch does not. Your branch is behind GitHub's.",
 			   "Fetch and Update is offered over This update's comparisons too");
 		// A side that was not read is said so in the detail, never invented.
 		facts.Hosted.Local.reset();
