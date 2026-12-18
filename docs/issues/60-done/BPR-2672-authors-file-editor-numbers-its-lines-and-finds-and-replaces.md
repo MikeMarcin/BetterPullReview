@@ -190,3 +190,7 @@ For that look:
   a drawer gives it room.
 - Replace All replaces what Find found, which the matcher bounds at 10,000
   matches; the bar says when that limit was reached.
+
+## Owner verdict
+
+Attended session `53df6e8bf2145e781affb79aa054e973` (state `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2672-edit-find-v001`, handed back 2026-12-18): `edit-line-numbers`, `edit-find` and `edit-replace` accepted. Note on `edit-replace`: "Yes however any change to the file seems to break syntax highlighting for changed lines." That defect is filed as BPR-2675. Host stopped and frozen build removed.
