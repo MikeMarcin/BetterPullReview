@@ -1912,6 +1912,12 @@ auto main(int argc, char** argv) -> int
 			question->close();
 		}
 		wait([&] { return editor->shown().Draft->Stops.size() == 1U; }, "Remove stop removes once the author says so");
+		// A platform gives the keyboard back to the window when a menu
+		// closes. The offscreen one made the menu the active window and
+		// names no other after it (the Cocoa row needs none of this), so
+		// the course does what the platform would.
+		window->activateWindow();
+		wait([&] { return QApplication::activeWindow() == window; }, "the window has the keyboard again after the question");
 		run.Shown = nullptr;
 		run.judge_tab("tour-tab-stop-removed");
 		editor->findChild<QAction*>(QStringLiteral("tourUndo"))->trigger();
