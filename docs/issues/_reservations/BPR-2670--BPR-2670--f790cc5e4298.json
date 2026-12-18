@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2670"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Retry interrupted opens of the diagnostic export folder",
+  "created": "2026-12-18T07:12:43.429627+00:00",
+  "base": "62d17ba124c40380312a09afc9c9444f9d33548a"
+}

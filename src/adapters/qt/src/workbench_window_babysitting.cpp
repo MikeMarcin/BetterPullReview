@@ -159,6 +159,16 @@ namespace bpr::qt {
 		update_babysitting_actions();
 	}
 
+	void workbench_window::remove_babysitting(const core::pull_request_ref& aRef)
+	{
+		if (!BabysittingDispatch || !core::babysitting_removable(Babysitting.State, aRef)) {
+			return;
+		}
+		static_cast<void>(BabysittingDispatch(application::babysitting_intent{ .Gesture = application::babysitting_gesture::remove, .Ref = aRef }));
+		statusBar()->showMessage(QStringLiteral("Removed %1 from Babysitting with its log. Nothing changed on GitHub.").arg(named(aRef)), 8000);
+		update_babysitting_actions();
+	}
+
 	void workbench_window::build_babysitting_section()
 	{
 		if (HomeList == nullptr || BabysittingSection != nullptr) {
@@ -178,6 +188,7 @@ namespace bpr::qt {
 		BabysittingSection->set_options_dispatch([this](const core::pull_request_ref& aRef) { open_babysitting_options(aRef); });
 		BabysittingSection->set_show_dispatch([this](const core::pull_request_ref& aRef) { show_babysat_in_home(aRef); });
 		BabysittingSection->set_stop_dispatch([this](const core::pull_request_ref& aRef) { stop_babysitting(aRef); });
+		BabysittingSection->set_remove_dispatch([this](const core::pull_request_ref& aRef) { remove_babysitting(aRef); });
 		// [[BPR-2662]]. The page a Home row's Open on GitHub opens, by the same admission.
 		BabysittingSection->set_page_dispatch([this](const core::pull_request_ref& aRef) { open_pull_request_page(aRef); });
 		// RFC-BPR-0144 ([[BPR-2567]]). The move word opens the status; the

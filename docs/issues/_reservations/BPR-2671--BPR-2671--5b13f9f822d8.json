@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2671"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Remove a merged or closed pull request from Babysitting",
+  "created": "2026-12-18T07:44:35.569081+00:00",
+  "base": "5b7569388b0a95a1ef0889a6980fca62263e3fb4"
+}

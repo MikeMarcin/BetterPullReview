@@ -819,6 +819,18 @@ namespace bpr::core {
 	/// retention period. Nothing for a pull request that is not babysat.
 	[[nodiscard]] auto stop_babysitting(babysitting_state aState, const pull_request_ref& aRef, std::int64_t aNow) -> babysitting_state;
 
+	/// \brief Remove from Babysitting: takes a pull request whose babysitting
+	/// has ended (merged, closed, no longer readable, or stopped) off the
+	/// profile now, with its log and its finished preparation runs, before
+	/// the retention period would. The owner, 2026-12-17: "I should be able
+	/// to remove something from babysitting once it's merged." Nothing for
+	/// one still babysat, which Stop babysitting ends first, or one not held.
+	[[nodiscard]] auto remove_babysitting(babysitting_state aState, const pull_request_ref& aRef) -> babysitting_state;
+
+	/// \brief Whether Remove from Babysitting applies: the profile holds the
+	/// pull request and its babysitting has ended.
+	[[nodiscard]] auto babysitting_removable(const babysitting_state& aState, const pull_request_ref& aRef) noexcept -> bool;
+
 	/// \brief Pause or resume babysitting for the whole profile, with a log
 	/// entry on each babysat pull request.
 	[[nodiscard]] auto pause_babysitting(babysitting_state aState, bool aPaused, std::int64_t aNow) -> babysitting_state;

@@ -194,9 +194,9 @@ and short commit ids; never source or comment text. The log holds the last
   ago, with a dot while that entry is one I have not seen (in the move's
   tone for a raise), and a **Log** button. A pull request whose babysitting
   ended by itself (merged, closed, no longer readable) keeps a line saying so
-  while its log is kept. The section says when babysitting is paused and when
-  the rate floor holds reads back, and its header counts babysat pull
-  requests.
+  while its log is kept, unless I remove it sooner. The section says when
+  babysitting is paused and when the rate floor holds reads back, and its
+  header counts babysat pull requests.
 - A babysat row also **stays in its own section**, in RFC-BPR-0098 order,
   and carries a **Babysitting** chip.
 - **Log**, on the section's line and as Babysitting Log in the row menu,
@@ -209,13 +209,17 @@ and short commit ids; never source or comment text. The log holds the last
   or a double click on the line outside its title (which opens the pull
   request) and its Log, selects the pull request's row in its move section
   and scrolls to it; Open on GitHub opens the pull request's page as a Home
-  row's does; an ended line offers only its log and its page. (Owner
+  row's does; an ended line offers only its log, its page and **Remove from
+  Babysitting**, in Stop Babysitting's place, which takes the line and its
+  log off the profile at once, before the 14 days are out. (Owner
   amendments: 2026-12-08, at the RFC-BPR-0139 look, "Babysitting options
   should be available on the context menu of the row in the babysitting
   section"; 2026-12-09, in chat, "From a babysit entry I must be able to jump
   to that pull request's row in Home" and the entry's menu "also gets Stop
   Babysitting" [[BPR-2557]]; 2026-12-17, "I should be able to go to the
-  GitHub pr page from a babysitted context menu on home" [[BPR-2662]].)
+  GitHub pr page from a babysitted context menu on home" [[BPR-2662]];
+  2026-12-17, "I should be able to remove something from babysitting once
+  it's merged. Right now it seems that it's just stuck there" [[BPR-2671]].)
 - **Babysitting options…** in the row menu holds what I chose for this pull
   request: whether Ready and Still waiting are raised, and the waiting time
   (3 days by default). Defaults for new ones are in Settings, Home & queue.
@@ -272,7 +276,7 @@ except where the owner amended it on 2026-12-08 (D12 to D16 there).
 - **AC04:** A raise produces one notification titled by the pull request's number and title, without source or comment text, whose activation opens that pull request; the same standing reason does not notify again; and six comments in one round raise once. *(Amended 2026-12-08 by the owner; was "one notification in the Babysat pull requests category".)*
 - **AC05:** With several babysat pull requests the host sends one batched request per account per cycle, at 60 seconds while a check runs and 300 seconds otherwise; with the remaining rate limit under 500 it sends none until reset and the row says so; and Pause babysitting stops every babysat read.
 - **AC06:** After the application was not running while a check failed and a review arrived, the first read raises each once and the log says how long nothing was watched.
-- **AC07:** A merged or closed pull request stops being babysat, a merge is said once, and its log remains readable for 14 days.
+- **AC07:** A merged or closed pull request stops being babysat, a merge is said once, and its log remains readable for 14 days unless I remove it sooner with Remove from Babysitting, which takes its line and log away for good. *(Amended 2026-12-17 by the owner, [[BPR-2671]]; was "and its log remains readable for 14 days".)*
 - **AC08:** The activity log lists observations, quiet notes and raises newest first with a line at my last look, holds no source or comment text, and never exceeds 200 entries.
 - **AC09:** A babysat row keeps its section and RFC-BPR-0098 order and carries the Babysitting chip, and also appears in Home's Babysitting section, whose line gives its move and its newest log entry, marked while I have not seen it, and whose Log opens its activity log; the section lists exactly the babysat pull requests, and those that ended by themselves while their log is kept. *(Amended 2026-12-08 by the owner; was "A babysat row keeps its section and RFC-BPR-0098 order, carries the mark, and its sentence gives the newest entry I have not seen; the Babysat filter shows exactly the babysat rows.")*
 - **AC10:** On a frozen build serving authored pull requests of which some are babysat, with a log that holds quiet notes and raises, the owner accepts the controls, the Babysitting section and its form, the row's chip, the log and the label. *(Amended 2026-12-08: "the row" became the section and the chip.)*

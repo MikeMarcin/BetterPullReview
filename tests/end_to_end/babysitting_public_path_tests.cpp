@@ -429,10 +429,13 @@ try {
 		auto* const lineOptions = menu->findChild<QAction*>(QStringLiteral("homeBabysatLineOptions"));
 		// The owner, 2026-12-09: Show in Home and Stop Babysitting join it;
 		// RFC-BPR-0144 ([[BPR-2567]]) puts Babysitting Status first;
-		// [[BPR-2662]] puts Open on GitHub after Show in Home.
+		// [[BPR-2662]] puts Open on GitHub after Show in Home. Remove from
+		// Babysitting stands in Stop's place on an ended line only.
 		auto names = QStringList{ };
 		for (auto* const action : menu->actions()) {
-			names << (action->isSeparator() ? QStringLiteral("-") : action->text());
+			if (action->isVisible()) {
+				names << (action->isSeparator() ? QStringLiteral("-") : action->text());
+			}
 		}
 		expect(names == QStringList{ QStringLiteral("Babysitting Status"), QStringLiteral("Show in Home"), QStringLiteral("Open on GitHub"), QStringLiteral("-"), QStringLiteral("Babysitting Options\u2026"), QStringLiteral("Babysitting Log"), QStringLiteral("-"), QStringLiteral("Stop Babysitting") }
 				   && lineOptions != nullptr && lineOptions->isEnabled(),

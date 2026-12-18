@@ -3051,7 +3051,8 @@ namespace bpr::app::detail {
 		/// babysat read: one alias per pull request asked about, `b0` upward. A
 		/// pull request of the discovery fixture serves its next-move facts,
 		/// every check required and nothing failing on the base; with
-		/// `CheckFailed` set, a required build-linux has failed on its head.
+		/// `CheckFailed` set, a required build-linux has failed on its head;
+		/// with `BabysatMerged` set, it is merged.
 		/// Any other is null, as GitHub answers one the account cannot read.
 		[[nodiscard]] auto babysat_response(const fixture_recording_state& aState, const adapters::github::detail::wire_request& aRequest) -> wire_response
 		{
@@ -3118,7 +3119,7 @@ namespace bpr::app::detail {
 				}
 				auto pull = QJsonObject{
 					{ "number", static_cast<qint64>(number) },
-					{ "state", "OPEN" },
+					{ "state", found->BabysatMerged && found->BabysatMerged->load() ? "MERGED" : "OPEN" },
 					{ "headRefOid", head },
 					{ "baseRefName", "main" },
 					{ "mergeStateStatus", utf8(facts.MergeState) },

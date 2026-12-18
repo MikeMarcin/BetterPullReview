@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 #if !defined(_WIN32)
+	#include <cerrno>
 	#include <dirent.h>
 	#include <fcntl.h>
 	#include <sys/stat.h>
@@ -657,6 +658,21 @@ namespace bpr::adapters::sqlite {
 				return *this;
 			}
 		};
+		/// \brief Repeats a descriptor call that a signal interrupted.
+		///
+		/// On macOS, opening a privacy-protected user folder (Downloads,
+		/// Documents) can wait on the system's privacy check, and a signal
+		/// that arrives meanwhile fails the call with EINTR. An interrupted
+		/// call did nothing and refused nothing, so it is repeated rather than
+		/// read as the folder being unavailable.
+		auto uninterrupted(const auto& aCall) -> int
+		{
+			int value = -1;
+			do {
+				value = aCall();
+			} while (value < 0 && errno == EINTR);
+			return value;
+		}
 		// A stateless deleter: a function-pointer deleter would drop closedir's
 		// declaration attributes from the template argument.
 		struct directory_closer
@@ -944,7 +960,7 @@ namespace bpr::adapters::sqlite {
 					static std::atomic<std::uint64_t> sequence{ 0U };
 					const auto                        zipped = archive(Name, aBytes);
 					temporary                                = ".bpr-export-" + std::to_string(::getpid()) + "-" + std::to_string(sequence.fetch_add(1U));
-					file                                     = descriptor{ ::openat(Parent.Value, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600) };
+					file                                     = descriptor{ uninterrupted([&] { return ::openat(Parent.Value, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600); }) };
 					if (file.Value < 0) {
 						temporary.clear();
 						fail(reason::io_failure);
@@ -1949,9 +1965,10 @@ namespace bpr::adapters::sqlite {
 			}
 			auto output        = std::make_shared<local_output>();
 			output->ParentPath = aPath;
-			output->Parent     = descriptor{ ::open(aPath.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) };
+			output->Parent     = descriptor{ uninterrupted([&] { return ::open(aPath.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC); }) };
 			struct stat status{ };
-			if (output->Parent.Value < 0 || ::fstat(output->Parent.Value, &status) != 0 || ::faccessat(output->Parent.Value, ".", W_OK | X_OK, AT_EACCESS) != 0) {
+			if (output->Parent.Value < 0 || ::fstat(output->Parent.Value, &status) != 0
+				|| uninterrupted([&] { return ::faccessat(output->Parent.Value, ".", W_OK | X_OK, AT_EACCESS); }) != 0) {
 				fail(reason::invalid_authority);
 			}
 			output->Device = static_cast<std::uint64_t>(status.st_dev);

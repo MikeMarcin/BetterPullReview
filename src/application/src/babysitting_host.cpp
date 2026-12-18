@@ -1311,6 +1311,16 @@ namespace bpr::application {
 		}
 	}
 
+	void babysitting_host::remove(const core::pull_request_ref& aRef)
+	{
+		auto& impl = *Impl;
+		if (impl.Closing || !core::babysitting_removable(impl.State, aRef)) {
+			return;
+		}
+		impl.State = core::remove_babysitting(std::move(impl.State), aRef);
+		impl.changed();
+	}
+
 	void babysitting_host::pause(const bool aPaused)
 	{
 		auto& impl = *Impl;
@@ -1463,6 +1473,7 @@ namespace bpr::application {
 		switch (aIntent.Gesture) {
 		case babysitting_gesture::start:     return start(aIntent.Ref, aIntent.Authored, aIntent.Open, aIntent.Title, aIntent.Reviewed);
 		case babysitting_gesture::stop:      stop(aIntent.Ref); break;
+		case babysitting_gesture::remove:    remove(aIntent.Ref); break;
 		case babysitting_gesture::pause:     pause(true); break;
 		case babysitting_gesture::resume:    pause(false); break;
 		case babysitting_gesture::look:      look(aIntent.Ref, aIntent.Title); break;

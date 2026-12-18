@@ -346,6 +346,10 @@ namespace bpr::application {
 		[[nodiscard]] auto show_as_new(const core::pull_request_ref& aRef) -> std::optional<std::string>;
 		/// \brief Stop babysitting.
 		void stop(const core::pull_request_ref& aRef);
+		/// \brief Remove from Babysitting: an ended pull request leaves the
+		/// profile now with its log, and the store is written. Nothing for one
+		/// still babysat.
+		void remove(const core::pull_request_ref& aRef);
 		/// \brief Pause babysitting, or resume it: while paused no babysat read
 		/// is sent for any pull request.
 		void pause(bool aPaused);
