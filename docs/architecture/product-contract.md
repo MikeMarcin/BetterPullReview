@@ -646,7 +646,12 @@ changes nothing in the worktree.
 Below that, the report lists its **items** ([[BPR-2106]]): one for each
 unresolved review conversation whose latest comment is someone else's, one
 for each submitted review that requested changes or commented with summary
-text, and one for each required check that failed on the head. Each shows who
+text, and one for each required check that failed on the head. GitHub cannot
+resolve a review itself, so a review whose conversations (each thread holding
+a comment it submitted) are all resolved is settled and not listed
+([[BPR-2665]]); one with a conversation still open, outdated or not, stays,
+and one with no conversation of its own is listed by its summary as before.
+Each shows who
 raised it and the conversation or summary through the safe Markdown reader.
 Conversations whose latest comment is the author's are listed apart as
 waiting on the reviewer; resolved ones are only counted. An item is named by

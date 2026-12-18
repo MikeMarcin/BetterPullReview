@@ -5786,6 +5786,24 @@ namespace {
 			&& action->palette().color(QPalette::Active, QPalette::ButtonText) == bpr::qt::agent_accent(page->palette());
 	}
 
+	/// \brief [[BPR-2666]]. Whether Qt still owes `aControl`, or a widget
+	/// between it and `aWindow`, the show it queued when the widget was laid
+	/// out under a parent already on screen.
+	///
+	/// \details A row the window rebuilds while its tab is showing is hidden
+	/// until the next pass of the event loop delivers that show, before
+	/// anything is painted. A widget hidden on purpose carries
+	/// `WA_WState_ExplicitShowHide` and is not owed one.
+	auto show_pending(const QWidget& aControl, const QWidget& aWindow) -> bool
+	{
+		for (const auto* widget = &aControl; widget != nullptr && widget != &aWindow; widget = widget->parentWidget()) {
+			if (widget->isHidden() && !widget->testAttribute(Qt::WA_WState_ExplicitShowHide)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/// [[BPR-2460]]. With `--author-worktree-clone`, the clone a course made
 	/// for the fixture's pull request: the look's stage then sets a worktree
 	/// up from it through the window's own row and dialog.
@@ -5800,6 +5818,9 @@ namespace {
 	/// checked out: the look presses Address feedback in the pull request's
 	/// header and names that folder when the window asks for it.
 	std::string AttendedAddressFeedbackWorktree;
+	/// [[BPR-2632]]. How many times the look's folder chooser was asked, from
+	/// the press of Address feedback on: the press itself must ask none.
+	int AttendedAddressFeedbackChooserAsked = 0;
 
 	/// \brief [[BPR-2460]]. One tick of the author-worktree look: the
 	/// viewer's own pull request, read from the fixture's host, with no
@@ -5955,15 +5976,26 @@ namespace {
 								  << '\n';
 			// [[BPR-2632]]. The press opens Author on Workflow and no chooser;
 			// Choose Existing… there asks for the folder.
-			const auto chooserOpened = std::make_shared<int>(0);
-			aWindow.set_author_folder_chooser([chooserOpened](const QString&, const QString&) {
-				++*chooserOpened;
+			AttendedAddressFeedbackChooserAsked = 0;
+			aWindow.set_author_folder_chooser([](const QString&, const QString&) {
+				++AttendedAddressFeedbackChooserAsked;
 				return QString::fromStdString(AttendedAddressFeedbackWorktree);
 			});
 			address->click();
-			auto* const choose = aWindow.local_draft()->workflow()->findChild<QPushButton*>(QStringLiteral("authorChooseWorktree"));
-			auto* const tabs   = aWindow.author_tabs();
-			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_ASKED:chooser=" << *chooserOpened
+			aStage = 27;
+			return false;
+		}
+		case 27: {
+			// [[BPR-2666]]. What the press opened, read once Qt has shown the
+			// worktree row: one the window rebuilt while Workflow was showing
+			// is hidden until the event loop's next pass, and this tick can
+			// come in the same pass as that rebuild.
+			auto* const choose = workflow->findChild<QPushButton*>(QStringLiteral("authorChooseWorktree"));
+			if (choose != nullptr && show_pending(*choose, aWindow)) {
+				return false;
+			}
+			auto* const tabs = aWindow.author_tabs();
+			QTextStream{ stdout } << "ATTENDED_ADDRESS_FEEDBACK_ASKED:chooser=" << AttendedAddressFeedbackChooserAsked
 								  << ":mode=" << (aWindow.current_modality() == bpr::qt::review_modality::author ? "author" : "other")
 								  << ":tab=" << (tabs == nullptr ? QString{ } : tabs->tabText(tabs->currentIndex()))
 								  << ":choose=" << (choose != nullptr && choose->isVisibleTo(&aWindow) ? 1 : 0) << '\n';

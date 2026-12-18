@@ -143,6 +143,65 @@ namespace {
 		expect(std::ranges::is_permutation(ids(shuffled.Items), ids(before.Items)), "the same items whatever the read's order");
 	}
 
+	/// [[BPR-2665]] The owner, 2026-12-17: "I'm getting reviews in address
+	/// feedback even though everything underneath the review has been
+	/// resolved. There's no to mark the review itself resolved so that comment
+	/// should be treated as resolved if all it's children are resolved."
+	void test_settled_reviews()
+	{
+		const auto from = [](std::string aId, std::string aAuthor, std::string aReview) {
+			auto made   = post(std::move(aId), std::move(aAuthor));
+			made.Review = std::move(aReview);
+			return made;
+		};
+		auto read    = core::feedback_source{ .Host = "github.com", .Repository = "octo/app", .Number = 7U, .Viewer = "me", .Head = head, .ThreadsRead = true };
+		read.Threads = {
+			// R1 opened two conversations; the second holds my answer and a
+			// reply the reviewer submitted with R2.
+			thread("T1", { from("c1", "rev", "R1") }, true),
+			thread("T2", { from("c2", "rev", "R1"), from("c3", "me", "RM"), from("c4", "rev", "R2") }, true),
+			// R3's one conversation is open.
+			thread("T3", { from("c5", "rev", "R3") }),
+			// R4 replied in a conversation someone else opened, still open.
+			thread("T4", { from("c6", "other", "RO"), from("c7", "rev", "R4") }),
+			// R5's one conversation is outdated and open.
+			thread("T5", { from("c8", "rev", "R5") }),
+		};
+		read.Threads[4].Outdated = true;
+		read.Threads[4].Line     = std::nullopt;
+		const auto review        = [](std::string aId, const core::feedback_review_kind aKind) {
+			return core::feedback_review_input{ .Id = std::move(aId), .Author = "rev", .Body = "Summary.", .Kind = aKind };
+		};
+		read.Reviews = { review("R1", core::feedback_review_kind::changes_requested), review("R2", core::feedback_review_kind::commented),
+						 review("R3", core::feedback_review_kind::commented), review("R4", core::feedback_review_kind::commented),
+						 review("R5", core::feedback_review_kind::changes_requested), review("R6", core::feedback_review_kind::commented) };
+
+		const auto list = core::select_feedback_items(read, { });
+		expect(find(list, "review:R1") == nullptr, "a review whose conversations are all resolved is settled: GitHub cannot resolve the review itself");
+		expect(find(list, "review:R2") == nullptr, "a review whose only comment was a reply in a resolved conversation is settled");
+		expect(find(list, "review:R3") != nullptr, "a review with an open conversation stays");
+		expect(find(list, "review:R4") != nullptr, "a reply in an open conversation keeps its review");
+		expect(find(list, "review:R5") != nullptr, "an outdated conversation still open keeps its review: outdated is not resolved");
+		expect(find(list, "review:R6") != nullptr, "a review with a summary and no conversation of its own stays an item, as before");
+		expect(list.Resolved == 2U, "the resolved conversations are counted; a settled review adds nothing to the count");
+
+		// One of R1's conversations reopened: R1 is an item again, by the same identity.
+		auto reopened                = read;
+		reopened.Threads[1].Resolved = false;
+		const auto again             = core::select_feedback_items(reopened, { });
+		expect(find(again, "review:R1") != nullptr && find(again, "review:R2") != nullptr, "a reopened conversation brings its reviews back");
+
+		// With the conversations not read, nothing settles a review.
+		auto unread        = read;
+		unread.ThreadsRead = false;
+		unread.Threads.clear();
+		expect(core::select_feedback_items(unread, { }).Items.size() == 6U, "unread conversations settle no review");
+
+		// A disposition chosen for a settled review is kept and not shown.
+		const auto records = std::vector<core::feedback_disposition_record>{ { .Item = "review:R1", .Disposition = feedback_disposition::reply_only, .Seen = "R1" } };
+		expect(find(core::select_feedback_items(read, records), "review:R1") == nullptr, "a settled review's disposition does not bring it back");
+	}
+
 	auto draft() -> core::local_draft
 	{
 		auto created = core::create_local_draft({ }, { std::string(32U, '1') }, { .Location = "/work/feature", .Repository = { .Volume = 1, .ObjectLow = 10 }, .Worktree = { .Volume = 1, .ObjectLow = 11 } },
@@ -233,6 +292,7 @@ int main()
 	test_association();
 	test_selection();
 	test_refreshes();
+	test_settled_reviews();
 	test_dispositions();
 	test_placement();
 	std::cout << "feedback-items-tests:pass\n";

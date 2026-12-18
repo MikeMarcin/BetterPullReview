@@ -102,12 +102,35 @@ namespace bpr::core {
 			}
 		}
 
+		/// [[BPR-2665]] GitHub has no way to resolve a review, so one is
+		/// settled when it has at least one conversation (a thread holding a
+		/// comment it submitted) and every one of them is resolved. An
+		/// outdated conversation still open keeps it; with the conversations
+		/// not read, or none of its own, nothing settles it.
+		[[nodiscard]] auto review_settled(const feedback_source& aSource, const std::string_view aReview) -> bool
+		{
+			if (!aSource.ThreadsRead || aReview.empty()) {
+				return false;
+			}
+			auto conversations = false;
+			for (const auto& thread : aSource.Threads) {
+				if (std::ranges::none_of(thread.Posts, [aReview](const feedback_post_input& aPost) { return aPost.Review == aReview; })) {
+					continue;
+				}
+				if (!thread.Resolved) {
+					return false;
+				}
+				conversations = true;
+			}
+			return conversations;
+		}
+
 		void select_reviews(const feedback_source& aSource, const std::span<const feedback_disposition_record> aRecords, feedback_list& aList)
 		{
 			for (std::size_t index = 0U; index < aSource.Reviews.size(); ++index) {
 				const auto& review = aSource.Reviews[index];
 				const auto  asked  = review.Kind == feedback_review_kind::changes_requested || review.Kind == feedback_review_kind::commented;
-				if (!asked || !has_text(review.Body) || (!aSource.Viewer.empty() && same_login(review.Author, aSource.Viewer))) {
+				if (!asked || !has_text(review.Body) || (!aSource.Viewer.empty() && same_login(review.Author, aSource.Viewer)) || review_settled(aSource, review.Id)) {
 					continue;
 				}
 				auto item = feedback_item{ .Kind = feedback_item_kind::review, .Id = std::string{ review_prefix } + review.Id, .RaisedBy = review.Author, .Latest = review.Id, .Source = index };
