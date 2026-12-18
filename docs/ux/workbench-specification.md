@@ -120,7 +120,14 @@ Comments open, Repositories as they were) only on the window's first entry and
 when ⌘2 is pressed while already in Review (the strip's Review button is the
 same gesture). Entering Review any other way, while it shows, changes nothing.
 "Continue review enters" is gone from Settings, and "A pull request opens in"
-offers Overview, Review and Last used, a stored Read opening in Review. The
+offers Overview, Review, Last used and Author, a stored Read opening in Review.
+Loading a pull request never switches to Author by itself, the viewer's own
+draft included ([[BPR-2689]]; the owner, 2026-12-18: "It's fairly disruptive
+when I'm trying to look at the overview"): it opens as the setting says, and
+Author opens the viewer's own pull request in Author, anyone else's on
+Overview. Last used never names Author. A local draft still opens in Author,
+the mode it is shown for, and the explicit ways into Author (⌘4, Open tour,
+the Feedback report) are unchanged. The
 Overview has no Start review or Continue review button (RFC-BPR-0085 D1, owner
 2026-10-17: "Start review is probably unnecessary now that the Review tab is so
 convenient"): the first entry into Review (⌘2 or the Review segment) from the

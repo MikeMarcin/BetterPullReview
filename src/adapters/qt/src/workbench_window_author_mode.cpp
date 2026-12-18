@@ -97,13 +97,15 @@ namespace bpr::qt {
 		}
 		PullRequestAuthorCase = aCase;
 		apply_author_offer();
-		// The first time a pull request is known to be the viewer's, it opens
-		// where the core says (a draft of theirs in Author), unless the
-		// window was left in another mode for it.
+		// [[BPR-2689]]. A pull request opens as Settings › Review says, the
+		// viewer's own included: loading one never switches to Author by
+		// itself. Only "A pull request opens in Author" does, the first time
+		// the pull request is known to be the viewer's (the window opened it
+		// on Overview until then), unless a mode was chosen while it loaded.
 		if (aCase && !LocalDraftShown && !key.isEmpty() && AuthorOpenedFor != key) {
-			AuthorOpenedFor = key;
-			const auto left = ModeLeftIn.find(key);
-			const auto mode = core::opening_mode(aCase, left == ModeLeftIn.end() ? std::nullopt : std::optional{ mode_of(left->second) }, mode_of(current_modality()));
+			AuthorOpenedFor    = key;
+			const auto setting = Behaviour.OpenModality == application::review_open_modality::author ? core::author_mode::author : mode_of(current_modality());
+			const auto mode    = core::pull_request_opening_mode(aCase, setting);
 			if (mode != mode_of(current_modality())) {
 				enter_opening_modality(modality_of(mode));
 				return;

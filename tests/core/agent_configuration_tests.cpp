@@ -617,7 +617,7 @@ void test_review_section()
 {
 	const auto local = prompts();
 	expect(core::exported_by_default(core::profile_settings_section::review) && core::stable_name(core::profile_settings_section::review) == "review", "Review is a section, ticked to begin with");
-	expect(core::review_choice_names(core::review_setting::open_in).size() == 3U && core::review_choice_names(core::review_setting::reading_width).empty(), "choices have names, others none");
+	expect(core::review_choice_names(core::review_setting::open_in).size() == 4U && core::review_choice_names(core::review_setting::reading_width).empty(), "choices have names, others none");
 
 	auto review = core::portable_review{ };
 	for (std::size_t index = 0U; index < core::review_choice_count; ++index) {
@@ -636,7 +636,7 @@ void test_review_section()
 	file.Review      = review;
 	const auto bytes = core::encode_agent_configuration(file);
 	expect(bytes && bytes->find("\"review\": {") != std::string::npos && bytes->find("\"reading_width\": \"medium\"") != std::string::npos && bytes->find("\"discuss_width\": 1480") != std::string::npos
-			   && bytes->find("\"reports_width\": \"full\"") != std::string::npos && bytes->find("\"open_in\": \"last_used\"") != std::string::npos,
+			   && bytes->find("\"reports_width\": \"full\"") != std::string::npos && bytes->find("\"open_in\": \"author\"") != std::string::npos,
 		   "the Review section names each setting and value");
 	const auto read = core::decode_agent_configuration(*bytes, local);
 	expect(read && read->Agents.size() == 1U && read->Review && read->Review->Review == review && read->Review->Ignored.empty() && read->Review->Adjusted.empty(), "the Review section round-trips exactly");

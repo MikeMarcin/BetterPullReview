@@ -853,7 +853,11 @@ press of its own to be sent.
 ## Discuss: one page for the conversation (RFC-BPR-0146)
 
 The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4
-on my own pull request or local draft. A local draft has Discuss once its
+on my own pull request or local draft. A pull request, my own included, opens
+in the mode Settings › Review's "A pull request opens in" names (Overview by
+default); loading or reading it again never switches to Author by itself, and
+the setting's Author choice opens my own pull request in Author and anyone
+else's on Overview ([[BPR-2689]]). A local draft has Discuss once its
 pull request exists and the window has read that pull request's conversation,
 as Address feedback leaves it; until then Discuss's segment and ⌘3 are
 disabled and say why ([[BPR-2652]]). Discuss is the one page for the whole
