@@ -996,6 +996,38 @@ auto main(int argc, char** argv) -> int
 	c.Host->open({ .Worktree = work.string(), .Branch = "fix/ports", .FallbackUrl = hosted.string(), .Target = "main", .Base = core::parse_git_commit_oid(base), .ConsentKey = "draft-1" });
 	c.drain();
 	expect(!c.view().Hosted.Observed, "a draft with no pull request still waits for Check Again");
+	{
+		// [[BPR-2674]]. Files, in a pull request's worktree, shows a file
+		// against the merge base with the file on disk on the right: the
+		// bytes the Edit view reads. The comparison becomes the one picked,
+		// the next read of the worktree reads the file again, and the same
+		// worktree opened under another merge base keeps both.
+		const auto whole  = core::local_comparison::whole_pull_request;
+		const auto onDisk = [&c] { return c.view().File ? std::string{ c.view().File->Disk.begin(), c.view().File->Disk.end() } : std::string{ }; };
+		const auto right  = [&c] { return c.view().File && c.view().File->Presented && c.view().File->Presented->Right ? *c.view().File->Presented->Right : std::string{ }; };
+		const auto before = read_file(work / "src" / "port.cpp");
+		c.Host->open_file_in(whole, "src/port.cpp");
+		c.drain();
+		expect(c.view().Comparison == whole && c.view().File && c.view().File->Path == "src/port.cpp" && c.view().File->Comparison == whole && c.view().File->LeftCommit == core::parse_git_commit_oid(base),
+			   "a file is shown against the merge base, and Whole PR is the comparison picked");
+		expect(onDisk() == before && right() == before, "its after side is the file on disk, uncommitted edits included");
+		write_file(work / "src" / "port.cpp", before + "// edited again\n");
+		c.Host->refresh();
+		c.drain();
+		expect(c.view().File && c.view().File->Path == "src/port.cpp" && onDisk() == before + "// edited again\n" && right() == onDisk(), "the next read of the worktree reads the file again");
+		write_file(work / "src" / "port.cpp", before);
+		const auto tip = c.out(work, { "rev-parse", "HEAD" });
+		c.Host->open({ .Worktree = work.string(), .Branch = "fix/ports", .FallbackUrl = hosted.string(), .Target = "main", .Base = core::parse_git_commit_oid(tip), .ConsentKey = "draft-1" });
+		c.drain();
+		expect(c.view().Comparison == whole && c.view().File && c.view().File->Path == "src/port.cpp" && c.view().File->LeftCommit == core::parse_git_commit_oid(tip) && onDisk() == before,
+			   "the same worktree under another merge base keeps the comparison and the file, read against the new base");
+		expect(!c.view().Hosted.Observed, "and GitHub's branch is read anew, as on any open");
+		// Another worktree's subject starts where every open starts.
+		c.Host->close();
+		c.Host->open({ .Worktree = work.string(), .Branch = "fix/ports", .FallbackUrl = hosted.string(), .Target = "main", .Base = core::parse_git_commit_oid(base), .ConsentKey = "draft-1" });
+		c.drain();
+		expect(c.view().Comparison == core::local_comparison::uncommitted && !c.view().Hosted.Observed, "a closed worktree opens on Uncommitted again");
+	}
 	c.Host->check_again();
 	c.drain();
 	status_and_comparisons(c);

@@ -543,13 +543,12 @@ namespace bpr::application {
 		auto& self = *Implementation;
 		// [[BPR-2674]]. The same worktree and branch under another merge base
 		// (the draft captured a successor after a fetch or a merge): the
-		// comparison picked, the file in front and what GitHub's branch was
-		// last read as stay where the author left them, and are read again.
+		// comparison picked and the file in front stay where the author left
+		// them, and are read again. GitHub's branch is read anew, as on any open.
 		const auto& before     = self.Projection;
 		const auto  again      = before.Active && before.Subject.Worktree == aSubject.Worktree && before.Subject.Branch == aSubject.Branch && before.Subject.HostedBranch == aSubject.HostedBranch;
 		const auto  comparison = again ? before.Comparison : core::local_comparison::uncommitted;
 		auto        file       = again ? before.File : std::optional<local_changes_file>{ };
-		const auto  hosted     = again ? before.Hosted : core::local_hosted_branch{ };
 		++self.Generation;
 		self.Waiting = { };
 		self.Images.clear();
@@ -558,7 +557,6 @@ namespace bpr::application {
 		self.Projection            = local_changes_projection{ .Active = true, .Subject = std::move(aSubject), .AgentAvailable = static_cast<bool>(self.Runner), .Excluded = std::move(excluded) };
 		self.Projection.Comparison = comparison;
 		self.Projection.File       = std::move(file);
-		self.Projection.Hosted     = hosted;
 		self.publish();
 		// The worktree is read first, so This update lists it without waiting
 		// on the network.
