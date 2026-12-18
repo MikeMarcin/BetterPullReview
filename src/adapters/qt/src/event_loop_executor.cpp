@@ -1,9 +1,7 @@
 #include "bpr/qt/event_loop_executor.hpp"
 
 #include <QMetaObject>
-#include <QTimer>
 
-#include <chrono>
 #include <utility>
 
 namespace bpr::qt {
@@ -17,22 +15,23 @@ namespace bpr::qt {
 
 	void event_loop_executor::post_after_input(std::function<void()> aTask)
 	{
-		// [[BPR-2660]]. Not a zero timeout: Qt delivers a zero single shot as
-		// a posted event, which runs beside the posts already queued. A
-		// timer is delivered after them, and after the timers already due,
-		// by every platform's event dispatcher; one millisecond is the least
-		// a timer can wait.
+		// [[BPR-2660]], [[BPR-2661]], [[BPR-NNNN]]. Two posts, no timer.
 		//
-		// [[BPR-2661]]. A post first, then the timer. A timer started during
-		// a long turn is already due when the turn ends, and the Cocoa
-		// dispatcher fires a due timer in the same `processEvents` pass, so
-		// on macOS the deferral ran before that pass returned, with no turn
-		// between. Qt never delivers a post in the pass that posted it, so the
-		// post gives every platform a turn boundary before the timer starts.
+		// Qt never delivers a post in the pass that posted it, on any
+		// platform: each pass sends only the posts queued before it began.
+		// The first post therefore ends the pass that queued the deferral,
+		// and the second gives the next pass whole to the input, timers and
+		// painting already due, so the task runs in the pass after that.
+		//
+		// A timer gave no such pass on every dispatcher. Cocoa fires a timer
+		// that came due during a long turn in the same pass, and Windows
+		// delivers a precise timer as an event its multimedia timer thread
+		// posts, sent ahead of that pass's input and coarse timers. Posted
+		// events are Qt's own queue, delivered the same way everywhere.
 		QMetaObject::invokeMethod(
 			&Context,
 			[context = &Context, task = std::move(aTask)]() mutable {
-				QTimer::singleShot(std::chrono::milliseconds{ 1 }, Qt::PreciseTimer, context, [deferred = std::move(task)]() mutable { deferred(); });
+				QMetaObject::invokeMethod(context, [deferred = std::move(task)]() mutable { deferred(); }, Qt::QueuedConnection);
 			},
 			Qt::QueuedConnection);
 	}
