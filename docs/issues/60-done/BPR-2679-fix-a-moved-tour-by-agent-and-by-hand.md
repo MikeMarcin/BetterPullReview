@@ -162,7 +162,7 @@ before the Qt work. Verified on macOS in the dev preset:
   did not, `application_composed_drawer_fit_scale_100` and `_200`, pass at
   `8e3eba812` (the offscreen platform left the keyboard with the closed
   menu; `_cocoa` passed without the fix). The six `qt_workbench_window_scale_*`
-  rows passed before the merge.
+  rows pass on the final tree.
 - `application_composition_contract` (its Release build) passed. The sealed
   source digest in `application_review_round_trip_composition_contract.cmake`
   is resealed with a note; the other two digests are unchanged.
@@ -205,3 +205,66 @@ Not verified, and known:
 - On a real repository the notice and the band print the file's whole path,
   twice on a moved stop's row; in a deep tree that line is long.
 - The owner's look, prepared and not served.
+
+## Attended look
+
+Ten questions, one Accept or Reject each, in a session of their own.
+
+| Question | Kind | Asks |
+|---|---|---|
+| `BPR-2679-pick-lines-band` | build | Does Pick new lines now say what to do? |
+| `BPR-2679-pick-lines-ways-out` | build | Do Use these lines and Cancel end the picking as they say? |
+| `BPR-2679-agent-fix-action` | build | Is one Fix button in the notice what you wanted? |
+| `BPR-2679-agent-fix-proposal` | build | Can you judge each proposed fix from its row? |
+| `BPR-2679-agent-fix-accept` | build | Do Accept, Discard and Accept all do what they say? |
+| `BPR-2679-accept-counts-as-yours` | design | Should Accept on a proposed fix accept the stop for you? |
+| `BPR-2679-trash-first` | design | Is the trash in the right place, first on every stop? |
+| `BPR-2679-trash-asks` | build | Does the trash ask before it removes a stop? |
+| `BPR-2679-trash-shift` | build | Does Shift skip the question, with the trash turning red? |
+| `BPR-2679-live-update` | build | Does a real tour update publish on GitHub after a push? |
+
+- Attended session `098db4a7e758065229a6b7489ecaa468`, its own new session,
+  state directory
+  `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2679-tour-fix-v001`,
+  initialized against the checkout `/Users/jaeger/Documents/GitHub/BetterPullReview`
+  with the default registry.
+- Lifecycle: checked (no violation, no waiver), initialized, prepared and all
+  ten candidates marked ready on 2026-12-18. Not served, and no verdict has
+  been asked for or given.
+- Frozen root `/Users/jaeger/bpr-2679-tour-fix-v001.52msxaz4`, frozen from
+  `4bdcfba929cd` (this lane's HEAD at the freeze: the closed card merged with
+  `main`) by `scripts/freeze_attended_build.py freeze`; it opens with
+  `python3 /Users/jaeger/bpr-2679-tour-fix-v001.52msxaz4/launch.py`. A
+  tests-on build on the `tour-moved-v1` fixture with the Fixture agent: on
+  opening it writes and publishes a tour of three stops to the stand-in
+  GitHub, the push arrives, and the tour's tab is left in front with Fix 2
+  stops with Fixture agent in its notice. Nine questions use it.
+- Evidence for those build questions: the launcher's own `--check` reached
+  `ATTENDED_TOUR_MOVED_SHOWN` offscreen and started no real agent; the frozen
+  build's `tour_head_update_view` and its
+  `review_tour_publication_public_path moved` and `fixed` passed; and the
+  frozen executable, run offscreen, kept one stop, answered the trash's
+  question on the other and published (`BPR_ATTENDED_TOUR_UPDATE`,
+  `ATTENDED_TOUR_UPDATE_PUBLISHED`), and took the agent's way to the end
+  (`BPR_ATTENDED_TOUR_UPDATE=fix`, `ATTENDED_TOUR_FIX_PUBLISHED`). The stills
+  are the frozen build's own: its courses' window captures and
+  `tour_head_update_view --render`.
+- Live root `/Users/jaeger/bpr-2679-tour-update-live-v001.euz7gw_b`, frozen
+  from the same commit by `freeze --live` (tests off, its own profile home
+  in the root); it opens with
+  `python3 /Users/jaeger/bpr-2679-tour-update-live-v001.euz7gw_b/launch.py`.
+  Its `--check` passed (self-test, and a start offscreen on the root's own
+  home, emptied again). The live question uses it with the course in the
+  root's own source and the work directory `/Users/jaeger/bpr-2679-live-course`.
+- The live question's manual course is also a wizard, definition
+  `bpr-2679-live-tour-update`, session
+  `14c79c21-f0c5-4562-8174-0e4b94fedfd0`, state directory
+  `/Users/jaeger/.mask/wizard/owner-wizard-20261218-bpr2679-live-tour-update-v001`:
+  initialized, eleven steps, none answered, not served. Its stills in the
+  question are from the unattended run on pull request 268.
+- In the fixture build the status bar reads "Refresh failed. Showing the
+  last accepted pull request." after an update is published: the fixture
+  does not serve that reread (see Done). The live build is the place to
+  judge what follows a real update.
+- Remove both roots with `scripts/freeze_attended_build.py remove` once the
+  look is taken.
