@@ -350,24 +350,32 @@ ahead of the branch were accepted. The line over the diff was rejected:
   pushed and an earlier capture the author chose in the menu are not
   notices either; the status line and the menu already say them.
 - **Otherwise one notice.** One row between the document tabs and the code:
-  the Placement warning's mark and amber ground, one sentence, and at most
-  one push button. `core::decide_author_source` names one notice at a time,
-  the one the author can act on first: a capture behind its worktree before
-  anything GitHub has, and what GitHub has before a full draft, which has no
-  action.
-- **The words name no commit.** "This diff is behind your branch. Your
-  branch has moved since this diff was captured." (or "This diff is behind
-  your worktree. Your worktree has changed since this diff was captured.",
-  where the target or the merge base moved and not the head), "GitHub has 3
-  commits your branch does not. Your branch is behind GitHub's." (without the
-  number where GitHub's head is not fetched yet and cannot be counted; the
-  second sentences are the owner's preferred card's, [[BPR-2678]]), "Your branch
-  and GitHub each have commits the other lacks. Merge GitHub's branch into
-  yours in your worktree.", "This diff is behind your branch. This draft
-  keeps 32 captures at most, so it cannot be refreshed.", "This file has
-  uncommitted changes that this diff does not show. Edit shows them." The
-  commits are the row's tooltip: "This diff shows your branch at abc1234. It
-  is now at def5678.", "Your branch is at abc1234. GitHub's is at def5678."
+  the Placement warning's mark and amber ground, a bold headline with a
+  second line under it in the secondary ink, and at most one push button.
+  `core::decide_author_source` names one notice at a time, the one the
+  author can act on first: a capture behind its worktree before anything
+  GitHub has, and what GitHub has before a full draft, which has no action.
+- **Card C's words exactly ([[BPR-2682]]).** The headline names no commit;
+  the second line names them short. The owner rejected [[BPR-2678]]'s
+  paraphrase ("That's not the text as the C card showed.") and chose the
+  card's own words, which override [[BPR-2677]]'s rule that the row names no
+  commit:
+  - Behind its branch: "This diff is behind your branch." / "This diff shows
+    your branch at 05dfd00. It is now at e688cbf."
+  - Behind its worktree (the target, the merge base or a selected working
+    file moved, not the head): "This diff is behind your worktree." / "This
+    diff shows your branch at 05dfd00. Your worktree has changed since it was
+    captured."
+  - GitHub ahead, counted or not: "GitHub has commits your branch does not."
+    / "Your branch is at bdf0cca. GitHub's is at 24d5ac6."
+  - Diverged: "Your branch and GitHub each have commits the other lacks." /
+    "Your branch is at bdf0cca. GitHub's is at 24d5ac6. Merge GitHub's
+    branch into yours in your worktree."
+  - A full draft: the behind headline / the behind line and "This draft
+    keeps 32 captures at most, so it cannot be refreshed."
+  - A file with uncommitted changes: "This file has uncommitted changes that
+    this diff does not show." / "This diff shows your branch at 05dfd00, as
+    it was captured. Edit shows the changes."
 - **One button.** Refresh, or Fetch and Update where it can run in this
   worktree. It is a push button of the platform's own and the window's
   default while it stands. While a read, a capture or a run is under way it
