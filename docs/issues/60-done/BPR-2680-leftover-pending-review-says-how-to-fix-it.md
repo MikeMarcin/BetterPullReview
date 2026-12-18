@@ -200,3 +200,43 @@ course on GitHub itself.
   leaves a "No file" tab behind the tour: the fixture, not the product (the
   live runs show the published tour).
 - The owner's look: prepared below, not served, no verdict.
+
+## Attended look
+
+Prepared and not served. Three questions, each Accept or Reject:
+
+| Candidate | Kind | Question |
+|---|---|---|
+| `BPR-2680-banner-says-how` | build | Does the unsent review banner now say how to fix it? |
+| `BPR-2680-discard-continues` | build | Does Discard ask first, then publish the tour? |
+| `BPR-2680-submit-continues` | build | Does Submit send your review, then publish the tour? |
+
+- Attended session `14c892b06d1635b4d3c645b3bff95122`, its own new session,
+  state directory
+  `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2680-pending-review-v001`,
+  initialized against the checkout `/Users/jaeger/Documents/GitHub/BetterPullReview`
+  in legacy mode with the default registry.
+- Lifecycle: checked (no violation, no waiver), initialized, prepared and all
+  three candidates marked ready on 2026-12-18. Not served, and no verdict has
+  been asked for or given.
+- Frozen root `/Users/jaeger/bpr-2680-pending-review-v001.amg8aodv`, frozen
+  from `7a3bc37b8cff` (this card's closing commit, the lane's HEAD at the
+  freeze) by `scripts/freeze_attended_build.py freeze`; it opens with
+  `python3 /Users/jaeger/bpr-2680-pending-review-v001.amg8aodv/launch.py`. A
+  tests-on build on the `tour-moved-v1` fixture with the Fixture agent: on
+  opening it writes and accepts a tour of three stops, presses Publish
+  against a stand-in GitHub that holds a pending review of two comments, and
+  leaves the tour's tab on the banner. Every launch starts on fresh data, so
+  the second way is taken after closing and opening it again.
+- Evidence for the questions: the launcher's own `--check` reached
+  `ATTENDED_TOUR_LEFTOVER_SHOWN` offscreen and started no real agent; the
+  frozen executable, run offscreen with `BPR_ATTENDED_TOUR_LEFTOVER` set,
+  discarded the review through the banner and the question and published
+  (`ATTENDED_TOUR_LEFTOVER_DISCARDED_PUBLISHED`), and on fresh data submitted
+  it and published (`ATTENDED_TOUR_LEFTOVER_SUBMITTED_PUBLISHED`). The stills
+  in the questions are those runs' windows.
+- In this fixture, after the tour is published the stand-in GitHub's refresh
+  moves the tab down to the stops and adds a "No file" tab. The questions'
+  notes say so.
+- Remove the root with `scripts/freeze_attended_build.py remove` once the
+  verdicts are in.
