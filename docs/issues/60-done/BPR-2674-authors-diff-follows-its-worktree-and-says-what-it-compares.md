@@ -174,3 +174,7 @@ one's `--check` to `ATTENDED_SOURCE_<look>`.
 - `test_waits_contract` fails on main at c30d4847c for
   `tests/adapters_qt/local_edit_find_tests.cpp` (a fixed sleep at line 879,
   from [[BPR-2675]]). This card does not touch that file.
+
+## Owner verdict
+
+Attended session `04d9929e426bad69594fc0455bcc06ea` (state `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2674-author-source-v001`, handed back 2026-12-18): `author-source-behind` and `author-source-github-ahead` accepted; `author-source-line` rejected, "This is garbage ux". The redesign is BPR-2677. Host stopped and frozen build removed.
