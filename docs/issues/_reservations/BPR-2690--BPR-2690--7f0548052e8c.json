@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2690"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Trash joins Enhance and More on the right, all three matching",
+  "created": "2026-12-18T22:07:36.148019+00:00",
+  "base": "c7e42420115f615ec1019a6bf5814fcba887340b"
+}
