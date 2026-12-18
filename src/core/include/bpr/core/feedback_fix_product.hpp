@@ -94,6 +94,14 @@ namespace bpr::core {
 	/// no commit.", "The run changed 2 files. Nothing is committed.", or that
 	/// a branch moved during it.
 	[[nodiscard]] auto feedback_product_headline(const feedback_run_product& aProduct) -> std::string;
+	/// \brief What the draft keeps of its latest fix run, once the host no
+	/// longer holds the run (the draft was opened again, the app restarted):
+	/// each item of that run and the files found changed after it. The
+	/// outcome is not lost with the run's card.
+	[[nodiscard]] auto feedback_kept_product_of(const feedback_fix_record& aRecord) -> feedback_run_product;
+	/// \brief The kept product's sentence: of the last run, in the past,
+	/// claiming nothing about what the worktree holds now.
+	[[nodiscard]] auto feedback_kept_headline(const feedback_run_product& aProduct) -> std::string;
 	/// \brief What one item came to, after its name: "changed. <what>",
 	/// "not fixed. <why>", or that `aAgent` said nothing of it.
 	[[nodiscard]] auto feedback_product_item_words(const feedback_product_item& aItem, std::string_view aAgent) -> std::string;

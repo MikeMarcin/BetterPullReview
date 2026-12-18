@@ -50,6 +50,24 @@ namespace bpr::core {
 		return product;
 	}
 
+	auto feedback_kept_product_of(const feedback_fix_record& aRecord) -> feedback_run_product
+	{
+		auto product     = feedback_run_product{ };
+		product.Files    = aRecord.Observed.Paths;
+		product.Standing = product.Files.empty() ? feedback_product_standing::no_change : feedback_product_standing::uncommitted;
+		for (const auto& item : aRecord.Items) {
+			if (item.Run == aRecord.Run) {
+				product.Items.push_back({ .Item = item.Item, .Outcome = item.Outcome, .Summary = item.Summary, .Files = item.Files });
+			}
+		}
+		return product;
+	}
+
+	auto feedback_kept_headline(const feedback_run_product& aProduct) -> std::string
+	{
+		return aProduct.Files.empty() ? std::string{ "The last fix run changed no file and made no commit." } : "The last fix run changed " + counted(aProduct.Files.size(), "1 file", "files") + ".";
+	}
+
 	auto feedback_product_headline(const feedback_run_product& aProduct) -> std::string
 	{
 		const auto reverted = aProduct.Reverted.empty() ? std::string{ } : " " + counted(aProduct.Reverted.size(), "One file it changed was reverted.", "files it changed were reverted.");

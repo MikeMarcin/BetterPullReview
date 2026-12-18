@@ -145,6 +145,21 @@ namespace {
 		expect(core::feedback_behind_words({ }).starts_with("GitHub's branch has commits"), "with no name, GitHub's branch");
 	}
 
+	void test_kept()
+	{
+		// What the draft keeps of the last run stands in for the run's card.
+		auto record = core::feedback_fix_record{ .Run = 2U, .AgentName = "Fixture agent" };
+		record.Items.push_back({ .Item = "older", .Outcome = core::feedback_fix_outcome::changed, .Run = 1U, .Summary = "An earlier run." });
+		record.Items.push_back({ .Item = "one", .Outcome = core::feedback_fix_outcome::could_not, .Run = 2U, .Summary = "The parser is generated." });
+		record.Items.push_back({ .Item = "two", .Outcome = core::feedback_fix_outcome::not_reported, .Run = 2U });
+		const auto nothing = core::feedback_kept_product_of(record);
+		expect(nothing.nothing() && nothing.Items.size() == 2U && nothing.Items.front().Item == "one", "the latest run's items alone, and no file");
+		expect(core::feedback_kept_headline(nothing) == "The last fix run changed no file and made no commit.", "said plainly, in the past");
+		record.Observed.Paths = { "src/a.cpp", "src/b.cpp" };
+		const auto changed    = core::feedback_kept_product_of(record);
+		expect(!changed.nothing() && core::feedback_kept_headline(changed) == "The last fix run changed 2 files.", "the files found after it are counted, with no claim about now");
+	}
+
 	void test_nothing_to_send()
 	{
 		// Nothing committed, nothing to commit, nothing unpushed: no push is planned.
@@ -162,6 +177,7 @@ int main()
 	test_changes();
 	test_refs();
 	test_recovery();
+	test_kept();
 	test_nothing_to_send();
 	std::cout << "feedback-fix-product-tests:pass\n";
 	return EXIT_SUCCESS;

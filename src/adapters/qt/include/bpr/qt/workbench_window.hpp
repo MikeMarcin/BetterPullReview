@@ -4370,6 +4370,9 @@ namespace bpr::qt {
 		/// The run's result as the report and its session say it; none
 		/// unless a feedback fix run ended on the draft shown.
 		[[nodiscard]] auto feedback_product_shown() const -> std::optional<core::feedback_run_product>;
+		/// What the draft keeps of its last fix run, when the host holds no
+		/// run of it: the result is not lost with the run's card.
+		[[nodiscard]] auto feedback_product_kept() const -> std::optional<core::feedback_run_product>;
 		std::optional<core::feedback_fix_record> FeedbackFixRecordShown;
 		void                                     fix_feedback(std::vector<std::string> aItems);
 		void                                     check_feedback(std::vector<std::string> aItems);

@@ -367,11 +367,12 @@ namespace bpr::qt {
 				UpdatePress();
 			}
 		});
-		pushRow->addWidget(Update);
 		Push = new QPushButton{ QStringLiteral("Push"), pushBox };
 		Push->setObjectName(QStringLiteral("localChangesPush"));
 		pushRow->addWidget(Push);
 		pushColumn->addLayout(pushRow);
+		// On its own line: the state's words and Push already fill a narrow drawer's row.
+		pushColumn->addWidget(Update, 0, Qt::AlignRight);
 		Command = new QLabel{ pushBox };
 		Command->setObjectName(QStringLiteral("localChangesCommand"));
 		Command->setAccessibleName(QStringLiteral("Push command"));

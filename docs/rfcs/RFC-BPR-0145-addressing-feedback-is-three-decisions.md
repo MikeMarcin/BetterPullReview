@@ -69,6 +69,63 @@ session's turns, its row and which run reveals it; the change host's
 projection names the agent; `qt::change_session_chat` presents it with the
 shared chat header and transcript.
 
+## Owner correction: a fix run shows what it came to, and a branch behind its pull request is recovered first (2026-12-17)
+
+The owner merged main into the pull request with GitHub's button, then ran a
+real fix. All that showed afterwards was a red line under **Commit 0 Files**:
+"Push refused: … has commits this branch does not. Nothing was sent; nothing
+is forced."
+
+> I have no idea what it was trying to push or what it changed I never got to
+> see any work product of addressing the feedback to fix. Nothing is in this
+> update or chat or the feedback report tab just a black hole of visibility. I
+> hate that.
+
+No push had been tried. That line was This update's standing banner for a
+branch GitHub's is ahead of, worded as a refusal. And a fix run that does not
+start (the worktree could not be recorded: more than 4,096 branches and tags,
+or Git not answering) set a failure that no surface showed, because every
+surface showed a run only while it ran or once it ended. [[BPR-2664]] changes
+this:
+
+- **A branch its pull request is ahead of starts no fix.** The core's
+  `decide_change_run` blocks `fix_feedback` on `PullRequestAhead` (GitHub's
+  branch is behind, diverged or at a tip the worktree lacks), and the host
+  reads GitHub's branch again before it records the worktree, so a pull
+  request that moved since the window looked is caught too. Implement, Fix
+  accepted items, an item's Fix and Iterate… are unavailable and say why.
+- **Fetch and Update first.** Where the branch only lacks commits, the
+  report's head and This update's push box offer **Fetch and Update**: the
+  fetch and fast-forward of [[BPR-2633]], on the associated worktree, and the
+  worktree row offers it beside Open. Uncommitted changes, a failed fetch, an
+  unfinished merge and diverged history are each refused by name with what to
+  do next, and the worktree is left as it was. Diverged history is not
+  merged: the author's worktree commands stay fast-forward only, never a
+  merge commit, a reset, a stash or a force.
+- **The standing is said as a standing.** This update says "#N has commits
+  this branch does not, so Push is not offered until they are in it…" and
+  keeps "Push refused" for a push that was pressed and refused.
+- **A run that does not start says so.** The host's projection carries
+  `Refused` and the reason in BetterPullReview's own words (Git's own reason
+  where Git gave one); the report's card shows "The run did not start", the
+  refusal is kept as a turn of the Changes session, and Implement's pending
+  Draft replies is let go. No item of such a run is recorded.
+- **What the run came to.** Above the changed files the report says the
+  result: "The run changed no file and made no commit.", the agent's own
+  reason, and each item the run was asked with what came of it. The run's
+  turn in the Changes session ([[BPR-2663]]) says the same under the agent's
+  account. Once the host no longer holds the run, the report says it from
+  what the draft keeps ("The last fix run changed …").
+- **A worktree with many refs still runs.** Past 4,096 branches and tags the
+  record keeps their count and one SHA-256, so a move is still found, though
+  not named. The stash is recorded with them: a run that puts its edits away
+  in `git stash` leaves no file changed and no commit, and is now reported.
+- **A run in flight is not let go** when its draft is read again or the run
+  itself moves the branch: it ends, is read and is recorded.
+
+A fix run never pushes: Push and post replies plans a push step only with a
+commit to make or a commit not yet on GitHub.
+
 ## Problem and grounded current behavior
 
 The owner, on how a returned pull request should be answered

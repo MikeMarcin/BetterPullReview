@@ -366,6 +366,115 @@ namespace {
 		}
 	}
 
+	/// [[BPR-2664]] (owner, 2026-12-17: "I never got to see any work product
+	/// of addressing the feedback to fix … just a black hole of visibility").
+	/// A feedback fix that does not start says so and is kept as a turn; one
+	/// on a branch GitHub's is ahead of does not start, decided again from a
+	/// fresh read; a stash made by the run is reported; a worktree with more
+	/// refs than are named still runs; and a run in flight is not let go
+	/// when its draft is opened again.
+	void feedback_fix_visibility(course& aCourse)
+	{
+		aCourse.Git(aCourse.Work, { "checkout", "--quiet", "feature" });
+		aCourse.Git(aCourse.Work, { "checkout", "--quiet", "--", "." });
+		aCourse.Git(aCourse.Work, { "clean", "--quiet", "-fd" });
+		const auto fix = [&aCourse] {
+			aCourse.Host->start({ .Kind = core::change_run_kind::fix_feedback, .Subject = "2 items" }, { .Agent = "fixture", .AgentName = "Fixture agent", .Profile = 1U });
+		};
+		// The pull request is ahead: nothing runs, and it is said and kept.
+		auto runs  = aCourse.Runs.size();
+		auto turns = aCourse.Port.Turns.size();
+		aCourse.Facts.PullRequestAhead = true;
+		fix();
+		aCourse.drain();
+		expect(aCourse.Runs.size() == runs && aCourse.view().Stage == application::local_change_stage::idle && aCourse.view().Refused == std::optional{ core::change_run_kind::fix_feedback }
+				   && !aCourse.view().Ended && aCourse.view().Failure.find("Fetch and update first") != std::string::npos,
+			   "a fix on a branch GitHub's is ahead of does not start, and the projection says a run was refused and why: " + aCourse.view().Failure);
+		expect(aCourse.Port.Turns.size() == turns + 1U && aCourse.Port.Turns.back().NotStarted && aCourse.Port.Turns.back().Kind == core::change_run_kind::fix_feedback
+				   && aCourse.Port.Turns.back().Answer.starts_with("BetterPullReview did not start this run.") && !aCourse.Port.Turns.back().Question.empty(),
+			   "and it is kept as a turn in BetterPullReview's own words");
+		// Another kind of run is not stopped by it.
+		aCourse.Act = [](const application::local_draft_agent_run&) { };
+		aCourse.ask(core::change_run_kind::ask_for_change, "Anything.");
+		aCourse.drain();
+		expect(aCourse.Runs.size() == runs + 1U && !aCourse.view().Refused, "a run that is not a feedback fix still starts");
+		aCourse.Facts.PullRequestAhead = false;
+
+		// GitHub moved since the window looked: read again before recording.
+		runs       = aCourse.Runs.size();
+		turns      = aCourse.Port.Turns.size();
+		auto reads = 0;
+		aCourse.Host->set_recheck([&aCourse, &reads](std::function<void()> aThen) {
+			++reads;
+			aCourse.Facts.PullRequestAhead = reads == 1;
+			aThen();
+		});
+		fix();
+		aCourse.drain();
+		expect(reads == 1 && aCourse.Runs.size() == runs && aCourse.view().Refused.has_value() && aCourse.Port.Turns.size() == turns + 1U && aCourse.Port.Turns.back().NotStarted,
+			   "GitHub's branch is read again before the worktree is recorded, and a pull request that moved starts no run");
+		aCourse.ask(core::change_run_kind::ask_for_change, "Anything.");
+		aCourse.drain();
+		expect(reads == 1, "only a feedback fix reads it again");
+
+		// The run puts its edits away in the stash: no file changed, and it is said.
+		aCourse.Act = [&aCourse](const application::local_draft_agent_run&) {
+			write_file(aCourse.Work / "src" / "parse.cpp", "int parse(); // fixed, then put away\n");
+			aCourse.Git(aCourse.Work, { "stash", "--quiet" });
+		};
+		fix();
+		aCourse.drain();
+		expect(reads == 2 && aCourse.Runs.size() == runs + 2U && aCourse.view().Ended == std::optional{ core::change_run_kind::fix_feedback } && !aCourse.view().Refused && aCourse.view().Changes.empty(),
+			   "the run ran and left no file changed");
+		expect(aCourse.view().Unasked && aCourse.view().Report.size() == 1U && aCourse.view().Report.front().find("The stash changed during the run") != std::string::npos,
+			   "the stash it made is reported: " + (aCourse.view().Report.empty() ? std::string{ } : aCourse.view().Report.front()));
+		aCourse.Git(aCourse.Work, { "stash", "drop", "--quiet" });
+
+		// More branches and tags than a record names: the run still starts.
+		{
+			aCourse.Git(aCourse.Work, { "pack-refs", "--all" });
+			const auto head   = aCourse.out({ "rev-parse", "HEAD" });
+			auto       packed = read_file(aCourse.Work / ".git" / "packed-refs");
+			for (auto index = std::size_t{ 0U }; index <= core::maximum_recorded_refs; ++index) {
+				packed += head + " refs/tags/many-" + std::to_string(index) + "\n";
+			}
+			write_file(aCourse.Work / ".git" / "packed-refs", packed);
+		}
+		aCourse.Act = [&aCourse](const application::local_draft_agent_run&) {
+			write_file(aCourse.Work / "src" / "parse.cpp", "int parse(); // fixed\n");
+			aCourse.Git(aCourse.Work, { "tag", "made-by-the-run" });
+		};
+		runs = aCourse.Runs.size();
+		fix();
+		aCourse.drain();
+		expect(aCourse.Runs.size() == runs + 1U && aCourse.view().Ended.has_value() && !aCourse.view().Refused && aCourse.view().Failure.empty(),
+			   "a worktree with more than " + std::to_string(core::maximum_recorded_refs) + " tags is recorded and the run starts: " + aCourse.view().Failure);
+		expect(change_of(aCourse.view(), "src/parse.cpp") != nullptr && aCourse.view().Unasked && !aCourse.view().Report.empty()
+				   && aCourse.view().Report.front().find("A branch, a tag or the stash changed during the run") != std::string::npos,
+			   "its change is found, and the tag it made is found though not named");
+		aCourse.Git(aCourse.Work, { "checkout", "--quiet", "--", "." });
+
+		// The draft is opened again while its run is with the agent.
+		aCourse.Act = [&aCourse](const application::local_draft_agent_run&) { write_file(aCourse.Work / "src" / "parse.cpp", "int parse(); // again\n"); };
+		runs        = aCourse.Runs.size();
+		turns       = aCourse.Port.Turns.size();
+		fix();
+		aCourse.drain_until_agent();
+		expect(aCourse.view().Stage == application::local_change_stage::running, "the run is with the agent");
+		aCourse.Host->open({ .Draft = "0123456789abcdef0123456789abcdef", .Worktree = aCourse.Work.string(), .SourceBranch = "feature", .Title = "Parser, renamed" });
+		expect(aCourse.view().Stage == application::local_change_stage::running && aCourse.view().Subject.Title == "Parser, renamed", "a new title is taken and the run goes on");
+		aCourse.Host->open({ .Draft = "0123456789abcdef0123456789abcdef", .Worktree = aCourse.Work.string(), .SourceBranch = "elsewhere", .Title = "Parser, renamed" });
+		expect(aCourse.view().Stage == application::local_change_stage::running && aCourse.view().Subject.SourceBranch == "feature", "nor is it let go when the draft's branch is read differently");
+		aCourse.drain();
+		expect(aCourse.Runs.size() == runs + 1U && aCourse.view().Ended.has_value() && change_of(aCourse.view(), "src/parse.cpp") != nullptr && aCourse.Port.Turns.size() == turns + 1U
+				   && !aCourse.Port.Turns.back().NotStarted,
+			   "the run ends, is read and is recorded");
+		aCourse.Host->open({ .Draft = "0123456789abcdef0123456789abcdef", .Worktree = aCourse.Work.string(), .SourceBranch = "feature", .Title = "Parser" });
+		aCourse.Host->set_recheck({ });
+		aCourse.Git(aCourse.Work, { "checkout", "--quiet", "--", "." });
+		std::cout << "feedback-fix-visibility:pass\n";
+	}
+
 	void exclusions(course& aCourse, const std::filesystem::path& aGitExecutable)
 	{
 		auto author    = adapters::git::make_installed_author_git(aGitExecutable);
@@ -442,6 +551,7 @@ auto main(int argc, char** argv) -> int
 	head_and_refs_reported(c);
 	uncaptured_is_asked(c);
 	exclusions(c, std::filesystem::path{ argv[2] });
+	feedback_fix_visibility(c);
 	c.Host->set_grant("fixture", false);
 	expect(!c.Host->granted("fixture"), "the grant is withdrawn from the grant line");
 	history_course(c, core::change_run_kind::merge_target, false, "merged");

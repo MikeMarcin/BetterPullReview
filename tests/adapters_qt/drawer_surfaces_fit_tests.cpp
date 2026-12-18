@@ -1809,6 +1809,49 @@ namespace {
 										settle();
 										expect(!session->open() && window.report_chats()->rows().empty(), "a draft that kept no run lists no session" + at);
 									}
+									// [[BPR-2664]] (owner, 2026-12-17: "just a black hole of
+									// visibility"). The pull request moved ahead: This update
+									// says the branch's standing and offers Fetch and Update
+									// beside Push, and its longest refusal still fits.
+									{
+										auto behind          = apart;
+										behind.Hosted.Ahead  = 0U;
+										behind.Hosted.Behind = 3U;
+										behind.Push.State    = core::local_push_state::behind;
+										auto read            = refused_worktree();
+										read.PullRequest->Number = 4096U;
+										read.Outcome->Location   = draft.Worktree.Location;
+										read.Offer               = { };
+										window.set_author_worktree_dispatch({ .UpdateExisting = [](const std::string&) { } });
+										window.present_author_worktree(read);
+										window.present_local_changes(behind);
+										settle();
+										auto* const panel = window.local_draft()->local_changes();
+										expect(window.feedback_recovery_shown().Step == core::feedback_recovery_step::fetch_and_update && window.feedback_recovery_shown().BlocksRun,
+											   "a branch behind its pull request is to be fetched and updated before a run" + at);
+										expect(panel->update_button()->text() == QStringLiteral("Fetch and Update") && !panel->banner()->text().contains(QStringLiteral("Push refused"))
+												   && panel->banner()->text().contains(QStringLiteral("has commits this branch does not")),
+											   "This update says the standing, not a refused push" + at);
+										for (int index = 0; index < tabs->count(); ++index) {
+											if (!tabs->isTabVisible(index)) {
+												continue;
+											}
+											tabs->setCurrentIndex(index);
+											settle();
+											require_drawer(*drawer, "Author's " + tabs->tabText(index).toStdString() + " with a branch behind its pull request" + at);
+											if (panel->isVisibleTo(drawer)) {
+												expect(panel->update_button()->isVisibleTo(panel), "Fetch and Update shows beside Push" + at);
+												require_whole(*panel->update_button(), "This update's Fetch and Update" + at);
+												save(window, QStringLiteral("author-update-behind-%1-%2").arg(QString::fromLatin1(name)).arg(width));
+											}
+										}
+										expect(window.feedback_update_outcome()->text().contains(QStringLiteral("403")), "the report's head says the last refusal in Git's words" + at);
+										window.set_author_worktree_dispatch({ });
+										window.present_author_worktree({ });
+										window.present_local_changes(apart);
+										tabs->setCurrentIndex(0);
+										settle();
+									}
 									// [[BPR-2639]]. The owner: "why does this feedback document
 									// table follow me out of author into discuss and review? I
 									// can't even figure out how to close it." The report's tab

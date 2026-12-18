@@ -1268,6 +1268,7 @@ namespace bpr::qt {
 			present_author_mode();
 			// [[BPR-2663]]. Nor the drawer a Changes session.
 			present_change_session();
+			present_feedback_product();
 			return;
 		}
 		const auto& draft = *LocalDraft->projection().Draft;
@@ -1315,6 +1316,8 @@ namespace bpr::qt {
 		present_author_mode();
 		// [[BPR-2663]]. The draft's Changes session as it is kept now.
 		present_change_session();
+		// [[BPR-2664]]. And what the last fix run came to, as the draft keeps it.
+		present_feedback_product();
 	}
 
 	// --- RFC-BPR-0122 ([[BPR-2106]]): the items ---------------------------------
@@ -2838,7 +2841,7 @@ namespace bpr::qt {
 		}
 		// What the last press came to, when it was refused: by name, with
 		// what to do, and that nothing in the worktree changed.
-		const auto* const outcome = WorktreeShown.Outcome && WorktreeShown.PullRequest && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none && WorktreeShown.Outcome->Location == draft.Location
+		const auto* const outcome = WorktreeShown.Outcome && WorktreeShown.PullRequest && WorktreeShown.Outcome->Refusal != core::worktree_refusal::none && WorktreeShown.Outcome->Location == draft.Worktree.Location
 			? &*WorktreeShown.Outcome
 			: nullptr;
 		const auto refused = outcome != nullptr && FeedbackRecoveryShown.BlocksRun && !updating;
@@ -2861,7 +2864,7 @@ namespace bpr::qt {
 			return;
 		}
 		FeedbackUpdatePressed = true;
-		WorktreeDispatch.UpdateExisting(LocalDraft->projection().Draft->Location);
+		WorktreeDispatch.UpdateExisting(LocalDraft->projection().Draft->Worktree.Location);
 	}
 
 	auto workbench_window::feedback_product_shown() const -> std::optional<core::feedback_run_product>
@@ -2880,18 +2883,32 @@ namespace bpr::qt {
 		return core::feedback_run_product_of({ .Changes = run.Changes, .Refs = refs, .Failure = run.Failure, .Account = run.Answer, .Record = draft.FeedbackFix ? &*draft.FeedbackFix : nullptr });
 	}
 
+	auto workbench_window::feedback_product_kept() const -> std::optional<core::feedback_run_product>
+	{
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft || !LocalDraft->projection().Draft->FeedbackFix) {
+			return std::nullopt;
+		}
+		const auto& run = FeedbackFixShown;
+		// A run going, ended or refused says its own; this is for after it.
+		if (application::running(run) || run.Ended.has_value() || run.Refused.has_value()) {
+			return std::nullopt;
+		}
+		return core::feedback_kept_product_of(*LocalDraft->projection().Draft->FeedbackFix);
+	}
+
 	void workbench_window::present_feedback_product()
 	{
 		if (FeedbackProduct == nullptr) {
 			return;
 		}
-		const auto product = feedback_product_shown();
-		if (!product) {
+		const auto live    = feedback_product_shown();
+		const auto product = live ? live : feedback_product_kept();
+		if (!product || !FeedbackOurs) {
 			FeedbackProduct->hide();
 			return;
 		}
-		const auto agent = FeedbackFixShown.AgentName;
-		auto       lines = QStringList{ QString::fromStdString(core::feedback_product_headline(*product)) };
+		const auto agent = live ? FeedbackFixShown.AgentName : LocalDraft->projection().Draft->FeedbackFix->AgentName;
+		auto       lines = QStringList{ QString::fromStdString(live ? core::feedback_product_headline(*product) : core::feedback_kept_headline(*product)) };
 		if (product->nothing() && !product->Account.empty()) {
 			// Its own reason, where it gave one, beside having changed nothing.
 			lines.append(tr("%1 says: %2").arg(agent.empty() ? tr("The agent") : QString::fromStdString(agent), QString::fromStdString(product->Account)));
