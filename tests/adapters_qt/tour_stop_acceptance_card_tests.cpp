@@ -339,6 +339,14 @@ auto main(int argc, char** argv) -> int
 			}
 		}
 		expect(menu == QStringList{ QStringLiteral("Pick new lines") }, "More offers Pick new lines alone: " + menu.join(QStringLiteral(", ")).toStdString());
+		if (!prefix.empty() && more != nullptr) {
+			// The menu as More opens it, for the look's still.
+			editor.findChild<QToolButton*>(QStringLiteral("tourStopMore"))->click();
+			settle();
+			expect(more->isVisible() && more->grab().save(QString::fromStdString(prefix + "stop-editing-more-menu.png")), "More's menu render saved");
+			more->hide();
+			settle();
+		}
 		auto* const pickLines = editor.findChild<QAction*>(QStringLiteral("tourStopMorePickLines"));
 		expect(pickLines != nullptr && pickLines->toolTip().startsWith(QStringLiteral("Opens this stop's file")), "Pick new lines says what it does");
 		// A stop the push left alone, written: Pick new lines picks for it,
