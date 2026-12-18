@@ -9,6 +9,7 @@
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/discuss_quick_filters_editor.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -23,6 +24,7 @@
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/progress_mark.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/suggestion_editor.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/type_preview.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -889,7 +891,7 @@ namespace bpr::qt {
 		if (HomeFilterAction == nullptr || SourceFindActions[0] == nullptr) {
 			return;
 		}
-		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown(), !aHome && FeedbackReportShown);
+		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown(), !aHome && FeedbackReportShown, !aHome && edit_view_in_front());
 		for (auto* const action : { static_cast<QAction*>(HomeFilterAction), SourceFindActions[0], DiscussFindAction }) {
 			if (action != nullptr) {
 				action->setShortcuts({ });
@@ -904,7 +906,9 @@ namespace bpr::qt {
 			break;
 		// [[BPR-2643]]. View > Find is the report's while its page stands:
 		// the same action holds the key and finds in the page in front.
+		// [[BPR-2672]]. And the Edit view's file's while that view stands.
 		case core::find_key_owner::report:
+		case core::find_key_owner::editor:
 		case core::find_key_owner::source:
 			SourceFindActions[0]->setShortcuts(shortcut_keys(shortcut_command::find));
 			break;
@@ -914,7 +918,8 @@ namespace bpr::qt {
 	auto workbench_window::find_key_owner() const -> core::find_key_owner
 	{
 		const auto home = showing_home();
-		return core::decide_find_key(home, !home && DiscussFindAction != nullptr && discuss_surface_shown(), !home && FeedbackReportShown && FeedbackFind != nullptr);
+		return core::decide_find_key(home, !home && DiscussFindAction != nullptr && discuss_surface_shown(), !home && FeedbackReportShown && FeedbackFind != nullptr,
+									 !home && LocalDraft != nullptr && edit_view_in_front());
 	}
 
 	auto workbench_window::showing_home() const -> bool
@@ -1642,7 +1647,31 @@ namespace bpr::qt {
 		// [[BPR-2643]]. While Feedback's report stands, Find and its Next and
 		// Previous are the page's: there is always a page to find in, and a
 		// match to step to once its bar holds a query that found one.
-		if (find_key_owner() == core::find_key_owner::report) {
+		// [[BPR-2672]]. Find and Replace is the Edit view's alone: there it
+		// opens the file's Find with its replace row; anywhere else nothing
+		// can be replaced, and the item says so.
+		const auto owner = find_key_owner();
+		if (SourceReplaceAction != nullptr) {
+			const auto editable = owner == core::find_key_owner::editor && LocalDraft->edit_file_open() && !LocalDraft->editor()->read_only();
+			describe_action(SourceReplaceAction, editable && QApplication::activeModalWidget() == nullptr, tr("Find and replace in the file you are editing"),
+							owner == core::find_key_owner::editor ? tr("This file cannot be edited") : tr("Open a file in Author's Edit view to replace in it"));
+		}
+		// While the Edit view stands, Find and its Next and Previous are the
+		// file's: a match to step to once a query is held, shown or not.
+		if (owner == core::find_key_owner::editor) {
+			const auto* const find  = LocalDraft->edit_find();
+			const auto        found = core::project_source_find_commands({ .Reader   = true,
+																		   .Material = LocalDraft->edit_file_open(),
+																		   .Modal    = QApplication::activeModalWidget() != nullptr,
+																		   .Query    = find->has_query(),
+																		   .Hits     = !find->shown() || find->match_count() != 0U });
+			for (std::size_t index = 0; index < SourceFindActions.size(); ++index) {
+				describe_action(SourceFindActions[index], found[index], index == 0U ? tr("Find in the file you are editing") : tr("Go to the next or previous match in the file"),
+								index == 0U ? tr("Open a file in the Edit view to find in it") : tr("Find something in the file first"));
+			}
+			return;
+		}
+		if (owner == core::find_key_owner::report) {
 			const auto found = core::project_source_find_commands({ .Reader   = true,
 																	.Material = true,
 																	.Modal    = QApplication::activeModalWidget() != nullptr,

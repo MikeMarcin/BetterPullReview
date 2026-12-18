@@ -42,6 +42,7 @@ class QWidget;
 namespace bpr::qt {
 	class disclosure_button;
 	class local_draft_workflow_area;
+	class editor_find;
 	class suggestion_editor;
 
 	/// \brief RFC-BPR-0113 AC05. The answer to the unsaved-edits question.
@@ -319,6 +320,10 @@ namespace bpr::qt {
 		[[nodiscard]] auto use_target_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto rebind_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto editor() const noexcept -> suggestion_editor*;
+		/// \brief [[BPR-2672]]. Find and replace in the Edit view's file.
+		[[nodiscard]] auto edit_find() const noexcept -> editor_find*;
+		/// \brief Whether the Edit view holds a file's text, editable or not.
+		[[nodiscard]] auto edit_file_open() const noexcept -> bool;
 		[[nodiscard]] auto save_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto create_button() const noexcept -> QPushButton*;
 		[[nodiscard]] auto branch_button() const noexcept -> QToolButton*;
@@ -404,6 +409,7 @@ namespace bpr::qt {
 		QLabel*                                                               EditState    = nullptr;
 		QPushButton*                                                          Save         = nullptr;
 		suggestion_editor*                                                    Editor       = nullptr;
+		editor_find*                                                          EditFind     = nullptr;
 		local_draft_workflow_area*                                            WorkflowArea = nullptr;
 		local_draft_page_links                                                Links;
 		local_draft_author_mode                                               AuthorMode;

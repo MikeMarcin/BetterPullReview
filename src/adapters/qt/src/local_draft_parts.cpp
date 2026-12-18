@@ -5,6 +5,7 @@
 #include "bpr/qt/agent_feature.hpp"
 
 #include "bpr/qt/disclosure_button.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
@@ -296,6 +297,13 @@ namespace bpr::qt {
 		Editor->setObjectName(QStringLiteral("localDraftEditor"));
 		Editor->setAccessibleName(QStringLiteral("File editor"));
 		edit->addWidget(Editor, 1);
+		// [[BPR-2672]]. The owner, 2026-12-18: "edit file on disk doesn't
+		// have line numbers. Doesn't have find and replace or just find in
+		// file." Numbered as the review panes number theirs, in the theme's
+		// gutter colours once a theme is adopted; Find and its replace row
+		// float over the text as the pane's Find does.
+		Editor->set_line_numbers({ }, { });
+		EditFind = new editor_find{ *Editor, *EditPage, QStringLiteral("file") };
 		EditPage->hide();
 
 		// The Notes tab's page. RFC-BPR-0127 ([[BPR-2161]]): its notes are
@@ -644,6 +652,8 @@ namespace bpr::qt {
 		SyntaxColors = code_role_colors_of(aProfile.palette());
 		Editor->set_contrast_variant(aProfile.variant());
 		Editor->set_code_font(aProfile.code_font());
+		Editor->set_line_numbers(aProfile.color(core::appearance_role::code_gutter_background), aProfile.color(core::appearance_role::code_line_number_text));
+		EditFind->adopt_appearance(aProfile);
 	}
 
 	void local_draft_parts::set_discard_question(std::function<bool()> aQuestion)
@@ -1272,6 +1282,7 @@ namespace bpr::qt {
 				Editor->set_text({ });
 			}
 			Editor->set_read_only(true);
+			EditFind->refresh_availability();
 			return;
 		}
 		if (EditPath != file->Path || (!EditDirty && EditRead != file->Disk)) {
@@ -1321,6 +1332,7 @@ namespace bpr::qt {
 			}
 			return std::nullopt;
 		});
+		EditFind->refresh_availability();
 	}
 
 	auto local_draft_parts::status_text(const int aFile, const int aFiles) const -> QString
@@ -1395,6 +1407,8 @@ namespace bpr::qt {
 	auto local_draft_parts::use_target_button() const noexcept -> QPushButton* { return UseTarget; }
 	auto local_draft_parts::rebind_button() const noexcept -> QPushButton* { return Rebind; }
 	auto local_draft_parts::editor() const noexcept -> suggestion_editor* { return Editor; }
+	auto local_draft_parts::edit_find() const noexcept -> editor_find* { return EditFind; }
+	auto local_draft_parts::edit_file_open() const noexcept -> bool { return !EditPath.empty() && LocalProjection.Active && LocalProjection.File.has_value() && !LocalProjection.File->EditRefusal; }
 	auto local_draft_parts::save_button() const noexcept -> QPushButton* { return Save; }
 	auto local_draft_parts::create_button() const noexcept -> QPushButton* { return Create; }
 	auto local_draft_parts::branch_button() const noexcept -> QToolButton* { return Branch; }

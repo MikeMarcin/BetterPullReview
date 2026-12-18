@@ -102,6 +102,8 @@ namespace bpr::qt {
 		discuss_find,
 		find_next,
 		find_previous,
+		/// [[BPR-2672]]. Find and Replace in the file Author's Edit view holds.
+		find_replace,
 		find_in_files,
 		next_result,
 		previous_result,

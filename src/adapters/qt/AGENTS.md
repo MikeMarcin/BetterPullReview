@@ -290,6 +290,18 @@ themes, rendering mechanics, and event translation.
   find widget for a page of words. What is undecided, the next undecided
   item and the head's words are the core's (`undecided_feedback_items`,
   `next_undecided_feedback_item`, `undecided_feedback_words`).
+- Author's Edit view numbers its lines and finds and replaces in its file
+  ([[BPR-2672]]; owner, 2026-12-18: "edit file on disk doesn't have line
+  numbers. Doesn't have find and replace or just find in file").
+  `suggestion_editor::set_line_numbers` owns the gutter's measure (a review
+  pane's); do not number lines beside the editor. Find is `editor_find`: the
+  pane's `source_find_bar` after `set_replace_scope`, a child of the Edit
+  page, not of the editor (the editor keeps Tab while it is editable).
+  Matches, steps and replace ranges are the core's (`core::find_in_text`,
+  `step_text_find`, `plan_replace`, `plan_replace_all`), and a replacement is
+  `core::replace_ranges` applied by the editor, so it is one undo step; do
+  not edit the text a second way. View > Find, Next, Previous and Find and
+  Replace reach it while `core::decide_find_key` names the editor.
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

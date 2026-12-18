@@ -211,17 +211,25 @@ namespace bpr::core {
 		/// wish cmd+f find worked on this page." View > Find and its Next
 		/// and Previous act on the report's page while it stands.
 		report,
+		/// [[BPR-2672]]. The owner, 2026-12-18, of Author's Edit view: "Doesn't
+		/// have find and replace or just find in file." View > Find, its Next
+		/// and Previous and Find and Replace act on the file being edited
+		/// while the Edit view stands in the document column.
+		editor,
 	};
 
 	/// \brief The owner of Command-F: Home while it shows, Discuss while
-	/// either layout shows, Feedback's report while its page stands, the
-	/// file's Find otherwise. One action holds the key at a time, so no
-	/// press is ambiguous. The report's page stands in Author alone, so it
-	/// and Discuss never both ask; Home covers both.
-	[[nodiscard]] constexpr auto decide_find_key(const bool aHome, const bool aDiscuss, const bool aReport) noexcept -> find_key_owner
+	/// either layout shows, Feedback's report while its page stands,
+	/// Author's Edit view while it stands, the file's Find otherwise. One
+	/// action holds the key at a time, so no press is ambiguous. The
+	/// report's page stands in Author alone, so it and Discuss never both
+	/// ask; Home covers both. A report in front covers the Edit view, so the
+	/// report is asked first.
+	[[nodiscard]] constexpr auto decide_find_key(const bool aHome, const bool aDiscuss, const bool aReport, const bool aEditor) noexcept -> find_key_owner
 	{
 		return aHome ? find_key_owner::home : aDiscuss ? find_key_owner::discuss
 			: aReport                                  ? find_key_owner::report
+			: aEditor                                  ? find_key_owner::editor
 													   : find_key_owner::source;
 	}
 }

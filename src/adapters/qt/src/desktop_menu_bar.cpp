@@ -174,6 +174,8 @@ namespace bpr::qt {
 				 std::tuple{ tr("Find"), QStringLiteral("desktopSourceFindAction"), shortcut_command::find },
 				 std::tuple{ tr("Next pane match"), QStringLiteral("desktopSourceFindNextAction"), shortcut_command::find_next },
 				 std::tuple{ tr("Previous pane match"), QStringLiteral("desktopSourceFindPreviousAction"), shortcut_command::find_previous },
+				 // [[BPR-2672]]. After the pane's three, as in the window's menu.
+				 std::tuple{ tr("Find and Replace"), QStringLiteral("desktopSourceReplaceAction"), shortcut_command::find_replace },
 				 std::tuple{ tr("Find in Files"), QStringLiteral("desktopSourceFilesAction"), shortcut_command::find_in_files },
 				 std::tuple{ tr("Next PR result"), QStringLiteral("desktopSourceFilesNextAction"), shortcut_command::next_result },
 				 std::tuple{ tr("Previous PR result"), QStringLiteral("desktopSourceFilesPreviousAction"), shortcut_command::previous_result },

@@ -282,6 +282,17 @@ namespace bpr::qt {
 	namespace {
 		/// How long a refused edit's flash of the editable lines' edge lasts.
 		constexpr auto refusal_flash_ms = 450;
+		/// [[BPR-2672]]. The review panes' gutter padding: a number stands
+		/// this far from the gutter's left edge, and twice this from its right
+		/// edge, where the gutter marks' lane is.
+		constexpr auto line_number_padding = 4;
+
+		/// The bytes a line's ending takes.
+		auto ending_size(const core::text_line_ending aEnding) -> std::size_t
+		{
+			return aEnding == core::text_line_ending::crlf ? 2U : aEnding == core::text_line_ending::lf ? 1U
+																										: 0U;
+		}
 	}
 
 	auto suggestion_code_font() -> QFont
@@ -345,6 +356,10 @@ namespace bpr::qt {
 		}
 		update_scrollbars();
 		viewport()->update();
+		if (GutterWidget != nullptr) {
+			GutterWidget->update();
+		}
+		outdate_find_marks();
 	}
 
 	auto suggestion_editor::text() const -> std::string
@@ -385,6 +400,7 @@ namespace bpr::qt {
 		CodeFont = fixed_pitch_code_font(aFont);
 		setFont(CodeFont);
 		measure();
+		refresh_line_numbers();
 		update_scrollbars();
 		viewport()->update();
 		updateGeometry();
@@ -489,6 +505,8 @@ namespace bpr::qt {
 		for (std::uint64_t line = 0; line < Editor.state().Lines.size(); ++line) {
 			WidestLine = std::max(WidestLine, Editor.line_width(line));
 		}
+		// A text that gained or lost a digit of lines has another gutter.
+		refresh_line_numbers();
 	}
 
 	void suggestion_editor::scroll_to_line(const std::uint64_t aLine)
@@ -583,6 +601,123 @@ namespace bpr::qt {
 		const auto area = contentsRect();
 		GutterWidget->setGeometry(QRect{ area.left(), area.top(), std::max(0, Gutter.Width), viewport()->height() });
 		GutterWidget->update();
+	}
+
+	void suggestion_editor::set_line_numbers(const QColor& aBackground, const QColor& aText)
+	{
+		LineNumbers       = true;
+		Gutter.Background = aBackground;
+		Gutter.Text       = aText;
+		// Sized for the text held now; the colours alone need a repaint.
+		Gutter.Width = 0;
+		refresh_line_numbers();
+	}
+
+	void suggestion_editor::refresh_line_numbers()
+	{
+		if (!LineNumbers) {
+			return;
+		}
+		// As the review panes measure theirs: the widest digit of the code
+		// font for every digit of the last line's number.
+		const auto metrics = QFontMetrics{ CodeFont, viewport() };
+		auto       digit   = 0;
+		for (const auto glyph : QStringLiteral("0123456789")) {
+			digit = std::max(digit, metrics.horizontalAdvance(glyph));
+		}
+		auto digits = 1;
+		for (auto lines = Editor.state().Lines.size(); lines >= 10U; lines /= 10U) {
+			++digits;
+		}
+		const auto width = digits * digit + 3 * line_number_padding;
+		if (width == Gutter.Width && Gutter.Font == CodeFont && Gutter.Number) {
+			return;
+		}
+		auto gutter    = Gutter;
+		gutter.Width   = width;
+		gutter.Padding = 2 * line_number_padding;
+		gutter.Font    = CodeFont;
+		gutter.Number  = [](const std::uint64_t aLine) { return QString::number(aLine + 1U); };
+		set_gutter(std::move(gutter));
+		update_scrollbars();
+	}
+
+	void suggestion_editor::scrollContentsBy(const int aHorizontal, const int aVertical)
+	{
+		QAbstractScrollArea::scrollContentsBy(aHorizontal, aVertical);
+		if (GutterWidget != nullptr && aVertical != 0) {
+			GutterWidget->update();
+		}
+	}
+
+	void suggestion_editor::set_find_colours(const find_colours& aColours)
+	{
+		FindColours = aColours;
+		viewport()->update();
+	}
+
+	void suggestion_editor::set_find_marks(std::vector<core::byte_span> aMatches, const std::optional<std::size_t> aCurrent)
+	{
+		FindMatches = std::move(aMatches);
+		FindCurrent = aCurrent && *aCurrent < FindMatches.size() ? aCurrent : std::nullopt;
+		viewport()->update();
+	}
+
+	void suggestion_editor::outdate_find_marks()
+	{
+		// A match is a range of bytes of the text it was found in.
+		FindMatches.clear();
+		FindCurrent.reset();
+		if (FindOutdated) {
+			FindOutdated();
+		}
+	}
+
+	auto suggestion_editor::find_mark_boxes() const -> std::vector<find_mark_box>
+	{
+		auto boxes = std::vector<find_mark_box>{ };
+		if (FindMatches.empty()) {
+			return boxes;
+		}
+		const auto& state = Editor.state();
+		const auto  first = first_visible_line();
+		const auto  last  = std::min<std::uint64_t>(state.Lines.size(), first + static_cast<std::uint64_t>(visible_rows()) + 2U);
+		auto        start = std::size_t{ 0 };
+		for (std::uint64_t line = 0; line < first; ++line) {
+			start += state.Lines[line].Content.size() + ending_size(state.Lines[line].Ending);
+		}
+		// The first match that ends after the first visible line begins.
+		auto match = std::ranges::upper_bound(FindMatches, static_cast<std::uint64_t>(start), { }, &core::byte_span::End);
+		for (auto line = first; line < last && match != FindMatches.end(); ++line) {
+			const auto& content = state.Lines[line].Content;
+			const auto  end     = start + content.size();
+			const auto  next    = end + ending_size(state.Lines[line].Ending);
+			if (match->Begin < next) {
+				// The columns of this line's bytes, measured once for its matches.
+				const auto clusters = core::text_clusters(content, state.TabWidth);
+				const auto width    = clusters.empty() ? std::uint64_t{ 0U } : clusters.back().Column + clusters.back().Width;
+				const auto column   = [&](const std::size_t aOffset) {
+					const auto found = std::ranges::lower_bound(clusters, aOffset, { }, &core::text_cluster::Offset);
+					return found == clusters.end() ? width : found->Column;
+				};
+				for (auto at = match; at != FindMatches.end() && at->Begin < next; ++at) {
+					const auto from = column(static_cast<std::size_t>(std::max<std::uint64_t>(at->Begin, start)) - start);
+					// A match that takes the line break has one cell more, as a selection does.
+					const auto to = at->End > end ? width + 1U : column(static_cast<std::size_t>(at->End) - start);
+					if (to > from) {
+						const auto index = static_cast<std::size_t>(at - FindMatches.begin());
+						boxes.push_back({ .Box     = QRectF{ column_x(from), static_cast<qreal>(line) * RowHeight - top_offset(), column_x(to) - column_x(from), RowHeight },
+										  .Match   = index,
+										  .Current = FindCurrent == std::optional{ index } });
+					}
+				}
+			}
+			while (match != FindMatches.end() && match->End <= next) {
+				++match;
+			}
+			start = next;
+		}
+		return boxes;
 	}
 
 	void suggestion_editor::set_row_fill(std::function<std::optional<QColor>(std::uint64_t)> aFill)
@@ -744,9 +879,15 @@ namespace bpr::qt {
 			update_scrollbars();
 			ensure_visible();
 			viewport()->update();
+			if (edited && GutterWidget != nullptr) {
+				GutterWidget->update();
+			}
 			announce_selection();
 			if (edited && Changed) {
 				Changed();
+			}
+			if (edited) {
+				outdate_find_marks();
 			}
 		}
 		return changed;
@@ -912,6 +1053,17 @@ namespace bpr::qt {
 			}
 		}
 
+		// [[BPR-2672]]. Find's matches, as the review panes mark theirs
+		// ([[BPR-1798]]): the theme's find wash under each, at the selection
+		// wash's opacity, and a ring over the glyphs below.
+		const auto findBoxes = find_mark_boxes();
+		for (const auto& mark : findBoxes) {
+			const auto& given = mark.Current ? FindColours.CurrentWash : FindColours.Wash;
+			auto        wash  = given.isValid() ? given : palette().color(QPalette::Highlight);
+			wash.setAlpha(core::selection_wash_alpha);
+			painter.fillRect(mark.Box, wash);
+		}
+
 		// [[BPR-1156]]. Selections: the solid `Highlight` every text box in
 		// the window selects with, under the glyphs. A selection ends at the
 		// line's text, plus one cell where it takes the line break; only a
@@ -1040,6 +1192,15 @@ namespace bpr::qt {
 			}
 		}
 		flush();
+		// [[BPR-2672]]. A ring round each match, heavier round the one in
+		// front, inset by half its pen so it lies on the match's own cells.
+		for (const auto& mark : findBoxes) {
+			const auto& given = mark.Current ? FindColours.CurrentRing : FindColours.Ring;
+			const auto  pen   = mark.Current ? 2.0 : 1.0;
+			painter.setPen(QPen{ given.isValid() ? given : palette().color(QPalette::Highlight), pen });
+			painter.setBrush(Qt::NoBrush);
+			painter.drawRect(mark.Box.adjusted(pen / 2.0, pen / 2.0, -pen / 2.0, -pen / 2.0));
+		}
 		// [[RFC-BPR-0090]]. An editable range left as one empty line says
 		// what it does, in the placeholder's ink, past the caret's cell.
 		if (const auto range = Editor.editable_range();
