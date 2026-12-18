@@ -13,6 +13,7 @@
 #include <QPalette>
 #include <QPushButton>
 #include <QSizePolicy>
+#include <QVBoxLayout>
 
 #include <string>
 #include <utility>
@@ -25,6 +26,20 @@ namespace bpr::qt {
 		{
 			return QString::fromStdString(aText);
 		}
+
+		/// A wrapped label, as tall as its words at its width.
+		[[nodiscard]] auto wrapped(QWidget* const aParent, const QString& aName) -> QLabel*
+		{
+			auto* const label = new QLabel{ aParent };
+			label->setObjectName(aName);
+			label->setTextFormat(Qt::PlainText);
+			label->setWordWrap(true);
+			label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			auto policy = QSizePolicy{ QSizePolicy::Expanding, QSizePolicy::Preferred };
+			policy.setHeightForWidth(true);
+			label->setSizePolicy(policy);
+			return label;
+		}
 	} // namespace
 
 	author_source_notice_view::author_source_notice_view(QWidget* const aParent)
@@ -33,23 +48,22 @@ namespace bpr::qt {
 		setObjectName(QStringLiteral("authorSourceNotice"));
 		setAccessibleName(QStringLiteral("Diff notice"));
 		auto* const row = new QHBoxLayout{ this };
-		row->setContentsMargins(10, 3, 6, 4);
+		row->setContentsMargins(10, 5, 6, 6);
 		row->setSpacing(8);
 		Mark = new QLabel{ this };
 		Mark->setObjectName(QStringLiteral("authorSourceMark"));
 		Mark->setFixedSize(mark_side, mark_side);
 		Mark->setAccessibleName(QStringLiteral("Warning"));
-		row->addWidget(Mark, 0, Qt::AlignVCenter);
-		Words = new QLabel{ this };
-		Words->setObjectName(QStringLiteral("authorSourceWords"));
-		Words->setTextFormat(Qt::PlainText);
-		Words->setWordWrap(true);
-		Words->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		// A wrapped label is as tall as its words at its width.
-		auto policy = QSizePolicy{ QSizePolicy::Expanding, QSizePolicy::Preferred };
-		policy.setHeightForWidth(true);
-		Words->setSizePolicy(policy);
-		row->addWidget(Words, 1);
+		// The mark stands beside the headline, as card C drew it.
+		row->addWidget(Mark, 0, Qt::AlignTop);
+		auto* const lines = new QVBoxLayout{ };
+		lines->setContentsMargins(0, 0, 0, 0);
+		lines->setSpacing(1);
+		Words = wrapped(this, QStringLiteral("authorSourceWords"));
+		lines->addWidget(Words);
+		Line = wrapped(this, QStringLiteral("authorSourceLine"));
+		lines->addWidget(Line);
+		row->addLayout(lines, 1);
 		// A push button of the platform's own: the row's one action.
 		Offer = new QPushButton{ this };
 		Offer->setObjectName(QStringLiteral("authorSourceOffer"));
@@ -93,12 +107,12 @@ namespace bpr::qt {
 
 	auto author_source_notice_view::text() const -> QString
 	{
-		return text_of(core::author_source_words_of(Source).Notice);
+		return text_of(core::author_source_words_of(Source).Headline);
 	}
 
-	auto author_source_notice_view::detail() const -> QString
+	auto author_source_notice_view::line() const -> QString
 	{
-		return text_of(core::author_source_words_of(Source).Detail);
+		return text_of(core::author_source_words_of(Source).Line);
 	}
 
 	void author_source_notice_view::changeEvent(QEvent* const aEvent)
@@ -124,20 +138,30 @@ namespace bpr::qt {
 
 	void author_source_notice_view::restyle()
 	{
-		if (Mark == nullptr || Words == nullptr || Offer == nullptr) {
+		if (Mark == nullptr || Words == nullptr || Line == nullptr || Offer == nullptr) {
 			return;
 		}
 		Styling            = true;
 		const auto words   = core::author_source_words_of(Source);
-		const auto notice  = text_of(words.Notice);
-		const auto commits = text_of(words.Detail);
+		const auto notice  = text_of(words.Headline);
+		const auto commits = text_of(words.Line);
 		Mark->setPixmap(conversation_icon(conversation_glyph::warning, agent_card::warning_ink(palette())).pixmap(QSize{ mark_side, mark_side }, devicePixelRatioF()));
+		// The headline in the window's font made bold; the second line in
+		// it as it is, in the secondary ink laid over the amber ground.
+		auto bold = font();
+		bold.setBold(true);
+		Words->setFont(bold);
 		Words->setText(notice);
 		Words->setAccessibleName(notice);
-		// The commits, for whoever asks: on hover, and read after the notice.
-		setToolTip(commits);
-		Mark->setToolTip(commits);
-		Words->setToolTip(commits);
+		auto       secondary = Line->palette();
+		const auto ink       = agent_card::mixed(palette().color(QPalette::Active, QPalette::WindowText), palette().color(QPalette::Active, QPalette::Window), 0.38);
+		secondary.setColor(QPalette::Active, QPalette::WindowText, ink);
+		secondary.setColor(QPalette::Inactive, QPalette::WindowText, ink);
+		Line->setPalette(secondary);
+		Line->setText(commits);
+		Line->setAccessibleName(commits);
+		Line->setVisible(!commits.isEmpty());
+		setToolTip(QString{ });
 		setAccessibleDescription(commits.isEmpty() ? notice : notice + QLatin1Char{ ' ' } + commits);
 		const auto offered = Source.Offer != core::author_source_offer::none;
 		Offer->setText(text_of(words.Offer));

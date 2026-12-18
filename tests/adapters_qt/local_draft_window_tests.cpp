@@ -1088,10 +1088,15 @@ namespace {
 		window.present_local_changes(local);
 		QApplication::processEvents();
 		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::capture_behind, "a diff behind its branch wears the notice");
-		expect(notice->text() == QStringLiteral("This diff is behind your branch. Your branch has moved since this diff was captured.") && notice->words()->text() == notice->text(), "in words, with no commit in them: " + notice->text().toStdString());
-		expect(notice->detail() == QStringLiteral("This diff shows your branch at aaaaaaa. It is now at ddddddd.") && notice->toolTip() == notice->detail() && notice->words()->toolTip() == notice->detail(),
-			   "the commits are its tooltip: " + notice->detail().toStdString());
-		expect(notice->accessibleDescription() == notice->text() + QLatin1Char{ ' ' } + notice->detail(), "and are read after the sentence");
+		expect(notice->text() == QStringLiteral("This diff is behind your branch.") && notice->words()->text() == notice->text() && notice->words()->font().bold(),
+			   "card C's headline, in bold: " + notice->text().toStdString());
+		expect(notice->line() == QStringLiteral("This diff shows your branch at aaaaaaa. It is now at ddddddd.") && notice->line_label()->text() == notice->line() && notice->line_label()->isVisibleTo(&window)
+				   && !notice->line_label()->font().bold() && notice->toolTip().isEmpty(),
+			   "card C's second line under it, on the face and not a tooltip: " + notice->line().toStdString());
+		expect(notice->line_label()->palette().color(QPalette::WindowText) != notice->words()->palette().color(QPalette::WindowText)
+				   && notice->line_label()->mapTo(notice, QPoint{ 0, 0 }).y() > notice->words()->mapTo(notice, QPoint{ 0, 0 }).y(),
+			   "in the secondary ink, below the headline");
+		expect(notice->accessibleDescription() == notice->text() + QLatin1Char{ ' ' } + notice->line(), "and read after the headline");
 		expect(!notice->mark()->pixmap().isNull() && notice->mark()->isVisibleTo(&window), "the warning mark stands before the words");
 		auto* const offer = notice->offer_button();
 		expect(offer->isVisibleTo(&window) && offer->text() == QStringLiteral("Refresh") && offer->isEnabled() && offer->isDefault() && !offer->isFlat(), "with Refresh as its one push button, the default");
@@ -1103,8 +1108,9 @@ namespace {
 			   "the row stands between the document tabs and the code");
 		// The warning's ground, not the window's.
 		expect(notice->grab().toImage().pixelColor(3, 3) != window.palette().color(QPalette::Window), "on the warning's ground");
-		expect(notice->words()->wordWrap() && notice->words()->sizePolicy().hasHeightForWidth() && notice->words()->heightForWidth(60) > notice->words()->heightForWidth(600),
-			   "the sentence wraps in a narrow column, and the row grows with it");
+		expect(notice->words()->wordWrap() && notice->words()->sizePolicy().hasHeightForWidth() && notice->words()->heightForWidth(60) > notice->words()->heightForWidth(600)
+				   && notice->line_label()->wordWrap() && notice->line_label()->heightForWidth(60) > notice->line_label()->heightForWidth(600),
+			   "both lines wrap in a narrow column, and the row grows with them");
 		whole_controls(*notice, "the diff notice");
 		offer->click();
 		expect(refreshes == 2, "which reads the worktree");
@@ -1152,9 +1158,9 @@ namespace {
 		local.Hosted.Behind   = 3U;
 		window.present_local_changes(local);
 		QApplication::processEvents();
-		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::github_ahead && notice->text() == QStringLiteral("GitHub has 3 commits your branch does not. Your branch is behind GitHub's."),
-			   "GitHub ahead of the branch is said in words: " + notice->text().toStdString());
-		expect(notice->toolTip() == QStringLiteral("Your branch is at ddddddd. GitHub's is at eeeeeee."), "its commits in the tooltip: " + notice->toolTip().toStdString());
+		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::github_ahead && notice->text() == QStringLiteral("GitHub has commits your branch does not."),
+			   "GitHub ahead of the branch is said in card C's headline: " + notice->text().toStdString());
+		expect(notice->line() == QStringLiteral("Your branch is at ddddddd. GitHub's is at eeeeeee."), "its commits on the second line: " + notice->line().toStdString());
 		// No worktree host is composed here, so Fetch and Update cannot run:
 		// the notice offers nothing it could not do.
 		expect(offer->isHidden() && notice->source().Offer == core::author_source_offer::none, "where Fetch and Update cannot run the notice has no button");

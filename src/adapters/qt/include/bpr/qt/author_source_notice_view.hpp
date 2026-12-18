@@ -22,10 +22,11 @@ namespace bpr::qt {
 	/// flagged (a diff behind its branch, GitHub ahead) and rejected the line:
 	/// "This is garbage ux". So a diff that is current wears nothing. When
 	/// `core::decide_author_source` names a notice, this is one row between
-	/// the document tabs and the code: the warning mark, the core's one
-	/// sentence, and the one action that mends it as a push button at the
-	/// row's end, the window's default while it stands. The commits are the
-	/// row's tooltip, never its words.
+	/// the document tabs and the code: the warning mark, the core's headline
+	/// in bold with its second line under it in the secondary ink, and the
+	/// one action that mends it as a push button at the row's end, the
+	/// window's default while it stands. [[BPR-2682]]: the owner chose card
+	/// C's words exactly, so the second line names the commits short.
 	///
 	/// It is a row of its own and not a part of the tab strip: the strip is
 	/// 28 pixels high, which cuts a push button, and at the window's default
@@ -34,9 +35,9 @@ namespace bpr::qt {
 	///
 	/// The ground and the mark are the Placement warning's (`agent_card`'s
 	/// warning amber) laid flat across the column, so it reads as the app's
-	/// own caution. The sentence wraps where the column is narrow. Every
-	/// colour is the palette's but that amber; the font is the window's. The
-	/// core decides everything it says.
+	/// own caution. Both lines wrap where the column is narrow. Every colour
+	/// is the palette's but that amber; the font is the window's, the
+	/// headline its bold. The core decides everything it says.
 	class author_source_notice_view final : public QWidget
 	{
 	public:
@@ -49,12 +50,14 @@ namespace bpr::qt {
 		void set_gestures(std::function<void()> aRefresh, std::function<void()> aFetchAndUpdate);
 
 		[[nodiscard]] auto source() const noexcept -> const core::author_source& { return Source; }
-		/// \brief The sentence as it is read; empty when nothing is shown.
+		/// \brief The headline as it is read; empty when nothing is shown.
 		[[nodiscard]] auto text() const -> QString;
-		/// \brief The commits behind the sentence: the row's tooltip.
-		[[nodiscard]] auto detail() const -> QString;
+		/// \brief The second line under the headline, which names the commits.
+		[[nodiscard]] auto line() const -> QString;
 		[[nodiscard]] auto mark() const noexcept -> QLabel* { return Mark; }
+		/// \brief The bold headline and the secondary line under it.
 		[[nodiscard]] auto words() const noexcept -> QLabel* { return Words; }
+		[[nodiscard]] auto line_label() const noexcept -> QLabel* { return Line; }
 		[[nodiscard]] auto offer_button() const noexcept -> QPushButton* { return Offer; }
 
 	protected:
@@ -67,6 +70,7 @@ namespace bpr::qt {
 		core::author_source   Source;
 		QLabel*               Mark  = nullptr;
 		QLabel*               Words = nullptr;
+		QLabel*               Line  = nullptr;
 		QPushButton*          Offer = nullptr;
 		QString               Announced;
 		bool                  Styling = false;
