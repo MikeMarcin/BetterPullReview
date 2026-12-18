@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2672"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Author file editor line numbers and find/replace",
+  "created": "2026-12-18T08:03:16.178233+00:00",
+  "base": "80fe2698fe0032d8d2743947e352602a8c310270"
+}

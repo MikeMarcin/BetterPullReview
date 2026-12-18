@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2674"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Author diff shows an older commit than GitHub and refresh does not update",
+  "created": "2026-12-18T08:06:18.662914+00:00",
+  "base": "c3b484bb00454a7ae3661b4136a17fd376b0cd5b"
+}
