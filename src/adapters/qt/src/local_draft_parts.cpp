@@ -936,7 +936,10 @@ namespace bpr::qt {
 		case application::local_draft_recovery::store: break;
 		}
 		if (view.Store) {
-			if (view.Store->Failure == application::local_draft_store_failure::full) {
+			if (view.Store->Failure == application::local_draft_store_failure::full && view.Store->Limit == core::maximum_local_draft_candidates) {
+				// [[BPR-2674]]. This draft's own captures, not the profile's drafts.
+				lines << QStringLiteral("This draft already keeps %1 captures, the most it holds, so the worktree was not captured again. Nothing was removed.").arg(view.Store->Used);
+			} else if (view.Store->Failure == application::local_draft_store_failure::full) {
 				lines << QStringLiteral("Local drafts are full (%1 of %2). Discard one to make room; nothing was removed.").arg(view.Store->Used).arg(view.Store->Limit);
 			} else if (view.Store->Failure != application::local_draft_store_failure::stale) {
 				lines << QStringLiteral("Local drafts could not be saved on this computer.");

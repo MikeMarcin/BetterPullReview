@@ -606,6 +606,13 @@ namespace bpr::application {
 		/// \brief Observes the worktree again and records a successor
 		/// candidate with the included files when anything differs.
 		void refresh();
+		/// \brief [[BPR-2674]]. The author's own Git read the worktree again
+		/// and found its branch at `aHead`. A head the latest capture is not
+		/// at is read here, once per head, and `core::decide_candidate_follow`
+		/// says what the read does: a pull request's worktree is captured as a
+		/// successor without a press, and anything else offers Refresh. Does
+		/// nothing while a question is with an agent; ask again when it ends.
+		void follow(const std::optional<core::git_commit_oid>& aHead);
 		/// \brief Shows an earlier or later candidate; it stays as captured.
 		void show_candidate(std::uint64_t aOrdinal);
 		void open_file(std::string aPath);

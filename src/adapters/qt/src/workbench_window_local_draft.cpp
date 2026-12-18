@@ -332,6 +332,7 @@ namespace bpr::qt {
 		// until a person asks for code, or the draft shows another file.
 		if (!LocalTabClosedFor.empty()) {
 			if (local_file_path() == LocalTabClosedFor) {
+				present_author_source();
 				return;
 			}
 			LocalTabClosedFor.clear();
@@ -339,12 +340,17 @@ namespace bpr::qt {
 		// [[BPR-2215]]. While This update has no file of its own (as when the
 		// author's Git cannot run), the viewer shows the draft's proposed
 		// diff, not nothing.
-		if (LocalChangesShown && local.File) {
+		// [[BPR-2674]]. Files, in a pull request's worktree, shows the same
+		// file against its merge base with the file on disk: the core says
+		// which comparison is in front.
+		if (local_disk_shown()) {
 			present_local_comparison(local.File->Presented);
 		} else {
 			present_local_comparison(draft.File ? draft.File->Presented : nullptr);
 		}
 		sync_local_file_tab();
+		// [[BPR-2674]]. The line over the diff names the comparison now in front.
+		present_author_source();
 	}
 
 	auto workbench_window::local_file_path() const -> std::string
@@ -693,6 +699,8 @@ namespace bpr::qt {
 		apply_drawer_layout();
 		apply_author_offer();
 		apply_author_surface();
+		// [[BPR-2674]]. Refresh is the draft's while one shows.
+		apply_local_refresh_offer();
 	}
 }
 
@@ -774,6 +782,14 @@ namespace bpr::qt {
 				if (LocalChangesShown || !LocalShown || ComparisonSurface == nullptr || !ComparisonSurface->current_result()) {
 					return std::nullopt;
 				}
+				// [[BPR-2674]]. A file shown from the disk names the draft's
+				// lines only while it holds what the draft captured.
+				if (local_disk_shown()) {
+					const auto& captured = LocalDraft->projection().File;
+					if (!captured || !captured->Presented || !captured->Presented->Right || !LocalShown->Right || *captured->Presented->Right != *LocalShown->Right) {
+						return std::nullopt;
+					}
+				}
 				auto first = std::optional<std::uint32_t>{ };
 				auto last  = std::optional<std::uint32_t>{ };
 				if (const auto range = ComparisonSurface->selected_source_range(); range && range->first.Side == core::diff_side::right && range->second.Side == core::diff_side::right) {
@@ -819,6 +835,8 @@ namespace bpr::qt {
 				LocalReveal = local_reveal{ .Path = aPath, .First = aFirst, .Last = std::max(aFirst, aLast) };
 				apply_local_reveal();
 			});
+		// [[BPR-2674]]. What Author's diff compares, over the code.
+		build_author_source();
 	}
 
 	void workbench_window::apply_local_reveal()

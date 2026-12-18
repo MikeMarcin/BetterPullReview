@@ -98,7 +98,9 @@ uncommitted material. Publication rules belong to the publication RFC.
 Capture and compare immutable observations. Ongoing editor or agent activity
 cannot silently move the source underneath a note, evidence record or tour stop.
 Possible changes offer refresh; an accepted refresh creates a successor candidate
-and retains the previous one. Failed or unstable capture leaves the prior
+and retains the previous one. (A draft that is a pull request's worktree is
+followed without a press, and the window's Refresh is an accepted refresh:
+RFC-BPR-0114's report of 2026-12-18, [[BPR-2674]].) Failed or unstable capture leaves the prior
 candidate available. Preserve capture-quality, filter/LFS, symlink, sparse and
 missing-material qualifications from the established material contracts.
 

@@ -190,7 +190,13 @@ namespace bpr::qt {
 			if (!SessionPanel->apply_command(command)) {
 				apply_github_content_command(command);
 			}
+			// [[BPR-2674]]. The pull request's refresh was just said again:
+			// what a local draft was lent of it is settled anew below.
+			if (command.Id == core::github_command_id::refresh_pull_request) {
+				LocalRefreshLent = false;
+			}
 		}
+		apply_local_refresh_offer();
 		// [[BPR-0771]]. A command can change without a status: a card must not
 		// go on offering a Connect the core has just refused.
 		if (!aTransition.Commands.empty()) {

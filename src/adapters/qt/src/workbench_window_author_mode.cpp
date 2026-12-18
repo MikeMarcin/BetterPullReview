@@ -363,6 +363,8 @@ namespace bpr::qt {
 		if (ComparisonSurface->isVisibleTo(DocumentColumn) == (document || editing)) {
 			ComparisonSurface->setVisible(!document && !editing);
 		}
+		// [[BPR-2674]]. The line over the code stands aside for a document.
+		present_author_source();
 	}
 
 	void workbench_window::open_local_draft_mode()
@@ -1004,5 +1006,7 @@ namespace bpr::qt {
 			OverviewPage->status_drawer()->set_status_tabs_shown(!unlinked);
 		}
 		present_author_mode();
+		// [[BPR-2674]]. And the line over Author's code.
+		present_author_source();
 	}
 } // namespace bpr::qt

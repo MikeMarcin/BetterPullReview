@@ -166,6 +166,7 @@ namespace bpr::core {
 }
 
 namespace bpr::qt {
+	class author_source_line;
 	class compose_review_sheet;
 	class report_page_find;
 	class replies_sheet;
@@ -2107,6 +2108,15 @@ namespace bpr::qt {
 		/// first (the Edit view's unsaved edits): true leaves now; false
 		/// stays, and the continuation runs once a chosen Save has written.
 		void set_leave_guard(std::function<bool(std::function<void()>)> aGuard);
+		/// \brief [[BPR-2674]]. What the window's Refresh does for a local
+		/// draft: its worktree and GitHub's branch are read again. While a
+		/// draft shows, Refresh is offered whether or not a pull request was
+		/// read from GitHub, and a press reaches this beside the pull
+		/// request's own refresh.
+		void set_local_refresh_dispatch(std::function<void()> aDispatch);
+		/// \brief [[BPR-2674]]. The line over Author's diff saying what it
+		/// compares, for courses.
+		[[nodiscard]] auto author_source_line() const noexcept -> qt::author_source_line* { return AuthorSource; }
 		/// \brief Asks the leave guard, when there is one: whether the window
 		/// may be left now; `aThen` leaves later, after a chosen Save.
 		[[nodiscard]] auto may_leave(std::function<void()> aThen = { }) -> bool;
@@ -4148,6 +4158,23 @@ namespace bpr::qt {
 		/// The centre's Edit page holder and the draft's notice row holder.
 		QWidget* LocalEditHolder   = nullptr;
 		QWidget* LocalNoticeHolder = nullptr;
+		/// [[BPR-2674]]. The window's Refresh for a local draft, and whether
+		/// the Refresh action is enabled for it alone (no pull request's
+		/// refresh is offered): the words it wore before are put back.
+		std::function<void()> LocalRefreshDispatch;
+		bool                  LocalRefreshLent = false;
+		QString               LocalRefreshToolTip;
+		QString               LocalRefreshStatusTip;
+		void                  apply_local_refresh_offer();
+		/// [[BPR-2674]]. The line over Author's diff: what it compares, as
+		/// `core::decide_author_source` says.
+		qt::author_source_line* AuthorSource = nullptr;
+		/// [[BPR-2674]]. Whether the diff viewer shows the worktree's own
+		/// comparison (the file on disk on the right) rather than the draft's
+		/// captured one: `core::decide_author_diff`.
+		[[nodiscard]] auto local_disk_shown() const -> bool;
+		void               build_author_source();
+		void               present_author_source();
 		/// Home variant 1: the Open row, where Prepare Pull Request… stands.
 		QHBoxLayout*                                     HomePrepareSlot           = nullptr;
 		bool                                             LocalDraftShown           = false;

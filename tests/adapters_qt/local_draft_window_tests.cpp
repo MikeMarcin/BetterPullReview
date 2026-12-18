@@ -13,11 +13,13 @@
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/window_review_restoration_ports.hpp"
+#include "bpr/core/author_source.hpp"
 #include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_presentation.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/author_source_line.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/files_tree.hpp"
@@ -1026,6 +1028,101 @@ namespace {
 		QApplication::processEvents();
 		expect(local_tabs().empty(), "the draft's file tab leaves with the draft");
 	}
+
+	/// [[BPR-2674]]. The owner, 2026-12-18: "I am currently looking at the
+	/// diff of a file and it doesn't match what's on GitHub. It matches an
+	/// earlier commit and refreshing doesn't seem to update what I'm seeing in
+	/// the app." Over Author's diff one line names both sides by commit and
+	/// says where GitHub's head stands; it turns to the amber and offers
+	/// Refresh when the capture is behind the branch; in a pull request's
+	/// worktree Files shows the file on disk; and the window's Refresh is the
+	/// draft's own while one shows.
+	void the_diff_says_what_it_compares()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1600, 900);
+		window.show();
+		QApplication::processEvents();
+		auto refreshes = 0;
+		window.set_local_refresh_dispatch([&refreshes] { ++refreshes; });
+		auto* const refresh = window.findChild<QAction*>(QStringLiteral("refreshPullRequestAction"));
+		expect(refresh != nullptr, "the window has its Refresh action");
+		const auto before = refresh->isEnabled();
+
+		auto projected = draft_projection();
+		projected.Draft->Candidates.back().Changes.push_back({ .Path = "src/first.cpp" });
+		projected.File        = application::local_draft_file_view{ .Path = "src/first.cpp" };
+		projected.Head        = commit_oid('a');
+		auto local            = worktree_changes(core::local_push_state::up_to_date);
+		local.Status.Head     = commit_oid('a');
+		local.Hosted.Tip      = commit_oid('a');
+		local.Hosted.TipKnown = true;
+		window.show_local_draft(QStringLiteral("Search ranking"));
+		window.present_local_draft(projected);
+		window.present_local_changes(local);
+		window.choose_modality(qt::review_modality::author);
+		window.file_search_tabs()->setCurrentIndex(0);
+		QApplication::processEvents();
+
+		auto* const line = window.author_source_line();
+		expect(line != nullptr && line->isVisibleTo(&window), "the line stands over Author's diff");
+		expect(line->text() == QStringLiteral("Local branch at aaaaaaa against its merge base with main, ccccccc. GitHub head aaaaaaa is the same commit."), "it names both sides and GitHub's head: " + line->text().toStdString());
+		expect(!line->source().Attention && line->offer_button()->isHidden(), "nothing differs: quiet, with no action");
+		expect(line->words()->wordWrap() && line->words()->sizePolicy().hasHeightForWidth(), "the sentences wrap in a narrow column, and the line grows with them");
+		whole_controls(*line, "the source line");
+
+		// The window's Refresh is the draft's own, with no pull request read.
+		expect(refresh->isEnabled(), "Refresh is offered on a local draft");
+		refresh->trigger();
+		expect(refreshes == 1, "and reads the worktree: " + std::to_string(refreshes));
+
+		// A commit made since: the capture is behind, said in the amber, with Refresh.
+		local.Status.Head        = commit_oid('d');
+		local.Hosted.Tip         = commit_oid('d');
+		projected.Head           = commit_oid('d');
+		projected.RefreshOffered = true;
+		window.present_local_draft(projected);
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(line->text() == QStringLiteral("Local branch at aaaaaaa against its merge base with main, ccccccc. The local branch has moved to ddddddd since this was captured. GitHub head ddddddd is the same commit."),
+			   "a capture behind its branch says so: " + line->text().toStdString());
+		expect(line->source().Attention && line->source().Capture == core::author_source_capture::behind && line->words()->text().contains(QStringLiteral("color:")), "and takes the amber");
+		expect(line->offer_button()->isVisibleTo(&window) && line->offer_button()->text() == QStringLiteral("Refresh"), "with Refresh at its end");
+		line->offer_button()->click();
+		expect(refreshes == 2, "which reads the worktree");
+		whole_controls(*line, "the source line, behind");
+
+		// An unpublished draft's Files keeps its capture even with the file read from disk.
+		auto disk       = application::local_changes_file{ .Comparison = core::local_comparison::whole_pull_request, .Path = "src/first.cpp" };
+		disk.LeftCommit = commit_oid('c');
+		local.File      = disk;
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(line->source().View == core::author_source_view::captured, "a local draft's Files shows its capture");
+
+		// A pull request's worktree compares itself: the file on disk.
+		projected.Draft->Association = core::local_draft_association{ .Host = "ghe.example.test", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		window.present_local_draft(projected);
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(line->source().View == core::author_source_view::whole_pull_request && line->source().OnDisk && !line->source().Attention && line->offer_button()->isHidden(),
+			   "in a pull request's worktree Files shows the file on disk: " + std::string{ core::stable_name(line->source().View) });
+		expect(line->text() == QStringLiteral("Files on disk, over local branch ddddddd, against its merge base with main, ccccccc. GitHub head ddddddd is the same commit."), "and says so: " + line->text().toStdString());
+
+		// GitHub's head is ahead: flagged whatever is shown.
+		local.Hosted.Tip      = commit_oid('e');
+		local.Hosted.TipKnown = true;
+		local.Hosted.Behind   = 3U;
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(line->source().Attention && line->text().endsWith(QStringLiteral("GitHub head eeeeeee has 3 commits this branch lacks.")), "GitHub ahead of the branch is flagged: " + line->text().toStdString());
+
+		// Leaving the draft gives Refresh back as it was.
+		window.leave_local_draft();
+		QApplication::processEvents();
+		expect(refresh->isEnabled() == before && line->isHidden(), "outside a draft Refresh is the pull request's again, and the line is gone");
+		std::cout << "source-line:pass\n";
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1048,6 +1145,7 @@ auto main(int argc, char** argv) -> int
 	fix_is_absent_without_its_dispatch();
 	the_update_row_is_in_author();
 	a_drafts_file_is_a_tab_and_author_keeps_files_and_search();
+	the_diff_says_what_it_compares();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }
