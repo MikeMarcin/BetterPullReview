@@ -355,10 +355,13 @@ ahead of the branch were accepted. The line over the diff was rejected:
   the one the author can act on first: a capture behind its worktree before
   anything GitHub has, and what GitHub has before a full draft, which has no
   action.
-- **The sentence names no commit.** "This diff is behind your branch." (or
-  "your worktree", where the target or the merge base moved and not the
-  head), "GitHub has 3 commits your branch does not." (without the number
-  where GitHub's head is not fetched yet and cannot be counted), "Your branch
+- **The words name no commit.** "This diff is behind your branch. Your
+  branch has moved since this diff was captured." (or "This diff is behind
+  your worktree. Your worktree has changed since this diff was captured.",
+  where the target or the merge base moved and not the head), "GitHub has 3
+  commits your branch does not. Your branch is behind GitHub's." (without the
+  number where GitHub's head is not fetched yet and cannot be counted; the
+  second sentences are the owner's preferred card's, [[BPR-2678]]), "Your branch
   and GitHub each have commits the other lacks. Merge GitHub's branch into
   yours in your worktree.", "This diff is behind your branch. This draft
   keeps 32 captures at most, so it cannot be refreshed.", "This file has

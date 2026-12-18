@@ -25,13 +25,21 @@ namespace bpr::core {
 			return head_moved(aSource) ? "This diff is behind your branch." : "This diff is behind your worktree.";
 		}
 
+		/// The second sentence of a capture behind: what moved since it was
+		/// captured, in words. The commits stay in the detail.
+		[[nodiscard]] auto moved_words(const author_source& aSource) -> std::string
+		{
+			return head_moved(aSource) ? "Your branch has moved since this diff was captured." : "Your worktree has changed since this diff was captured.";
+		}
+
 		[[nodiscard]] auto notice_words(const author_source& aSource) -> std::string
 		{
 			switch (aSource.Notice) {
 			case author_source_notice::none:           return { };
-			case author_source_notice::capture_behind: return behind_words(aSource);
+			case author_source_notice::capture_behind: return behind_words(aSource) + " " + moved_words(aSource);
 			case author_source_notice::github_ahead:
-				return aSource.Hosted.Behind > 0U ? "GitHub has " + counted(aSource.Hosted.Behind, "commit", "commits") + " your branch does not." : "GitHub has commits your branch does not.";
+				return (aSource.Hosted.Behind > 0U ? "GitHub has " + counted(aSource.Hosted.Behind, "commit", "commits") + " your branch does not." : std::string{ "GitHub has commits your branch does not." })
+					+ " Your branch is behind GitHub's.";
 			case author_source_notice::diverged: return "Your branch and GitHub each have commits the other lacks. Merge GitHub's branch into yours in your worktree.";
 			case author_source_notice::capture_full:
 				return behind_words(aSource) + " This draft keeps " + counted(aSource.Ceiling, "capture", "captures") + " at most, so it cannot be refreshed.";

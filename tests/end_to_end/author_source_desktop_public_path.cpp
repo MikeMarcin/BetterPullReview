@@ -436,8 +436,8 @@ namespace {
 				&& s.notice()->offer_button()->isEnabled() && s.page()->local_projection().Running == application::local_changes_operation::none;
 		},
 				"GitHub ahead of the branch is flagged, with Fetch and Update");
-		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::github_ahead && s.notice()->text() == QStringLiteral("GitHub has commits your branch does not."),
-			   "one notice says so in a sentence: " + s.notice()->text().toStdString());
+		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::github_ahead && s.notice()->text() == QStringLiteral("GitHub has commits your branch does not. Your branch is behind GitHub's."),
+			   "one notice says so in words: " + s.notice()->text().toStdString());
 		expect(!s.notice()->text().contains(short_of(ahead)) && !s.notice()->text().contains(short_of(third)), "with no commit in its words");
 		expect(s.notice()->detail() == QStringLiteral("Your branch is at %1. GitHub's is at %2.").arg(short_of(third), short_of(ahead)) && s.notice()->toolTip() == s.notice()->detail(),
 			   "the commits are its tooltip: " + s.notice()->detail().toStdString());
@@ -478,8 +478,8 @@ namespace {
 		s.come_back();
 		s.until([&] { return s.source().Capture == core::author_source_capture::behind && s.notice()->offer_button()->isVisibleTo(&window) && s.notice()->offer_button()->isEnabled(); },
 				"the diff is said to be behind the branch");
-		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::capture_behind && s.notice()->text() == QStringLiteral("This diff is behind your branch."),
-			   "in one sentence: " + s.notice()->text().toStdString());
+		expect(s.notice()->isVisibleTo(&window) && s.source().Notice == core::author_source_notice::capture_behind && s.notice()->text() == QStringLiteral("This diff is behind your branch. Your branch has moved since this diff was captured."),
+			   "in words: " + s.notice()->text().toStdString());
 		expect(!s.notice()->text().contains(short_of(first)) && !s.notice()->text().contains(short_of(second)), "with no commit in its words");
 		expect(s.notice()->detail() == QStringLiteral("This diff shows your branch at %1. It is now at %2.").arg(short_of(first), short_of(second)) && s.notice()->toolTip() == s.notice()->detail(),
 			   "the commits are its tooltip: " + s.notice()->detail().toStdString());

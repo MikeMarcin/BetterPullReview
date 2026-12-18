@@ -629,9 +629,11 @@ A diff that is current has nothing over it ([[BPR-2677]]; the owner,
 2026-12-18, of the line [[BPR-2674]] stood over every diff to name both
 sides by commit: "This is garbage ux"). When the captured diff is behind its
 branch, or GitHub has commits the branch lacks, one row stands between the
-document tabs and the code: the warning mark, one sentence with no commit in
-it ("This diff is behind your branch.", "GitHub has 3 commits your branch
-does not."), and one push button, **Refresh** or **Fetch and Update**, which
+document tabs and the code: the warning mark, words with no commit in them
+([[BPR-2678]], in the phrasing of the card the owner preferred: "This diff is
+behind your branch. Your branch has moved since this diff was captured.",
+"GitHub has 3 commits your branch does not. Your branch is behind
+GitHub's."), and one push button, **Refresh** or **Fetch and Update**, which
 is greyed while something runs. The commits are the row's tooltip. Diverged
 history, a draft that keeps as many captures as it may, and a file with
 uncommitted changes a captured diff does not show are said the same way with
