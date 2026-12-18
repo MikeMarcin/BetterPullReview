@@ -207,6 +207,42 @@ def test_a_worktree_is_found(parent: Path) -> None:
     expect(git(worktree, "rev-parse", "HEAD") == head and git(worktree, "symbolic-ref", "--short", "HEAD") == "my-review", "the found worktree is left as it was")
 
 
+def test_a_published_pull_request_keeps_its_progress(parent: Path) -> None:
+    """[[BPR-2684]]. Owner, 2026-12-18: "it is on GitHub already so I don't
+    understand why it says local draft in my title header" and "my accept and
+    read States for each file and controls seem to be completely missing."
+
+    The viewer's own pull request, open on GitHub, with a worktree of theirs.
+    The title row names the pull request and wears no chip; with one of its
+    files in front the bar's track is live once that file's receipt is read;
+    Accept, pressed, accepts the pull request's file and its row in Files says
+    so."""
+    local = parent / "progress"
+    made = subprocess.run([sys.executable, str(MAKE_CLONE), "--fixture", "conversations-v1", "--root", str(local), "--git", GIT, "--worktree", "my-review"],
+                          capture_output=True, text=True, check=False)
+    facts = dict(line.split(":", 1) for line in made.stdout.splitlines() if ":" in line)
+    expect(made.returncode == 0 and "WORKTREE" in facts, f"the clone and the author's worktree are made: {made.stdout.strip()} {made.stderr.strip()[:300]}")
+    if "WORKTREE" not in facts:
+        return
+    _branch, head = facts["HEAD"].split(" ")
+    expect(git(Path(facts["WORKTREE"]), "rev-parse", "HEAD") == head, "the worktree is at the pull request's head")
+
+    line, log = run_until(["--github-fixture", "conversations-v1", "--author-clone-folder", str(local), "--author-worktree-open", "--author-worktree-progress"],
+                          parent / "progress-run", "ATTENDED_AUTHOR_WORKTREE_SET_UP")
+    expect("ATTENDED_AUTHOR_WORKTREE_SHOWN:github.com/bpr-fixtures/conversations#418:" in log and ":headline=Revising my pull request #418" in log,
+           f"the pull request is read as open, not a draft: {log[-800:]}")
+    progress = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_PROGRESS:")), "")
+    expect(progress.startswith("ATTENDED_AUTHOR_WORKTREE_PROGRESS:file=") and ":title=bpr-fixtures/conversations  #418 " in progress,
+           f"the title row names the pull request, with a file of it in front and its track live: {progress or log[-800:]}")
+    expect("Local" not in progress and ":chip=none:" in progress, f"a pull request on GitHub is not called local and, open, wears no chip: {progress}")
+    expect(":accepted=0:mark=" in progress and not progress.endswith(":mark=3"), f"the file starts not accepted, on the bar and in Files: {progress}")
+    accepted = next((entry for entry in log.splitlines() if entry.startswith("ATTENDED_AUTHOR_WORKTREE_ACCEPTED:")), "")
+    expect(accepted.startswith("ATTENDED_AUTHOR_WORKTREE_ACCEPTED:file=") and accepted.endswith(":mark=3"),
+           f"Accept, pressed in the worktree, accepts the pull request's file and its row says so: {accepted or line or log[-800:]}")
+    expect(line is not None and line.startswith("ATTENDED_AUTHOR_WORKTREE_SET_UP:") and ":mode=author:publish-steps=on-github:" in line,
+           f"the window still shows the worktree's draft, in Author, on GitHub: {line or log[-800:]}")
+
+
 def main() -> int:
     with contained_temporary_directory(prefix="bpr-author-worktree-") as temporary:
         parent = Path(temporary).resolve()
@@ -214,6 +250,7 @@ def main() -> int:
         test_a_pull_request_read_from_each_host(parent)
         test_a_worktree_is_set_up(parent)
         test_a_worktree_is_found(parent)
+        test_a_published_pull_request_keeps_its_progress(parent)
     for failure in FAILURES:
         print(f"FAILED: {failure}", file=sys.stderr)
     if FAILURES:

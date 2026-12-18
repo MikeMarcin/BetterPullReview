@@ -168,6 +168,7 @@ namespace bpr::core {
 
 namespace bpr::qt {
 	class author_source_notice_view;
+	class draft_state_chip;
 	class tour_line_pick_band;
 	class compose_review_sheet;
 	class report_page_find;
@@ -253,8 +254,15 @@ namespace bpr::qt {
 	using workbench_change_dispatch = std::function<void(core::navigate_diff_change_intent)>;
 
 	/// \brief Carries one already-decided receipt command out of presentation.
-	using workbench_receipt_dispatch      = std::function<void(core::file_receipt_command)>;
-	using workbench_review_draft_dispatch = std::function<void(core::review_draft_command)>;
+	using workbench_receipt_dispatch = std::function<void(core::file_receipt_command)>;
+	/// \brief [[BPR-2684]]. Asks the host for the review progress of the pull
+	/// request's file at this path: the file in front in its author's
+	/// worktree. The host answers by publishing that file's receipt, as it
+	/// publishes the selected file's; a path it has no file for is not answered.
+	/// An empty path says the worktree was left after an ask: the host
+	/// publishes the selected file's own receipt again.
+	using workbench_worktree_progress_dispatch = std::function<void(const std::string&)>;
+	using workbench_review_draft_dispatch      = std::function<void(core::review_draft_command)>;
 	/// [[BPR-0657]]. A card's Reply: the thread identity the next draft answers.
 	using workbench_review_reply_dispatch = std::function<void(const std::string&)>;
 	/// RFC-BPR-0127 ([[BPR-2158]]). A comment's state change asked from a
@@ -930,7 +938,10 @@ namespace bpr::qt {
 		void               set_change_dispatch(workbench_change_dispatch aChangeDispatch);
 		void               set_width_dispatch(workbench_drawer_width_dispatch aWidthDispatch);
 		void               set_receipt_dispatch(workbench_receipt_dispatch aReceiptDispatch);
-		void               set_review_draft_dispatch(
+		/// \brief [[BPR-2684]]. Where the window asks for a worktree file's
+		/// review progress (see `workbench_worktree_progress_dispatch`).
+		void set_worktree_progress_dispatch(workbench_worktree_progress_dispatch aDispatch);
+		void set_review_draft_dispatch(
 			workbench_review_draft_dispatch aDraftDispatch);
 		void set_review_submission_dispatch(review_submission_editor_dispatch aDispatch);
 		/// \brief [[BPR-1345]]. Where Start a review and Add review comment go:
@@ -3038,6 +3049,34 @@ namespace bpr::qt {
 		/// \brief [[BPR-2652]]. Offers Discuss in the switcher, or disables
 		/// its segment and key and says why; leaves a Discuss no longer offered.
 		void apply_discuss_offer();
+		/// \brief [[BPR-2684]]. How the title row names what the window
+		/// shows, as the core decides: a pull request on GitHub is never a
+		/// local draft, whatever worktree shows over it.
+		[[nodiscard]] auto title_identity() const -> core::title_identity;
+		/// \brief [[BPR-2684]]. The title row names the worktree's pull
+		/// request by the window's own read of it (`title_identity().Read`).
+		[[nodiscard]] auto titled_as_pull_request() const -> bool;
+		/// \brief [[BPR-2684]]. Whether per-file review progress is kept
+		/// where the window stands, as the core decides.
+		[[nodiscard]] auto progress_refusal() const -> core::progress_refusal;
+		/// \brief [[BPR-2684]]. The pull request's file at the path in front
+		/// in its author's worktree; none when it lists no such path.
+		[[nodiscard]] auto worktree_progress_file() const -> std::optional<core::workbench_file_id>;
+		/// \brief [[BPR-2684]]. Where the bar's Seen, Read and Accept stand
+		/// for the file in front, as the core decides.
+		[[nodiscard]] auto file_progress() const -> core::file_progress;
+		/// \brief [[BPR-2684]]. Shows or hides the bar's track, gives its
+		/// steps the receipt of the file in front or none, and asks the host
+		/// for a worktree file's receipt once per file.
+		void settle_file_progress();
+		/// \brief [[BPR-2684]]. Overview and Files for the draft shown: the
+		/// draft's own files, wearing the pull request's marks by path while
+		/// progress is kept.
+		void present_local_overview();
+		/// \brief [[BPR-2684]]. What follows the pull request the window has
+		/// read while a draft shows: its name in the title row, its files'
+		/// marks and the bar's track. Called when that read arrives or goes.
+		void apply_worktree_standing();
 		/// \brief [[BPR-2196]]. Author's left drawer, drawer tabs and bar, or the other modes'.
 		void apply_author_surface();
 		/// \brief [[BPR-2196]]. The case's handoff and checklist, from the core, to the parts.
@@ -4606,7 +4645,7 @@ namespace bpr::qt {
 		/// [[BPR-1852]]. The accepted pull request is an open draft, as the
 		/// title row's chip shows it; its chip and the menu's draft-state action.
 		bool                                          IdentityDraft        = false;
-		QWidget*                                      StripDraftChip       = nullptr;
+		draft_state_chip*                             StripDraftChip       = nullptr;
 		QAction*                                      StripDraftChipAction = nullptr;
 		QAction*                                      DraftStateAction     = nullptr;
 		std::optional<core::draft_state_change>       DraftStateOffer;
@@ -5435,19 +5474,41 @@ namespace bpr::qt {
 		std::optional<core::workbench_navigation_cursor>      Cursor;
 		std::optional<application::workbench_request_context> LastWorkbenchContext;
 		/// Visual scope during a same-session observation gap; never a selection.
-		std::optional<core::file_identity>                         RefreshConversationAnchor;
-		std::optional<application::workbench_request_context>      RefreshConversationContext;
-		QTimer*                                                    ConversationAnchorTimer = nullptr;
-		std::optional<application::workbench_host_failure>         Failure;
+		std::optional<core::file_identity>                    RefreshConversationAnchor;
+		std::optional<application::workbench_request_context> RefreshConversationContext;
+		QTimer*                                               ConversationAnchorTimer = nullptr;
+		std::optional<application::workbench_host_failure>    Failure;
+		/// [[BPR-2684]]. The receipt of the file in front: what the bar's
+		/// track, the receipt menu and Accept's key read. On a pull request's
+		/// own surface it is `HeldReceipt`; in its author's worktree it is
+		/// `HeldReceipt` only while that is the receipt of the pull request's
+		/// file at the path in front (`settle_file_progress`).
 		std::optional<application::file_receipt_action_projection> Receipt;
-		std::optional<application::receipt_failure_publication>    ReceiptFailure;
-		bool                                                       LedgerUnavailable          = false;
-		bool                                                       SavedLayoutUnavailable     = false;
-		bool                                                       AgentWorkspacesUnavailable = false;
-		QString                                                    AgentWorkspacesReason;
-		bool                                                       HasCommands           = false;
-		bool                                                       ApplyingLayout        = false;
-		bool                                                       ApplyingFileSelection = false;
+		/// [[BPR-2684]]. The receipt the host last published, whichever file
+		/// it is of.
+		std::optional<application::file_receipt_action_projection> HeldReceipt;
+		workbench_worktree_progress_dispatch                       WorktreeProgressDispatch;
+		/// [[BPR-2684]]. The worktree path whose receipt was last asked for.
+		std::optional<std::string> ProgressAskedFor;
+		/// [[BPR-2684]]. How often that path was asked for, and whether
+		/// another file's receipt has replaced the one asked for since.
+		int  ProgressAsks     = 0;
+		bool ProgressAskAgain = false;
+		/// [[BPR-2684]]. Whether this showing of the worktree asked for any:
+		/// leaving it then asks for the selected file's receipt back.
+		bool WorktreeProgressAsked = false;
+		/// [[BPR-2684]]. Why the track rests in a worktree; empty while live.
+		QString ProgressWhy;
+		/// [[BPR-2684]]. The identity the title row last showed for a draft.
+		core::title_identity                                    TitleIdentityApplied;
+		std::optional<application::receipt_failure_publication> ReceiptFailure;
+		bool                                                    LedgerUnavailable          = false;
+		bool                                                    SavedLayoutUnavailable     = false;
+		bool                                                    AgentWorkspacesUnavailable = false;
+		QString                                                 AgentWorkspacesReason;
+		bool                                                    HasCommands           = false;
+		bool                                                    ApplyingLayout        = false;
+		bool                                                    ApplyingFileSelection = false;
 		/// The draft's own rows are being applied; a pull request's are kept aside.
 		bool ApplyingLocalRows = false;
 		/// [[BPR-2180]]. The read lane's account of the first read, as published.

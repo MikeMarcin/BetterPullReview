@@ -347,6 +347,20 @@ themes, rendering mechanics, and event translation.
   `core::replace_ranges` applied by the editor, so it is one undo step; do
   not edit the text a second way. View > Find, Next, Previous and Find and
   Replace reach it while `core::decide_find_key` names the editor.
+- The draft surface (`LocalDraftShown`) shows two things: a local draft, and
+  a pull request's worktree ([[BPR-2684]]; owner, 2026-12-18: "it is on GitHub
+  already so I don't understand why it says local draft in my title header").
+  Never write "local draft" on it from `LocalDraftShown` alone: the core says
+  which it is (`core::window_subject_of`). The title row's name and chip are
+  `core::decide_title_identity`'s, shown by `update_strip_identity` and the
+  one `draft_state_chip` (`set_kind`: Draft or Local); add no second chip and
+  no words trailing the title. The bar's Seen, Read and Accept are
+  `core::decide_file_progress`'s, applied only by `settle_file_progress`: do
+  not show or hide `workbenchProgressTrackAction` anywhere else. `Receipt` is
+  the receipt of the file in front and `HeldReceipt` whatever the host last
+  published; in a worktree a receipt of another file never reaches the steps.
+  The worktree's Files rows take the pull request's marks by path in
+  `present_local_overview`, from the overview kept behind the draft.
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

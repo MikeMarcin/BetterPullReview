@@ -16,14 +16,21 @@ commits are the pull request's commits exactly:
                       reaches it without a network and no real repository is
                       touched. It has never fetched the pull request's branch.
 
+[[BPR-2684]]. With `--worktree BRANCH` the author already has a worktree of
+the clone on the pull request, as the owner had on 2026-12-18 ("yes I do have
+a workspace locally but it is on GitHub already"): the clone fetches the pull
+request's branch and ROOT/worktrees/BRANCH is added on a local branch of that
+name tracking it, at the pull request's head.
+
 Nothing is fetched from anywhere, nothing outside ROOT is written, and ROOT
 must not exist yet: a path already there is never removed or reused.
 
 Usage:
-    make_pull_request_clone.py --fixture NAME --root ROOT [--git GIT] [--host HOST]
+    make_pull_request_clone.py --fixture NAME --root ROOT [--git GIT] [--host HOST] [--worktree BRANCH]
 
 Prints `CLONE:<path>`, `HOSTED:<path>`, `HEAD:<branch> <sha>` and
-`BASE:<branch> <sha>`, or `MAKE_FAILED:<reason>` and exits 1.
+`BASE:<branch> <sha>` (and `WORKTREE:<path>` with `--worktree`), or
+`MAKE_FAILED:<reason>` and exits 1.
 """
 
 from __future__ import annotations
@@ -60,7 +67,7 @@ def git(executable: str, directory: Path, *arguments: str, stdin: bytes | None =
     return done.stdout.decode(errors="replace").strip()
 
 
-def make(fixture: str, root: Path, executable: str, host: str | None) -> list[str]:
+def make(fixture: str, root: Path, executable: str, host: str | None, worktree: str | None = None) -> list[str]:
     source = FIXTURES / "pull-requests" / fixture
     pack = source / "objects.pack"
     construction = source / "construction.json"
@@ -95,7 +102,15 @@ def make(fixture: str, root: Path, executable: str, host: str | None) -> list[st
     git(executable, clone, "config", "commit.gpgsign", "false")
     # The clone was made before the pull request's branch existed on "GitHub".
     git(executable, clone, "update-ref", "-d", f"refs/remotes/origin/{head['ref']}")
-    return [f"CLONE:{clone}", f"HOSTED:{hosted}", f"HEAD:{head['ref']} {head['sha']}", f"BASE:{base['ref']} {base['sha']}"]
+    lines = [f"CLONE:{clone}", f"HOSTED:{hosted}", f"HEAD:{head['ref']} {head['sha']}", f"BASE:{base['ref']} {base['sha']}"]
+    if worktree:
+        # The author's own worktree, on a branch named their way that tracks the pull request's.
+        folder = root / "worktrees" / worktree
+        folder.parent.mkdir()
+        git(executable, clone, "fetch", "--quiet", "origin", f"+refs/heads/{head['ref']}:refs/remotes/origin/{head['ref']}")
+        git(executable, clone, "worktree", "add", "--quiet", "--track", "-b", worktree, str(folder), f"origin/{head['ref']}")
+        lines.append(f"WORKTREE:{folder}")
+    return lines
 
 
 def main() -> int:
@@ -104,6 +119,7 @@ def main() -> int:
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--git", default="git")
     parser.add_argument("--host", default=None, help="the host origin names; the fixture's own by default")
+    parser.add_argument("--worktree", default=None, metavar="BRANCH", help="also add the author's worktree on the pull request, on this local branch")
     options = parser.parse_args()
     if not options.root.is_absolute():
         print("MAKE_FAILED:--root must be an absolute path")
@@ -112,7 +128,7 @@ def main() -> int:
         print(f"MAKE_FAILED:{options.root} is already there; it is not removed or reused")
         return 1
     try:
-        lines = make(options.fixture, options.root, options.git, options.host)
+        lines = make(options.fixture, options.root, options.git, options.host, options.worktree)
     except (failed, OSError, KeyError, ValueError) as error:
         print(f"MAKE_FAILED:{error}")
         return 1

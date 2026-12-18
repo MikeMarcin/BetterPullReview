@@ -7,6 +7,7 @@
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
 #include "bpr/qt/finding_queue_view.hpp"
@@ -417,6 +418,8 @@ namespace bpr::qt {
 			PublishedFiles.insert(PublishedFiles.begin() + static_cast<std::ptrdiff_t>(std::min(position, PublishedFiles.size())), file);
 		}
 		if (LocalDraftShown) {
+			// [[BPR-2684]]. Which of the worktree's files the pull request lists.
+			settle_file_progress();
 			return;
 		}
 		// [[BPR-2180]]. The rows on screen are a first read's reported files:
@@ -456,6 +459,8 @@ namespace bpr::qt {
 		if (!ApplyingLocalRows) {
 			PublishedFiles = aFiles;
 			if (LocalDraftShown) {
+				// [[BPR-2684]]. Which of the worktree's files the pull request lists.
+				settle_file_progress();
 				return;
 			}
 			// [[BPR-2180]]. A first read's reported files stay until the review
@@ -740,15 +745,27 @@ namespace bpr::qt {
 	void workbench_window::publish(
 		const application::file_receipt_action_projection& aProjection)
 	{
-		Receipt = aProjection;
+		HeldReceipt = aProjection;
 		if (ReviewEditor != nullptr) {
 			ReviewEditor->present(aProjection.Receipt);
 		}
 		ReceiptFailure.reset();
 		LedgerUnavailable = false;
 		++Statistics.ReceiptUpdates;
-		update_receipt_actions();
-		consider_mark_read_when_fully_seen();
+		if (LocalDraftShown) {
+			// [[BPR-2684]]. In a worktree the steps take this receipt only
+			// when it is the file in front's; the comparison there is the
+			// worktree's, so being scrolled through marks nothing read. A
+			// receipt of another file (the pull request's own selection,
+			// read again) replaced the one asked for: it is asked for again.
+			ProgressAskAgain = ProgressAskedFor.has_value() && worktree_progress_file() != std::optional{ aProjection.Receipt.File };
+			settle_file_progress();
+			update_receipt_actions();
+		} else {
+			Receipt = HeldReceipt;
+			update_receipt_actions();
+			consider_mark_read_when_fully_seen();
+		}
 		update_status_text();
 		announce_update();
 	}
@@ -769,8 +786,14 @@ namespace bpr::qt {
 	void workbench_window::clear_review_ledger(const bool aUnavailable)
 	{
 		Receipt.reset();
+		HeldReceipt.reset();
 		ReceiptFailure.reset();
 		LedgerUnavailable = aUnavailable;
+		if (LocalDraftShown) {
+			// [[BPR-2684]]. The worktree's file is asked for again.
+			ProgressAskAgain = true;
+			settle_file_progress();
+		}
 		update_receipt_actions();
 		update_status_text();
 		announce_update();
@@ -1744,6 +1767,24 @@ namespace bpr::qt {
 
 	void workbench_window::publish(const application::overview_receipt_update& aUpdate)
 	{
+		if (LocalDraftShown) {
+			// [[BPR-2684]]. The rows are the pull request's: its overview,
+			// waiting behind the draft, takes them, and the worktree's files
+			// wear them by path only while its progress is kept here. They
+			// were written straight over the draft's own rows before.
+			if (OverviewBehindDraft) {
+				for (const auto& row : aUpdate.Rows) {
+					if (const auto found = std::ranges::find(OverviewBehindDraft->Files, row.Path, &application::overview_file_row::Path); found != OverviewBehindDraft->Files.end()) {
+						*found = row;
+					}
+				}
+				OverviewBehindDraft->Progress  = aUpdate.Progress;
+				OverviewBehindDraft->Entry     = aUpdate.Entry;
+				OverviewBehindDraft->EntryPath = aUpdate.EntryPath;
+				present_local_overview();
+			}
+			return;
+		}
 		if (OverviewPage == nullptr || !PresentedOverview.has_value()) {
 			return;
 		}
@@ -1774,6 +1815,8 @@ namespace bpr::qt {
 		// While a local draft shows, a pull request's overview waits behind it.
 		if (LocalDraftShown && !ApplyingLocalRows) {
 			OverviewBehindDraft = aProjection;
+			// [[BPR-2684]]. Its files' marks show on the worktree's files.
+			present_local_overview();
 			return;
 		}
 		const auto unchanged = PresentedOverview.has_value() && *PresentedOverview == aProjection;

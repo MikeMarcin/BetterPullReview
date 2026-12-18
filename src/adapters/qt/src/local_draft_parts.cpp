@@ -908,8 +908,10 @@ namespace bpr::qt {
 		if (target == nullptr) {
 			return title;
 		}
-		if (Projection.Draft && Projection.Draft->Association) {
-			return QStringLiteral("%1  #%2 %3").arg(repository_text(target->Target.Repository)).arg(Projection.Draft->Association->Number).arg(title);
+		// [[BPR-2684]]. A draft on GitHub is named as its pull request, by the
+		// number of its association or of the publication that linked it.
+		if (const auto number = Projection.Draft ? core::draft_pull_request_number(*Projection.Draft) : std::uint64_t{ 0U }; number != 0U) {
+			return QStringLiteral("%1  #%2 %3").arg(repository_text(target->Target.Repository)).arg(number).arg(title);
 		}
 		return QStringLiteral("%1  %2").arg(repository_text(target->Target.Repository), title);
 	}
