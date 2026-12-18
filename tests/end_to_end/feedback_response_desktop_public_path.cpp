@@ -880,6 +880,20 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 				   && !headSays.contains(QStringLiteral("fetches nothing")),
 			   "the head says what the press will do: " + headSays.toStdString());
 		capture(window, QStringLiteral("feedback-behind"));
+		// The looks: held where the owner judges it, with the same real run.
+		const auto hold = [&] {
+			if (aArgc == 8) {
+				return EXIT_SUCCESS;
+			}
+			auto pump = QTimer{ };
+			QObject::connect(&pump, &QTimer::timeout, &window, [&s] { s.Lanes.drain(); });
+			pump.start(16);
+			std::cout << "ATTENDED_RESPONSE_" << aLook << std::endl;
+			return QApplication::exec();
+		};
+		if (aLook == "behind") {
+			return hold();
+		}
 		window.feedback_implement_button()->click();
 		settle(s.Lanes);
 		expect(s.Runs.size() == runsBefore && window.feedback_stage_shown() == core::feedback_stage::proposal, "a press of the waiting Implement starts nothing");
@@ -955,8 +969,9 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 												 << " stage=" << static_cast<int>(window.feedback_stage_shown()) << " words=" << window.feedback_product_label()->text().toStdString() << '\n'; });
 		const auto said = window.feedback_product_label()->text();
 		expect(said.startsWith(QStringLiteral("The run changed no file and made no commit.")), "the report says plainly that nothing changed: " + said.toStdString());
-		const auto* const claim = window.findChild<QLabel*>(QStringLiteral("localChangeClaim"));
-		expect(claim != nullptr && claim->isVisibleTo(&window) && claim->text().contains(QStringLiteral("the lines the reviewers name are not in this checkout")), "with the agent's own reason under it");
+		const auto claims = window.findChildren<QLabel*>(QStringLiteral("localChangeClaim"));
+		expect(std::ranges::any_of(claims, [&window](const QLabel* const aClaim) { return aClaim->isVisibleTo(&window) && aClaim->text().contains(QStringLiteral("the lines the reviewers name are not in this checkout")); }),
+			   "with the agent's own reason under it");
 		expect(said.count(QStringLiteral("Fixture agent said nothing of this item.")) >= 1, "and each item the run was asked: " + said.toStdString());
 		expect(!changes->banner()->text().contains(QStringLiteral("Push refused")) && github.head() == ahead && github.Calls.empty(), "no push was tried and none is said to have been refused");
 		expect(trimmed(git->output(worktree, { "status", "--porcelain" }, scratch)).empty() && trimmed(git->output(worktree, { "rev-parse", "HEAD" }, scratch)) == ahead, "the worktree holds no change and no commit of the run");
@@ -968,6 +983,9 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		expect(transcript.contains(QStringLiteral("What BetterPullReview found after the run")) && transcript.contains(QStringLiteral("The run changed no file and made no commit.")),
 			   "and the session says what was found after it: " + transcript.toStdString());
 		capture(window, QStringLiteral("feedback-behind-no-change"));
+		if (aLook == "no-change") {
+			return hold();
+		}
 		return EXIT_SUCCESS;
 	}
 	if (aCase == interruption::from_home) {
@@ -1352,12 +1370,15 @@ try {
 			return EXIT_FAILURE;
 		}
 		const auto look = std::string_view{ aArgv[6] };
-		if (look != "refused" && look != "published" && look != "plan" && look != "replies" && look != "raised-proposal" && look != "raised-result") {
+		// [[BPR-2664]]. `behind`: the pull request moved ahead, before any
+		// press. `no-change`: after Fetch and Update, a fix run that changed nothing.
+		if (look != "refused" && look != "published" && look != "plan" && look != "replies" && look != "raised-proposal" && look != "raised-result" && look != "behind" && look != "no-change") {
 			return EXIT_FAILURE;
 		}
-		const auto result = course(aArgc, aArgv, look == "raised-proposal" ? interruption::raised_proposal : look == "raised-result" ? interruption::raised_result
-																																	 : interruption::unchanged,
-								   look);
+		const auto scenario = look == "behind" || look == "no-change" ? interruption::behind : look == "raised-proposal" ? interruption::raised_proposal
+			: look == "raised-result"                                                                                    ? interruption::raised_result
+																														 : interruption::unchanged;
+		const auto result   = course(aArgc, aArgv, scenario, look);
 		if (result == EXIT_SUCCESS && aArgc == 8) {
 			std::cout << "ATTENDED_RESPONSE_" << look << std::endl;
 		}
