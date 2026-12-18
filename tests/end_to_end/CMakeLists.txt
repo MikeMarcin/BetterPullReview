@@ -5949,6 +5949,23 @@ if(TARGET Git::Git)
     endif()
     target_link_libraries(test_feedback_implement_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
     target_include_directories(test_feedback_implement_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    # [[BPR-2688]]. The looks' check presses Quit's key through
+    # QWindowSystemInterface, as a platform plugin delivers it, so the shortcut
+    # map sees it as it would from the keyboard. Only QtGui's one versioned
+    # header directory is taken.
+    if(APPLE)
+        file(GLOB bpr_feedback_implement_qtgui_private LIST_DIRECTORIES true
+            "${Qt6Gui_DIR}/../../QtGui.framework/Headers/[0-9]*.[0-9]*.[0-9]*")
+    else()
+        file(GLOB bpr_feedback_implement_qtgui_private LIST_DIRECTORIES true
+            "${Qt6Gui_DIR}/../../../include/QtGui/[0-9]*.[0-9]*.[0-9]*")
+    endif()
+    list(LENGTH bpr_feedback_implement_qtgui_private bpr_feedback_implement_qtgui_private_count)
+    if(NOT bpr_feedback_implement_qtgui_private_count EQUAL 1)
+        message(FATAL_ERROR "Expected one versioned QtGui private header directory, found: ${bpr_feedback_implement_qtgui_private}")
+    endif()
+    target_include_directories(test_feedback_implement_desktop_public_path SYSTEM PRIVATE
+        "${bpr_feedback_implement_qtgui_private}" "${bpr_feedback_implement_qtgui_private}/QtGui")
     target_compile_features(test_feedback_implement_desktop_public_path PRIVATE cxx_std_23)
     bpr_enable_hardening(test_feedback_implement_desktop_public_path)
     if(WIN32)
@@ -5968,7 +5985,7 @@ if(TARGET Git::Git)
             COMMAND test_feedback_implement_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>" --attended-response "${look}" --check)
         set_tests_properties(application_feedback_implement_look_${look} PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-            PASS_REGULAR_EXPRESSION "ATTENDED_IMPLEMENT_${look}"
+            PASS_REGULAR_EXPRESSION "QUIT_FROM_FIELDS [0-9]+.*ATTENDED_IMPLEMENT_${look}"
             TIMEOUT 240)
     endforeach()
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
