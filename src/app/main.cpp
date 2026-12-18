@@ -9503,8 +9503,12 @@ namespace {
 	// front for the person. Nothing leaves the machine.
 	// With BPR_ATTENDED_TOUR_UPDATE set, a check then makes the update the
 	// person is asked to make, through the same buttons: Keep on stop 2, Drop
-	// stop 3, Publish update. It prints ATTENDED_TOUR_UPDATE_PUBLISHED when the
-	// tour reads Published again.
+	// stop 3 (its question answered Remove, [[BPR-2679]]), Publish update. It
+	// prints ATTENDED_TOUR_UPDATE_PUBLISHED when the tour reads Published again.
+	// [[BPR-2679]]. With BPR_ATTENDED_TOUR_UPDATE=fix the check takes the
+	// agent's way instead: Fix 2 stops with the Fixture agent, Accept all 2
+	// once its proposal waits, Publish update; it prints
+	// ATTENDED_TOUR_FIX_PUBLISHED when the tour of three stops reads Published.
 	void schedule_attended_tour_moved_look(bpr::app::github_application& aApplication, std::shared_ptr<bpr::app::detail::review_submission_fixture_state> aServer)
 	{
 		struct stop_text
@@ -9662,6 +9666,24 @@ namespace {
 			if (*step == rehearsal - 1) {
 				return;
 			}
+			// [[BPR-2679]]. The agent's way keeps all three stops; by hand, stop 3 is dropped.
+			const auto fixing = qEnvironmentVariable("BPR_ATTENDED_TOUR_UPDATE") == QStringLiteral("fix");
+			const auto kept   = fixing ? std::size_t{ 3U } : std::size_t{ 2U };
+			if (*step == rehearsal && fixing) {
+				if (auto* const fix = button("tourMovedFix"); fix != nullptr && fix->isVisibleTo(editor) && fix->isEnabled()) {
+					fix->click();
+					++*step;
+				}
+				return;
+			}
+			if (*step == rehearsal + 1 && fixing) {
+				// The Fixture agent's proposal for both stops, accepted as one edit.
+				if (auto* const all = button("tourMovedFixAll"); all != nullptr && all->isVisibleTo(editor) && all->isEnabled() && editor->tour_fix().Proposal && editor->tour_fix().Proposal->Stops.size() == 2U) {
+					all->click();
+					++*step;
+				}
+				return;
+			}
 			if (*step == rehearsal) {
 				if (auto* const keep = choice("tourMovedKeep", 1U); keep != nullptr) {
 					keep->click();
@@ -9670,15 +9692,21 @@ namespace {
 				return;
 			}
 			if (*step == rehearsal + 1) {
-				if (auto* const drop = bpr::core::tour_stop_accepted(draft, draft.Stops[1]) ? choice("tourMovedDrop", 2U) : nullptr; drop != nullptr) {
+				// Drop stop asks first; the check answers Remove.
+				if (auto* const question = editor->remove_question(); question != nullptr) {
+					if (auto* const yes = question->findChild<QAction*>(QStringLiteral("tourStopRemoveYes")); yes != nullptr) {
+						yes->trigger();
+						question->close();
+						++*step;
+					}
+				} else if (auto* const drop = bpr::core::tour_stop_accepted(draft, draft.Stops[1]) ? choice("tourMovedDrop", 2U) : nullptr; drop != nullptr && *ticks % 10 == 0) {
 					drop->click();
-					++*step;
 				}
 				return;
 			}
 			if (*step == rehearsal + 2) {
 				// Publish update…, the title row's own button, once nothing blocks it.
-				if (auto* const update = button("tourHeadUpdate"); draft.Stops.size() == 2U && update != nullptr && update->isEnabled()) {
+				if (auto* const update = button("tourHeadUpdate"); draft.Stops.size() == kept && update != nullptr && update->isEnabled()) {
 					update->click();
 					*ticks = 0;
 					++*step;
@@ -9695,12 +9723,12 @@ namespace {
 				}
 				return;
 			}
-			if (editor->head().State != bpr::core::tour_head_state::published || draft.Stops.size() != 2U) {
+			if (editor->head().State != bpr::core::tour_head_state::published || draft.Stops.size() != kept) {
 				return;
 			}
 			timer->stop();
 			timer->deleteLater();
-			QTextStream{ stdout } << "ATTENDED_TOUR_UPDATE_PUBLISHED\n";
+			QTextStream{ stdout } << (fixing ? "ATTENDED_TOUR_FIX_PUBLISHED\n" : "ATTENDED_TOUR_UPDATE_PUBLISHED\n");
 			QTextStream{ stdout }.flush();
 		});
 		timer->start();

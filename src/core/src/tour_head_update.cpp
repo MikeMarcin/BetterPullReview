@@ -342,7 +342,7 @@ namespace bpr::core {
 		case tour_stop_choice::keep_here:
 			return aPublished ? "Keep this stop on the lines its code moved to. Publishing the update writes it there and links it with its earlier comment, which stays."
 							  : "Keep this stop on the lines its code moved to.";
-		case tour_stop_choice::pick_lines: return "Open the file at the new head. Select the lines this stop should show, then choose Use selected lines.";
+		case tour_stop_choice::pick_lines: return "Opens this stop's file at the new head and asks for its lines there. Cancel leaves the stop as it is.";
 		case tour_stop_choice::drop:
 			return aPublished ? "Take this stop out of the tour. Its comment and discussion stay on GitHub. Undo brings it back."
 							  : "Take this stop out of the tour. Undo brings it back.";

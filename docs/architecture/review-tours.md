@@ -105,7 +105,7 @@ edited as the overview's description is: the pencil hides, the title is a
 wrapping editor that stays whole, nothing else sits on the title row but the
 chat toggle, and **Cancel** (Esc, the text as the editor opened
 on it) and **Save** (Command/Control+Return, the default) sit at the card's
-foot, after Show in code and the trash (**Remove stop**), which removes at once and names Undo, which brings the stop back ([[BPR-2676]]: in the tour's tab every stop has its trash at rest, on its card, beside Accept or the choices a moved pull request left it; the question it asked is gone). **Use selected lines** is a quiet link offered only while the stop is
+foot, after Show in code and the trash (**Remove stop**), which asks before it removes, at the trash itself, and names Undo, which brings the stop back; a Shift-click removes at once, and the trash is red while Shift is held on it ([[BPR-2676]], [[BPR-2679]]: in the tour's tab every stop has its trash at rest, on its card, the first of its actions, before Accept or the choices a moved pull request left it). **Use selected lines** is a quiet link offered only while the stop is
 written. The card's trash and every stop's menu remove that stop; Undo brings
 it back. Readiness reads from the ring: a green tick for Ready, an amber
 number for Editing, a warning on the ring for Needs attention, a dashed ring
@@ -879,6 +879,50 @@ reported by the first read with its address (`staged_publication_result::
 PendingReview`), and the section offers it on GitHub; the application neither
 adopts nor discards it. `published_tour` keeps a stop accepted across the
 "Replaces [original discussion]" note the application itself appends.
+
+### Fixed by the agent or by hand ([[BPR-2679]])
+
+`bpr/core/tour_fix_up.hpp` owns what the notice adds for the stops a push left
+to the author.
+
+**Fix with the agent.** `plan_tour_fix_request` lists the changed and gone
+stops that are the author's to move and words the question; the application
+host sends it as a turn of the whole tour's chat (`request_tour_fix`), so its
+reply, its cost, Stop and a failure are that chat's. A whole-tour answer
+(`bpr.tour-revise.v2`) may carry `move_stops`, decoded into
+`tour_ask_answer::Moves`. `propose_tour_fix` checks each move against the tour
+the agent was shown, the tour now and the pull request's head files, and makes
+a `tour_fix_proposal`: a `tour_stop_fix` for each stop it can place, and an
+unplaced stop with its reason for each it cannot. The proposal is the window's
+transient state, for one head; a further push lets it go. Qt shows it on the
+notice's rows (old place, proposed place, the code there, the explanation
+before and after, Accept and Discard, and Accept all).
+`prepare_tour_fix_accept` is one `restore` for any number of stops; the tab
+dispatches it and then tells the window which stops were decided.
+
+A stop takes a proposed place as `Mapped` with `author_selected`, exactly as
+Use these lines leaves it, so `needs_tour_destination` holds and a published
+stop is published again there. A `tour_source_range` names a comparison, and
+the core never makes one up: the range is built on a `tour_fix_ground`, a file
+some comparison has as its after side at the current head. `tour_fix_grounds`
+reads the ones the tour's own stops hold; `review_tour_host::compared_files`
+adds those the window observed (`observe_comparison`), in memory. An
+unpublished stop with no ground takes the place as its `Destination`; a
+published one is `not_compared` and keeps its choices.
+
+**The trash.** `decide_tour_remove` says whether a press asks (a Shift-click
+does not) and `plan_tour_remove_question` words the question; Qt opens it as a
+menu at the control pressed, Keep active. `tour_remove_hint` words the trash's
+tooltip, and Qt draws it red while Shift is held with the pointer or the
+keyboard on it.
+
+**Picking new lines.** `review_tour_editor::picking_lines` names the stop Pick
+new lines is choosing lines for; the window shows `tour_line_pick_band` over
+the code while it does, with `plan_tour_line_pick`'s words and the host's
+answer to what the selection is as a place in the pull request
+(`set_tour_line_pick_source`). Use retargets the stop as the code's menu does
+and ends the pick, which saves and accepts the stop; Cancel ends it with the
+stop as it was. Either works with the tour's tab not yet back in front.
 
 The complete fixture manual lifecycle and the separately pending operator course
 are recorded in the [tour verification ledger](../verification/RFC-BPR-0039-0043.md)

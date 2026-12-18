@@ -6,6 +6,7 @@
 #include "bpr/application/review_tour_store.hpp"
 #include "bpr/core/review_tour_import.hpp"
 #include "bpr/core/review_tour_revision.hpp"
+#include "bpr/core/tour_fix_up.hpp"
 #include <expected>
 #include <functional>
 #include <memory>
@@ -85,6 +86,12 @@ namespace bpr::application {
 		[[nodiscard]] auto import_roots() const -> std::vector<core::tour_remote_binding>;
 		void               resolve_remote_conflict(std::uint64_t aRevision, bool aUseRemote);
 		void               observe_comparison(const core::diff_semantic_index&, const core::tour_code_destination&, const core::tour_code_destination&);
+		/// \brief [[BPR-2679]]. The files `observe_comparison` has seen as a
+		/// comparison's after side, each with that comparison's identity, the
+		/// latest of a path at a commit kept and the oldest let go past
+		/// `core::maximum_tour_stops`. Held in memory for this host's life;
+		/// `core::propose_tour_fix` places a published stop's new lines in one.
+		[[nodiscard]] auto compared_files() const -> std::vector<core::tour_fix_ground>;
 		void               observe_source(core::tour_code_destination aSource);
 		/// Accepted publication attribution is an observation, never an undoable remote action.
 		void               observe_publication(core::review_tour aPublished);

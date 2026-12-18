@@ -147,6 +147,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -806,6 +807,64 @@ namespace {
 		return found == std::string::npos ? 0 : leading_number(std::string_view{ question }.substr(found + marker.size()));
 	}
 
+	/// [[BPR-2679]]. Fix with the agent: the stops the whole tour's chat is
+	/// asked to place again after a push, as `move_stops` members. The
+	/// question lists each as "- Stop N …: was PATH:A-B; its code changed and
+	/// the comparison found it at PATH:C-D." or "…; its lines are no longer in
+	/// the file." A stop the comparison found goes there; one that is gone
+	/// goes on the line before the lines it had, which the application checks
+	/// against the file as it is now. Empty when the turn asks for no such
+	/// thing.
+	auto tour_fix_moves(const std::string& aRequest) -> std::string
+	{
+		auto turn = aRequest.rfind(R"(this_turn\":)");
+		if (turn == std::string::npos) {
+			turn = aRequest.rfind(R"(this_turn":)");
+		}
+		const auto asked = aRequest.find("Fix the stops the push moved.", turn == std::string::npos ? 0U : turn);
+		if (asked == std::string::npos) {
+			return { };
+		}
+		// A place as the application writes it: "PATH:A" or "PATH:A-B".
+		const auto place = [&aRequest](const std::size_t aFrom, const std::size_t aEnd, const std::string_view aMarker) -> std::optional<std::tuple<std::string, int, int>> {
+			const auto found = aRequest.find(aMarker, aFrom);
+			if (found == std::string::npos || found >= aEnd) {
+				return std::nullopt;
+			}
+			const auto from  = found + aMarker.size();
+			const auto colon = aRequest.find(':', from);
+			if (colon == std::string::npos || colon >= aEnd) {
+				return std::nullopt;
+			}
+			const auto rest  = std::string_view{ aRequest }.substr(colon + 1U);
+			const auto first = leading_number(rest);
+			auto       last  = first;
+			if (const auto digits = rest.find_first_not_of("0123456789"); digits != std::string_view::npos && rest[digits] == '-') {
+				last = leading_number(rest.substr(digits + 1U));
+			}
+			return first > 0 && last >= first ? std::optional{ std::tuple{ aRequest.substr(from, colon - from), first, last } } : std::nullopt;
+		};
+		const auto marker = std::string_view{ "- Stop " };
+		auto       result = std::string{ };
+		for (auto item = aRequest.find(marker, asked); item != std::string::npos && item - asked < 16U * 1024U;) {
+			const auto next   = aRequest.find(marker, item + marker.size());
+			const auto end    = std::min(next == std::string::npos ? aRequest.size() : next, item + 1024U);
+			const auto number = leading_number(std::string_view{ aRequest }.substr(item + marker.size()));
+			const auto was    = place(item, end, ": was ");
+			const auto found  = place(item, end, "the comparison found it at ");
+			if (number > 0 && (was || found)) {
+				// Gone: the line before where it stood, or its first line.
+				const auto before               = was ? std::tuple{ std::get<0>(*was), std::max(std::get<1>(*was) - 1, 1), std::max(std::get<1>(*was) - 1, 1) } : std::tuple{ std::string{ }, 0, 0 };
+				const auto& [path, first, last] = found ? *found : before;
+				result += std::string{ result.empty() ? "" : "," } + R"({"stop":)" + std::to_string(number) + R"(,"path":")" + path + R"(","first_line":)" + std::to_string(first) + R"(,"last_line":)" + std::to_string(last)
+					+ (found ? R"(,"explanation":"Fixture fix: this stop's code moved in the push and one of its values changed; these are the lines it is on now."})"
+							 : R"(,"explanation":"Fixture fix: the line this stop was on was removed in the push; this is the line before it, which now ends the block."})");
+			}
+			item = next;
+		}
+		return result;
+	}
+
 	/// A review: the review skill asks every turn for findings it finds; only
 	/// a review is answered with them.
 	auto reviews(const std::string& aRequest) -> bool
@@ -1301,6 +1360,13 @@ namespace {
 		// an update of a stop (Enhance, or Update this stop from this chat)
 		// proposes a new explanation for it in its chat.
 		if (holds(aRequest, "bpr.tour-revise.v2")) {
+			// [[BPR-2679]]. Fix with the agent, pressed in the notice a moved
+			// pull request brings: a new place for each stop asked about, so a
+			// look and a course see the proposal and its choices.
+			if (const auto moves = tour_fix_moves(aRequest); !moves.empty()) {
+				return R"({"schema":"bpr.tour-revise.v2","reply":"Fixture agent: I found where these stops' code is at the new head and propose their new lines. Nothing changes until you accept; nothing was spent.","stops":[],"stop_texts":[],"remove_stops":[],"merge_stops":[],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false,"move_stops":[)"
+					+ moves + "]}";
+			}
 			const auto dropped   = tour_dropped_stop(aRequest);
 			const auto rewritten = tour_rewritten_stop(aRequest);
 			if (dropped > 0 || rewritten > 0) {

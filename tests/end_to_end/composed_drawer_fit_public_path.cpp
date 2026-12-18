@@ -1897,10 +1897,27 @@ auto main(int argc, char** argv) -> int
 		wait([&] { return editor->stop_view().Mode == core::tour_stop_view_mode::edit && shows(editor->stop_body()) && shows(editor->stop_remove_button()); }, "the pencil opens the stop's fields");
 		run.Shown = editor->stop_body();
 		run.judge_tab("tour-tab-stop-editing");
-		// [[BPR-2676]]. Remove stop removes at once and asks nothing; Undo
-		// brings the stop back.
+		// [[BPR-2679]]. Remove stop asks at the trash, and removes when the
+		// author says so; Undo brings the stop back.
 		editor->stop_remove_button()->click();
-		wait([&] { return editor->shown().Draft->Stops.size() == 1U; }, "Remove stop removes at once");
+		wait([&] { return editor->remove_question() != nullptr && editor->remove_question()->isVisible(); }, "Remove stop asks first");
+		expect(editor->shown().Draft->Stops.size() == 2U, "nothing is removed while it asks");
+		{
+			auto* const question = editor->remove_question();
+			auto* const yes      = question->findChild<QAction*>(QStringLiteral("tourStopRemoveYes"));
+			expect(yes != nullptr && yes->isEnabled(), "the question offers Remove stop");
+			if (yes != nullptr) {
+				yes->trigger();
+			}
+			question->close();
+		}
+		wait([&] { return editor->shown().Draft->Stops.size() == 1U; }, "Remove stop removes once the author says so");
+		// A platform gives the keyboard back to the window when a menu
+		// closes. The offscreen one made the menu the active window and
+		// names no other after it (the Cocoa row needs none of this), so
+		// the course does what the platform would.
+		window->activateWindow();
+		wait([&] { return QApplication::activeWindow() == window; }, "the window has the keyboard again after the question");
 		run.Shown = nullptr;
 		run.judge_tab("tour-tab-stop-removed");
 		editor->findChild<QAction*>(QStringLiteral("tourUndo"))->trigger();

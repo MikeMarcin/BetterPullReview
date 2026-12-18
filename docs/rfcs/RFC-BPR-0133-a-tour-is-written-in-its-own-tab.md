@@ -301,6 +301,16 @@ longer side by side at that moment.
 offers "Use these lines for stop 3" while that stop is being edited in the
 tab, and the stop's card says which lines it has.
 
+Owner amendment (2026-12-18, [[BPR-2679]]). **Pick new lines**, which a moved
+pull request offers on a stop, is a mode the window says it is in. The owner,
+of landing on the code with the one sentence that said what to do left on the
+tab behind it: "no guidance on what to do". While a stop's new lines are
+picked, a band stands between the document tabs and the code: the stop, where
+it was, what to do, what is selected, **Use these lines for stop N** and
+**Cancel**. Use returns to the tour's tab with the stop on its new lines,
+saved and accepted; Cancel returns with the stop as it was. The context
+menu's entry is unchanged and does the same as the band's Use.
+
 ### What happens to what exists
 
 - **Drafts** are not migrated: the store, its records and their owner
