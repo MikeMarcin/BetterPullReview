@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2687"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Stop edit row: Pick new lines in More only, one control row, remove link options",
+  "created": "2026-12-18T20:53:52.785820+00:00",
+  "base": "78103c1881e35536473265bd41b2013913fda701"
+}

@@ -109,3 +109,9 @@ One question, Accept or Reject, in a session of its own.
   `ATTENDED_TOUR_MOVED_SHOWN` with the Fixture agent and started no real
   agent. The question's still is `qt_tour_stop_acceptance_card --render` at
   the same commit; its reference is the owner's screenshot.
+
+## Owner verdict
+
+Attended session `1d372b28e8fc3fc3be89064a8418e9c9` (state `~/.mask/attended-review/owner-review-20261218-bpr2686-pick-lines-menu-v001`), handed back 2026-12-18. Host stopped; frozen root removed.
+
+- `BPR-2686-pick-lines-edit-menu`: rejected. "I would just put it in the ... menu alone i dont think the text needs to draw there. I also think we can probably collapse this to 1 row of controls at that point and gain some screen space back. I also dont know how to use or what these link options would even do anymore so they should probably just be removed." The attached screenshot shows the More menu's "Link selected lines" and "Unlink the chosen linked code". Follow-up: BPR-2687.
