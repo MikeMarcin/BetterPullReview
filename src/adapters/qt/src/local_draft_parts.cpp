@@ -304,6 +304,20 @@ namespace bpr::qt {
 		// float over the text as the pane's Find does.
 		Editor->set_line_numbers({ }, { });
 		EditFind = new editor_find{ *Editor, *EditPage, QStringLiteral("file") };
+		// [[BPR-2675]]. The owner, 2026-12-18: "any change to the file seems
+		// to break syntax highlighting for changed lines." The editor carries
+		// a line's colours across an edit at once; once typing pauses, the
+		// edited text is classified again, through the host, and adopted only
+		// while it is still the text shown.
+		EditSyntaxPause = new QTimer{ this };
+		EditSyntaxPause->setObjectName(QStringLiteral("localDraftEditSyntaxPause"));
+		EditSyntaxPause->setSingleShot(true);
+		EditSyntaxPause->setInterval(edit_syntax_pause_ms);
+		connect(EditSyntaxPause, &QTimer::timeout, this, [this] {
+			if (EditSyntaxDispatch && !EditPath.empty() && !Editor->read_only()) {
+				EditSyntaxDispatch(EditPath, Editor->text());
+			}
+		});
 		EditPage->hide();
 
 		// The Notes tab's page. RFC-BPR-0127 ([[BPR-2161]]): its notes are
@@ -640,11 +654,18 @@ namespace bpr::qt {
 
 	void local_draft_parts::adopt_edit_syntax(const std::string& aDocument, application::shared_token_spans aSpans)
 	{
-		if (!aSpans || EditDirty || edit_document() != aDocument) {
+		// [[BPR-2675]]. Before, only the text read from disk was coloured, so
+		// a line edited stayed plain until it was saved.
+		if (!aSpans || EditPath.empty() || Editor->text() != aDocument) {
 			return;
 		}
-		const auto classified = classify_text_lines(std::span{ EditRead }, std::move(aSpans));
+		const auto classified = classify_text_lines(std::span{ reinterpret_cast<const std::uint8_t*>(aDocument.data()), aDocument.size() }, std::move(aSpans));
 		Editor->set_syntax(suggestion_syntax_lines(classified, aDocument, SyntaxColors));
+	}
+
+	void local_draft_parts::set_edit_syntax_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch)
+	{
+		EditSyntaxDispatch = std::move(aDispatch);
 	}
 
 	void local_draft_parts::adopt_appearance(const appearance_profile& aProfile)
@@ -1293,6 +1314,7 @@ namespace bpr::qt {
 			Editor->set_read_only(false);
 			Editor->set_text(std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() });
 			Editor->Changed = [this] {
+				EditSyntaxPause->start();
 				const auto text = Editor->text();
 				EditDirty       = std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() } != text;
 				present_edit();

@@ -610,7 +610,9 @@ Word, Escape to close. **Find and Replace** (Option-Cmd-F; Ctrl+H on Windows
 and Linux), or the chevron on the bar, adds the replacement with **Replace**
 and **Replace All**; each is one step of the editor's undo, and nothing is
 written until Save. A file that cannot be edited can be found in and not
-replaced in. Regular expressions are not offered there.
+replaced in. Regular expressions are not offered there. Syntax colours
+follow edits ([[BPR-2675]]): a line typed in or replaced keeps its colours at
+once, and the edited text is classified again once typing pauses.
 
 The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
 the first look on 2026-12-15: "And why does this feedback document table

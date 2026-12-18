@@ -656,7 +656,10 @@ namespace {
 		settle();
 		const auto edited = std::string{ "/* note\r\n   still */\r\nint f()\r\n{\r\n\treturn g(1);x\r\n}\r\n" };
 		expect(asked.size() == 3U && asked[2].Side == qt::suggestion_syntax_side::proposed && asked[2].Document == edited, "the edited file asked for after the edit");
-		expect(!span_painted(*editor, 4U, 9U, flow), "a changed line drops colours that no longer describe it");
+		// [[BPR-2675]]. The owner: "any change to the file seems to break
+		// syntax highlighting for changed lines." What the edit left alone
+		// keeps its colours until the next classification arrives.
+		expect(span_painted(*editor, 4U, 9U, flow) && pixels_near(*editor, number) > 0, "a changed line keeps its colours, carried across the edit");
 		expect(preview->toPlainText() == QStringLiteral("@@ -3,4 +3,4 @@\n  int f()\n  {\n- \treturn g(1);\n+ \treturn g(1);x\n  }"), "one change in context");
 		expect(word_painted(*preview, QStringLiteral("return"), flow), "the removed row is coloured from the original's classification at once");
 		const auto base    = preview->palette().color(QPalette::Base);
