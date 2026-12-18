@@ -5053,8 +5053,32 @@ function(bpr_verify_app_source_tree app_source_root)
     # and the staged publication's requests, order, journal, grant, provider,
     # credential and transport are unchanged; the other two digests are
     # unchanged.
+    # [[BPR-2680]] reseal over BPR-2679. This one adds a write, reviewed here.
+    # review_submission_workflow.cpp keeps the account's own pending review
+    # that the staged session's first read reported, with what it holds
+    # (staged_publication_result::Leftover), and builds its banner and
+    # Discard's question from the core's words (decide_leftover_review,
+    # plan_leftover_discard_question). On the banner's Submit or confirmed
+    # Discard it asks review_submission_application_host::
+    # settle_leftover_review for that review only (settle_leftover): the
+    # same admission check as Publish, a publication grant issued by the same
+    # factory for the same previewed plan and consumed by the host, one
+    # serialized operation, one terminal. On that terminal it asks the core
+    # (decide_leftover_outcome) and, when the previewed plan is still the
+    # tour's, sends that plan through the unchanged publish path with a new
+    # grant (send_publication, the tail dispatch already ran). The session
+    # sends one request of the existing closed catalog (submit_comment with
+    # the review's own summary, or discard_pending) after reading that the
+    # review is still the one shown; no journal row, provider, credential or
+    # transport changes. window_tours.cpp routes the two new editor actions
+    # to the workflow. Tests-on only: review_submission_fixture serves the
+    # pending review, its comments, its submit and its deletion, and
+    # main.cpp gains --attended-tour-leftover-look on tour-moved-v1
+    # (ATTENDED_TOUR_LEFTOVER_SHOWN; with BPR_ATTENDED_TOUR_LEFTOVER set to
+    # discard or submit a check takes that way through the banner's buttons).
+    # The other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "619268e53c5567ecc8b950f79145a00a83353ddd191d99164f625304ef0c3ea0"
+        "abac209251773c35e14be73b8389591e1bb33ff985009924922fc64ca71eed5d"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

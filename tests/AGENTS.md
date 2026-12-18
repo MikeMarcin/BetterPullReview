@@ -62,7 +62,13 @@ Tests are direct evidence, not naming evidence.
   the tour's comments; `rehearse` does all of that alone with stand-in
   comments and always closes what it opened, and `open`, `push`, `check` and
   `close` stand around the author publishing and updating a tour from a
-  `freeze --live` build.
+  `freeze --live` build. `tests/end_to_end/tour_leftover_live_course.py`
+  ([[BPR-2680]]) is by hand and opt-in too: it opens the same kind of pull
+  request, leaves the active account a pending review through `gh`, runs
+  `live_second_account_course --course tour-update` offscreen with
+  `BPR_LIVE_TOUR_LEFTOVER` set to `discard` or `submit`, reads GitHub back,
+  and always closes the pull request, deletes its branch and deletes any
+  review it left pending.
 - A scratch root in the system temporary directory is made by the test at a
   random name, only if nothing is at that name, owner-private, and removed
   only by the test that made it: `mkdtemp`, `QTemporaryDir`, the SQLite

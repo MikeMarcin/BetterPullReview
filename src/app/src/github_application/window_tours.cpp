@@ -4008,6 +4008,10 @@ namespace bpr::app {
 		case qt::tour_editor_action::resume_publication:
 		case qt::tour_editor_action::reconcile_publication:
 		case qt::tour_editor_action::stop_publication:
+		// [[BPR-2680]]. The unsent review in the tour's way, submitted or
+		// discarded by the publication's own host.
+		case qt::tour_editor_action::submit_pending_review:
+		case qt::tour_editor_action::discard_pending_review:
 			if (TourPublication) {
 				TourPublication->dispatch(aAction);
 			}

@@ -1372,6 +1372,16 @@ bpr_enable_warnings(test_tour_head_update)
 bpr_add_network_isolated_test(NAME core_tour_head_update COMMAND test_tour_head_update)
 set_tests_properties(core_tour_head_update PROPERTIES PASS_REGULAR_EXPRESSION "tour-head-update:pass")
 
+# [[BPR-2680]]. A review left unsent on GitHub that keeps a tour from being
+# published: what the banner says to do and offers, what Discard asks first
+# and what follows each answer.
+bpr_add_executable(test_tour_leftover_review tour_leftover_review_tests.cpp)
+target_link_libraries(test_tour_leftover_review PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_tour_leftover_review)
+bpr_enable_warnings(test_tour_leftover_review)
+bpr_add_network_isolated_test(NAME core_tour_leftover_review COMMAND test_tour_leftover_review)
+set_tests_properties(core_tour_leftover_review PROPERTIES PASS_REGULAR_EXPRESSION "tour-leftover-review:pass")
+
 # [[BPR-2679]]. Fixing a moved tour by the agent or by hand: what the agent
 # is asked, the proposal its answer makes and the edit an Accept is, the
 # question a remove asks, and the words of picking a stop's new lines.

@@ -697,7 +697,11 @@ namespace bpr::adapters::github::detail {
 			}
 		} else {
 			if (body.empty()) {
-				if (aRequest.Body.empty()) {
+				// [[BPR-2680]]. A submit alone may carry no summary: GitHub
+				// takes `"body":""` with COMMENT for a pending review that
+				// holds a comment, and keeps it a review without a summary
+				// (MikeMarcin/BPR-Test#271). Every other body is text.
+				if (aRequest.Body.empty() && aRequest.Operation != staged_operation::submit_comment) {
 					return failed(review_mutation_contract_failure::invalid_request);
 				}
 				const staged_body_json value{ aRequest.Body, aRequest.Operation == staged_operation::submit_comment ? std::optional<std::string>{ "COMMENT" } : std::nullopt };
@@ -715,7 +719,7 @@ namespace bpr::adapters::github::detail {
 		return review_mutation_wire_request{ .Semantic = aRequest, .Server = target.ServerContract, .Operation = operation, .Method = exchange->Method, .Path = std::move(path), .Headers = std::move(headers), .Body = std::move(body) };
 	}
 
-	auto parse_staged_review_response(const review_mutation_wire_response& aResponse, const application::staged_review_request& aExpected) -> review_mutation_parse_result<application::staged_review_observation>
+	auto parse_staged_review_response(const review_mutation_wire_response& aResponse, const application::staged_review_request& aExpected, const bool aAnyCommit) -> review_mutation_parse_result<application::staged_review_observation>
 	{
 		const auto wire = compile_staged_review_request(aExpected);
 		if (!wire) {
@@ -835,7 +839,7 @@ namespace bpr::adapters::github::detail {
 				return failed(review_mutation_contract_failure::malformed_response);
 			}
 			for (const auto& object : *objects) {
-				auto value = staged_comment_entity(object, aExpected, aExpected.Operation != staged_operation::list_comments);
+				auto value = staged_comment_entity(object, aExpected, aExpected.Operation != staged_operation::list_comments, aAnyCommit && aExpected.Operation == staged_operation::list_comments);
 				if (!value || std::ranges::any_of(result.Comments, [&](const auto& aComment) { return aComment.Id == value->Id || aComment.NodeId == value->NodeId; })) {
 					return failed(review_mutation_contract_failure::identity_mismatch);
 				}

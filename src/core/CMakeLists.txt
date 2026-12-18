@@ -218,6 +218,7 @@ add_library(
         src/tour_publication_head.cpp
         src/tour_fix_up.cpp
         src/tour_head_update.cpp
+        src/tour_leftover_review.cpp
         src/tour_stop_acceptance.cpp
         src/tour_agent_session.cpp
         src/skill_delivery.cpp
