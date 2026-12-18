@@ -7,7 +7,7 @@ rfcs: ["RFC-BPR-0114"]
 depends_on: ["BPR-2677"]
 priority: "P1"
 platforms: ["mac","linux","win"]
-metadata: {"reservation":"docs/issues/_reservations/BPR-2678--BPR-2681--9653d27cad5e.json","frontend_design":"frontend-design:frontend-design loaded before any word was changed","renders":"/Users/jaeger/bpr-2678-renders","attended":{"lifecycle":"recorded in the commit that prepares the look; no verdict yet"}}
+metadata: {"reservation":"docs/issues/_reservations/BPR-2678--BPR-2681--9653d27cad5e.json","frontend_design":"frontend-design:frontend-design loaded before any word was changed","renders":"/Users/jaeger/bpr-2678-renders","attended":{"session":"6473b8477e5383cb4ffa41397ab7650a","state":"/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2678-author-source-words-v001","lifecycle":"checked, initialized, prepared, two questions ready; not served; no verdict yet","frozen_root":"/Users/jaeger/bpr-2678-author-source-words-v001.q8ud4hgf","frozen_commit":"9103e0d79cbc"}}
 acceptance: [{"criterion": "AC1: the core writes card C's second line, without its commits, after the sentence of a diff behind its branch or worktree and of GitHub ahead; the detail keeps the commits", "outcome": "pass", "revision": "this card's commit", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^core_author_source$'", "detail": "Passes. Behind its branch: \"This diff is behind your branch. Your branch has moved since this diff was captured.\" Behind its worktree: \"This diff is behind your worktree. Your worktree has changed since this diff was captured.\" GitHub ahead, counted or not: \"GitHub has 3 commits your branch does not. Your branch is behind GitHub's.\" No sentence names a commit; the details are unchanged. Diverged, a full draft and a file with uncommitted changes keep their words."}}, {"criterion": "AC2: in the window the row keeps A's look (mark, amber ground, one push button) and its words wrap inside it", "outcome": "pass", "revision": "this card's commit", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^(qt_local_draft_window|qt_local_draft_window_native_look|qt_local_draft_window_source_notice_native_look)$'", "detail": "All three pass with the new words, the commits still the tooltip and accessible description, and every control whole."}}, {"criterion": "AC3: end to end the behind and GitHub-ahead looks say the new words and their buttons still remove the row", "outcome": "pass", "revision": "this card's commit", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^application_author_source_(desktop_public_path|look_current|look_behind|look_github-ahead)$'", "detail": "All four pass. The course's off-screen renders show the two sentences wrapping to two lines inside the one row, with Refresh and Fetch and Update beside them."}}, {"criterion": "AC4: the format and documentation gates pass", "outcome": "pass", "revision": "this card's commit", "evidence": {"kind": "command", "command": "cmake --build --preset dev --target coding-format-check; PYTHONPATH=<main checkout>/.agents/skills/implement-rfc/scripts python3 scripts/verify_documentation.py --root .", "detail": "Formatting check passed (clang-format 22.1.8, 2842 files). DOCUMENTATION_OK."}}]
 ---
 
@@ -59,6 +59,25 @@ At this card's commit, built with the dev preset through the jobserver:
 `ctest --preset dev -R '^(core_author_source|qt_local_draft_window.*|application_author_source_.*)$'`,
 8 of 8 pass. Format and documentation gates pass. The course's renders are
 copied to `/Users/jaeger/bpr-2678-renders/now`.
+
+## Attended look
+
+- Session `6473b8477e5383cb4ffa41397ab7650a`, a new short session in
+  `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2678-author-source-words-v001`
+  (manifest version 3, built by `/Users/jaeger/bpr-2678-renders/build_manifest.py`).
+  Two Accept/Reject questions: `words-1-behind` and `words-2-github-ahead`.
+  Each note carries the session line. Checked, initialized, prepared; both
+  marked ready with their launcher's own `--check` as evidence. Not served; no
+  verdict yet.
+- Frozen root `/Users/jaeger/bpr-2678-author-source-words-v001.q8ud4hgf`,
+  frozen from `9103e0d79cbc` by `scripts/freeze_attended_build.py freeze
+  --name bpr-2678-author-source-words-v001 --fixture bot-threads-v1
+  --open-file src/adapters/qt/src/conversation_cards_view.cpp
+  --argument=--attended-read-state --ready ATTENDED_FILE_SHOWN --wait 300
+  --also-author-source`. Tests on, the Fixture agent, no real agent program
+  started. Remove the root with `scripts/freeze_attended_build.py remove`
+  once the look is taken.
+- The Now pictures are the course's own off-screen renders at `9103e0d79cbc`.
 
 ## Not verified
 
