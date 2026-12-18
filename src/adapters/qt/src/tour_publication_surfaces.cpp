@@ -2,6 +2,8 @@
 
 #include "bpr/qt/quiet_push_button.hpp"
 
+#include "wrapping_row.hpp"
+
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -466,7 +468,10 @@ namespace bpr::qt {
 			case remedy::preview_again:    return QObject::tr("Preview again");
 			case remedy::move_stops:       return aSingle ? QObject::tr("Move the stop") : QObject::tr("Move those stops");
 			case remedy::other_connection: return QObject::tr("Use another connection");
-			case remedy::open_pending:     return QObject::tr("Open my review on GitHub");
+			// [[BPR-2680]]. The unsent review's buttons, as the core words them.
+			case remedy::open_pending:    return QString::fromStdString(core::leftover_review_offer_label(core::leftover_review_offer::open_on_github));
+			case remedy::submit_pending:  return QString::fromStdString(core::leftover_review_offer_label(core::leftover_review_offer::submit));
+			case remedy::discard_pending: return QString::fromStdString(core::leftover_review_offer_label(core::leftover_review_offer::discard));
 			}
 			return { };
 		}
@@ -480,6 +485,8 @@ namespace bpr::qt {
 			case remedy::move_stops:       return QStringLiteral("tourBannerMoveStops");
 			case remedy::other_connection: return QStringLiteral("tourBannerOtherConnection");
 			case remedy::open_pending:     return QStringLiteral("tourBannerOpenPending");
+			case remedy::submit_pending:   return QStringLiteral("tourBannerSubmitPending");
+			case remedy::discard_pending:  return QStringLiteral("tourBannerDiscardPending");
 			}
 			return { };
 		}
@@ -506,13 +513,15 @@ namespace bpr::qt {
 		auto font = Title->font();
 		font.setWeight(QFont::DemiBold);
 		Title->setFont(font);
-		Why             = words(QStringLiteral("tourPublicationBannerWhy"));
-		OnGitHub        = words(QStringLiteral("tourPublicationBannerOnGitHub"));
-		Actions         = new QWidget{ this };
-		auto* const row = new QHBoxLayout{ Actions };
+		Why      = words(QStringLiteral("tourPublicationBannerWhy"));
+		Choices  = words(QStringLiteral("tourPublicationBannerChoices"));
+		OnGitHub = words(QStringLiteral("tourPublicationBannerOnGitHub"));
+		Actions  = new QWidget{ this };
+		// [[BPR-2680]]. The remedies wrap inside the banner's width: three of
+		// them, each saying what its press does, are wider than a narrow tour
+		// tab, and a button cut short says less than it must.
+		auto* const row = new detail::wrapping_row{ Actions, 6, 4 };
 		row->setContentsMargins(0, 3, 0, 0);
-		row->setSpacing(6);
-		row->addStretch(1);
 		column->addWidget(Actions);
 		hide();
 	}
@@ -546,10 +555,13 @@ namespace bpr::qt {
 		Title->setText(text(Shown->Title));
 		Why->setText(text(Shown->Why));
 		OnGitHub->setText(text(Shown->OnGitHub));
+		Choices->setText(text(Shown->Choices));
+		Choices->setVisible(!Shown->Choices.empty());
 		Why->setVisible(!Shown->Why.empty());
 		OnGitHub->setVisible(!Shown->OnGitHub.empty());
-		auto* const row = static_cast<QHBoxLayout*>(Actions->layout());
+		auto* const row = Actions->layout();
 		for (auto* const old : Actions->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly)) {
+			row->removeWidget(old);
 			old->hide();
 			old->deleteLater();
 		}
@@ -563,14 +575,14 @@ namespace bpr::qt {
 					Dispatch(remedy, Shown->MoveTo);
 				}
 			});
-			row->insertWidget(row->count() - 1, control);
+			row->addWidget(control);
 			first = false;
 		}
 		// The card was measured as it was shown, before its buttons: without
 		// this their height came one event pass per layout above it late, and
 		// the words were cut until then ([[BPR-2629]]).
 		Actions->updateGeometry();
-		const auto said = Title->text() + QStringLiteral(" ") + Why->text() + QStringLiteral(" ") + OnGitHub->text();
+		const auto said = Title->text() + QStringLiteral(" ") + Why->text() + QStringLiteral(" ") + (Shown->Choices.empty() ? QString{ } : Choices->text() + QStringLiteral(" ")) + OnGitHub->text();
 		setAccessibleName(Title->text());
 		setAccessibleDescription(said.trimmed());
 		update();

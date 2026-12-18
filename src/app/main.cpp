@@ -11,6 +11,7 @@
 #include "bpr/qt/author_worktree_dialog.hpp"
 #include "bpr/qt/bundled_code_font.hpp"
 #include "bpr/qt/conversation_finder.hpp"
+#include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/device_authorization_panel.hpp"
 #include "bpr/qt/diff_link_map.hpp"
 #include "bpr/qt/diff_workbench.hpp"
@@ -113,6 +114,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSize>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -325,6 +327,7 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-local-draft-pull-request", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-tour-look" },
 		bpr::app::command_line_option{ .Name = "attended-tour-moved-look" },
+		bpr::app::command_line_option{ .Name = "attended-tour-leftover-look" },
 		bpr::app::command_line_option{ .Name = "attended-drawer-context-look" },
 		bpr::app::command_line_option{ .Name = "attended-tour-follower-look" },
 		bpr::app::command_line_option{ .Name = "attended-tour-authoring", .TakesValue = true },
@@ -5762,7 +5765,7 @@ namespace {
 	void          schedule_attended_launch_options_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_launch_fix_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_tour_look(bpr::app::github_application& aApplication, bool aBriefOnly = false, std::function<void()> aThen = { });
-	void          schedule_attended_tour_moved_look(bpr::app::github_application& aApplication, std::shared_ptr<bpr::app::detail::review_submission_fixture_state> aServer);
+	void          schedule_attended_tour_moved_look(bpr::app::github_application& aApplication, std::shared_ptr<bpr::app::detail::review_submission_fixture_state> aServer, bool aLeftover);
 	void          schedule_attended_drawer_context_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_tour_follower_look(bpr::app::github_application& aApplication);
 	void          schedule_attended_conversation_look(bpr::app::github_application& aApplication);
@@ -9565,7 +9568,18 @@ namespace {
 	// agent's way instead: Fix 2 stops with the Fixture agent, Accept all 2
 	// once its proposal waits, Publish update; it prints
 	// ATTENDED_TOUR_FIX_PUBLISHED when the tour of three stops reads Published.
-	void schedule_attended_tour_moved_look(bpr::app::github_application& aApplication, std::shared_ptr<bpr::app::detail::review_submission_fixture_state> aServer)
+	// [[BPR-2680]]. `--attended-tour-leftover-look` (`aLeftover`): the same
+	// tour is written and accepted, with no push to follow, and Publish meets
+	// a review the account left pending on the stand-in GitHub (two comments,
+	// no summary). The tab is left on the banner that says what to do, for
+	// the person to choose; it prints ATTENDED_TOUR_LEFTOVER_SHOWN. With
+	// BPR_ATTENDED_TOUR_LEFTOVER set to `discard` or `submit`, a check then
+	// makes that choice through the banner's own buttons (Discard's question
+	// answered with its red button) and prints
+	// ATTENDED_TOUR_LEFTOVER_DISCARDED_PUBLISHED or
+	// ATTENDED_TOUR_LEFTOVER_SUBMITTED_PUBLISHED once the tour reads Published
+	// and the stand-in GitHub holds what that choice leaves.
+	void schedule_attended_tour_moved_look(bpr::app::github_application& aApplication, std::shared_ptr<bpr::app::detail::review_submission_fixture_state> aServer, const bool aLeftover)
 	{
 		struct stop_text
 		{
@@ -9574,16 +9588,24 @@ namespace {
 			QString Title;
 			QString Body;
 		};
-		static const auto stops = std::array{
+		static const auto moved = std::array{
 			stop_text{ 1, 2, QStringLiteral("Lines that only move"), QStringLiteral("The push adds a line above these two. Their code is the same, one line down.") },
 			stop_text{ 4, 5, QStringLiteral("Lines that move and change"), QStringLiteral("The push edits the first of these lines.") },
 			stop_text{ 7, 7, QStringLiteral("A line that is removed"), QStringLiteral("The push takes this line out.") },
 		};
+		// The leftover look has no push: its tour is about the code as it is.
+		static const auto steady = std::array{
+			stop_text{ 1, 2, QStringLiteral("Where the snapshot starts"), QStringLiteral("These two values are read first. Everything after them is compared against them.") },
+			stop_text{ 4, 5, QStringLiteral("The pair that is compared"), QStringLiteral("Line 5 and line 6 must stay in this order for the snapshot to be the same on every run.") },
+			stop_text{ 7, 7, QStringLiteral("The value the test pins"), QStringLiteral("The test reads this one line. Please check that 28 is still what it expects.") },
+		};
+		const auto& stops = aLeftover ? steady : moved;
 		auto* const timer = new QTimer{ &aApplication.window() };
 		timer->setInterval(60);
-		const auto step  = std::make_shared<int>(0);
-		const auto ticks = std::make_shared<int>(0);
-		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, timer, step, ticks, server = std::move(aServer), alive = aApplication.liveness()] {
+		const auto step    = std::make_shared<int>(0);
+		const auto ticks   = std::make_shared<int>(0);
+		const auto settled = std::make_shared<int>(0);
+		QObject::connect(timer, &QTimer::timeout, timer, [&aApplication, &stops, timer, step, ticks, settled, aLeftover, server = std::move(aServer), alive = aApplication.liveness()] {
 			if (alive.expired()) {
 				return;
 			}
@@ -9591,13 +9613,15 @@ namespace {
 			auto* const editor = window.tour_editor();
 			// The steps: Prepare, three ticks a stop, then publication; a
 			// check's own update starts at `rehearsal`.
-			constexpr auto first     = 1 + static_cast<int>(stops.size()) * 3;
+			constexpr auto first     = 1 + static_cast<int>(moved.size()) * 3;
 			constexpr auto rehearsal = first + 10;
 			if (++*ticks > 3'000) {
 				timer->stop();
 				timer->deleteLater();
 				const auto* const status = editor->findChild<QLabel*>(QStringLiteral("tourPublicationStatus"));
-				QTextStream{ stdout } << (*step < rehearsal ? "ATTENDED_TOUR_MOVED_FAILED" : "ATTENDED_TOUR_UPDATE_FAILED") << ":timeout:step=" << *step << ':' << (status != nullptr ? status->text() : QString{ }) << '\n';
+				QTextStream{ stdout } << (aLeftover ? "ATTENDED_TOUR_LEFTOVER_FAILED" : *step < rehearsal ? "ATTENDED_TOUR_MOVED_FAILED"
+																										  : "ATTENDED_TOUR_UPDATE_FAILED")
+									  << ":timeout:step=" << *step << ':' << (status != nullptr ? status->text() : QString{ }) << '\n';
 				QTextStream{ stdout }.flush();
 				return;
 			}
@@ -9645,6 +9669,12 @@ namespace {
 				if (!window.prepare_tour_action()->isEnabled() || shown.Loading || !window.comparison_surface()->select_conversation_line(bpr::core::diff_side::right, static_cast<std::uint32_t>(stops.front().First))) {
 					return;
 				}
+				// [[BPR-2680]]. The reveal that opened the file says so on its
+				// own timer; the tour's tab waits for it, or the reveal would
+				// find the tour in front and never report the file shown.
+				if (aLeftover && ++*settled < 20) {
+					return;
+				}
 				window.prepare_tour_action()->trigger();
 				*step = 1;
 				return;
@@ -9667,9 +9697,98 @@ namespace {
 			}
 			if (*step == first + 1) {
 				if (button("tourPublish")->isEnabled()) {
+					if (aLeftover) {
+						// The review the account left pending is on GitHub
+						// before Publish is pressed, and is found by its first read.
+						const auto lock        = std::scoped_lock{ server->Mutex };
+						server->StagedConflict = true;
+					}
 					button("tourPublish")->click();
 					++*step;
 				}
+				return;
+			}
+			if (aLeftover) {
+				const auto chosen  = qEnvironmentVariable("BPR_ATTENDED_TOUR_LEFTOVER");
+				const auto offered = [&](const char* aName) {
+					auto* const control = button(aName);
+					return control != nullptr && control->isVisibleTo(editor) && control->isEnabled() ? control : nullptr;
+				};
+				if (*step == first + 2) {
+					if (offered("tourBannerSubmitPending") == nullptr || offered("tourBannerDiscardPending") == nullptr || offered("tourBannerOpenPending") == nullptr) {
+						return;
+					}
+					{
+						const auto lock = std::scoped_lock{ server->Mutex };
+						if (server->StagedWrites != 0U || server->LeftoverSubmits != 0U || server->LeftoverDiscards != 0U) {
+							return;
+						}
+					}
+					// Held while the tab is shown: the events below run this timer too.
+					*step = rehearsal - 1;
+					window.open_tour_tab();
+					QCoreApplication::processEvents();
+					// The tab opens on the stop written last; the person is to
+					// meet the banner, as an author who has just pressed Publish does.
+					if (auto* const scroll = editor->findChild<QScrollArea*>(QStringLiteral("workbenchTourScroll")); scroll != nullptr) {
+						if (auto* const banner = editor->findChild<QWidget*>(QStringLiteral("tourPublicationBanner")); banner != nullptr) {
+							scroll->ensureWidgetVisible(banner, 0, 24);
+							QCoreApplication::processEvents();
+						}
+					}
+					if (const auto root = qEnvironmentVariable("BPR_ATTENDED_TOUR_RENDER"); !root.isEmpty()) {
+						static_cast<void>(window.grab().save(root + QStringLiteral("/app-tour-leftover.png"), "PNG"));
+					}
+					QTextStream{ stdout } << "ATTENDED_TOUR_LEFTOVER_SHOWN\n";
+					QTextStream{ stdout }.flush();
+					if (chosen != QStringLiteral("discard") && chosen != QStringLiteral("submit")) {
+						timer->stop();
+						timer->deleteLater();
+						return;
+					}
+					*ticks = 0;
+					*step  = rehearsal;
+					return;
+				}
+				if (*step == rehearsal - 1) {
+					return;
+				}
+				const auto discarding = chosen == QStringLiteral("discard");
+				if (*step == rehearsal) {
+					if (auto* const control = offered(discarding ? "tourBannerDiscardPending" : "tourBannerSubmitPending"); control != nullptr) {
+						control->click();
+						++*step;
+					}
+					return;
+				}
+				if (*step == rehearsal + 1 && discarding) {
+					// Discard asks first; the check answers with the red button.
+					if (auto* const question = editor->discard_pending_question(); question != nullptr && question->isVisible()) {
+						if (const auto root = qEnvironmentVariable("BPR_ATTENDED_TOUR_RENDER"); !root.isEmpty()) {
+							static_cast<void>(question->grab().save(root + QStringLiteral("/app-tour-leftover-question.png"), "PNG"));
+						}
+						question->confirm_button()->click();
+						++*step;
+					}
+					return;
+				}
+				if (editor->head().State != bpr::core::tour_head_state::published || !draft.Remote) {
+					return;
+				}
+				{
+					const auto lock = std::scoped_lock{ server->Mutex };
+					if (server->StagedCreates != 1U || server->StagedSubmits != 1U || server->LeftoverDiscards != (discarding ? 1U : 0U) || server->LeftoverSubmits != (discarding ? 0U : 1U)) {
+						return;
+					}
+				}
+				timer->stop();
+				timer->deleteLater();
+				if (const auto root = qEnvironmentVariable("BPR_ATTENDED_TOUR_RENDER"); !root.isEmpty()) {
+					QCoreApplication::processEvents();
+					static_cast<void>(window.grab().save(root + (discarding ? QStringLiteral("/app-tour-leftover-discarded.png") : QStringLiteral("/app-tour-leftover-submitted.png")), "PNG"));
+				}
+				QTextStream{ stdout } << (discarding ? "ATTENDED_TOUR_LEFTOVER_DISCARDED_PUBLISHED\n" : "ATTENDED_TOUR_LEFTOVER_SUBMITTED_PUBLISHED\n");
+				QTextStream{ stdout }.flush();
 				return;
 			}
 			if (*step == first + 2) {
@@ -15242,6 +15361,15 @@ auto main(int argc, char** argv) -> int
 			fixtureOptions.RepeatReadSessions                      = false;
 			fixtureOptions.EpochPhase                              = bpr::app::detail::github_epoch_fixture_phase::seed;
 		}
+		// [[BPR-2680]]. The same pull request with no push to come: the tour
+		// the viewer writes meets a review they left pending when it publishes.
+		const auto attendedTourLeftoverLook = launch.has("--attended-tour-leftover-look");
+		if (attendedTourLeftoverLook) {
+			fixtureOptions.ReviewSubmissionServer                  = std::make_shared<bpr::app::detail::review_submission_fixture_state>();
+			fixtureOptions.ReviewSubmissionServer->StagedQualified = true;
+			fixtureOptions.ViewerAuthors                           = true;
+			fixtureOptions.RepeatReadSessions                      = true;
+		}
 		// [[BPR-2458]]. The follower of a tour the author published, for a
 		// viewer who did not open the pull request.
 		const auto attendedTourFollowerLook = launch.has("--attended-tour-follower-look");
@@ -15506,6 +15634,7 @@ auto main(int argc, char** argv) -> int
 			|| (attendedTourStop && (!attendedOpenFile.has_value() || fixtureName != "conventional-comments-v1" || attendedPreflightLook.has_value()))
 			|| (attendedTourFollowerLook && (!attendedOpenFile.has_value() || fixtureName != "returning-review-v1" || attendedTourLook || attendedTourStop || attendedPreflightLook.has_value()))
 			|| (attendedTourMovedLook && (!attendedOpenFile.has_value() || fixtureName != "tour-moved-v1" || attendedTourLook || attendedTourFollowerLook || attendedTourStop || attendedPreflightLook.has_value()))
+			|| (attendedTourLeftoverLook && (!attendedOpenFile.has_value() || fixtureName != "tour-moved-v1" || attendedTourMovedLook || attendedTourLook || attendedTourFollowerLook || attendedTourStop || attendedPreflightLook.has_value()))
 			|| (attendedWorkshopAgent.has_value() && (!attendedOpenFile.has_value() || attendedWorkshopAgent->empty() || attendedPreflightLook.has_value() || attendedTourStop))) {
 			QTextStream{ stdout } << "ATTENDED_LAUNCH_CONFIGURATION_FAILED\n";
 			return EXIT_FAILURE;
@@ -16106,9 +16235,9 @@ auto main(int argc, char** argv) -> int
 					} else {
 						schedule_attended_reveal(*application, std::string{ attendedOpenFile.value_or(std::string_view{ }) }, attendedPullRequest, std::move(look),
 												 attendedReadState ? std::optional<std::string>{ fixtureName } : std::nullopt, attendedOpenOnGithub);
-						if (attendedTourMovedLook) {
+						if (attendedTourMovedLook || attendedTourLeftoverLook) {
 							// Once the reveal shows the file, the tour is written on it.
-							schedule_attended_tour_moved_look(*application, fixtureOptions.ReviewSubmissionServer);
+							schedule_attended_tour_moved_look(*application, fixtureOptions.ReviewSubmissionServer, attendedTourLeftoverLook);
 						}
 					}
 				}

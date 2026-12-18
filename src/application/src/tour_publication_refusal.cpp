@@ -133,4 +133,20 @@ namespace bpr::application {
 		banner.MoveTo      = moveTo.value() != 0U || aRefused.empty() ? moveTo : aRefused.front().Id;
 		return banner;
 	}
+
+	auto tour_leftover_banner(const core::leftover_review_notice& aNotice, const core::leftover_review_question& aDiscard) -> tour_publication_banner
+	{
+		auto banner = tour_publication_banner{ .Title = aNotice.Title, .Why = aNotice.Why, .OnGitHub = aNotice.OnGitHub, .Choices = aNotice.Choices };
+		for (const auto offer : aNotice.Offers) {
+			switch (offer) {
+			case core::leftover_review_offer::submit: banner.Actions.push_back(tour_publication_remedy::submit_pending); break;
+			case core::leftover_review_offer::discard:
+				banner.Actions.push_back(tour_publication_remedy::discard_pending);
+				banner.Discard = aDiscard;
+				break;
+			case core::leftover_review_offer::open_on_github: banner.Actions.push_back(tour_publication_remedy::open_pending); break;
+			}
+		}
+		return banner;
+	}
 }

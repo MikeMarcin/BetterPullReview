@@ -1177,6 +1177,9 @@ namespace bpr::app {
 		Progress.reset();
 		Refusal.reset();
 		LastFailure.reset();
+		Leftover.reset();
+		Settling.reset();
+		LeftoverAttempt.reset();
 		Form.clear();
 		KeepOneReview.clear();
 		AnchorFiles.clear();
@@ -1295,6 +1298,10 @@ namespace bpr::app {
 		}
 		Attempted = false;
 		LastFailure.reset();
+		// [[BPR-2680]]. A fresh preview forgets the unsent review a Publish
+		// found: the next Publish reads GitHub again.
+		Leftover.reset();
+		LeftoverAttempt.reset();
 		// [[BPR-1992]]. The plan chooses the form: one review, a mixed tour or
 		// compatibility comments, the first that carries every stop.
 		const auto prepared = choose_tour_plan(*Draft.Draft, *Binding, Qualified, AnchorHead == Draft.Draft->ObservedHead.value_or(Draft.Draft->Head) ? std::span<const core::tour_anchor_file>{ AnchorFiles } : std::span<const core::tour_anchor_file>{ }, factsCurrent ? std::span<const core::tour_destination_observation>{ DestinationFacts->Observations } : std::span<const core::tour_destination_observation>{ });
@@ -1324,9 +1331,14 @@ namespace bpr::app {
 			if (Context) {
 				Host->cancel(*Context);
 			}
-			Status    = "Stopping. Confirmed receipts are retained; check status before Resume.";
-			Previewed = false;
+			Status          = Settling ? "Stopping." : "Stopping. Confirmed receipts are retained; check status before Resume.";
+			SettlingStopped = Settling.has_value();
+			Previewed       = false;
 			present();
+			return;
+		}
+		if (aAction == action::submit_pending_review || aAction == action::discard_pending_review) {
+			settle_leftover(aAction == action::submit_pending_review ? core::leftover_review_choice::submit : core::leftover_review_choice::discard);
 			return;
 		}
 		if (aAction == action::preview_publication) {
@@ -1364,6 +1376,10 @@ namespace bpr::app {
 			application::record_tour_publication(Log.get(), core::tour_publication_stage::admission, &*Plan, &result);
 			return;
 		}
+		send_publication();
+	}
+	void review_tour_publication_workflow::send_publication()
+	{
 		if (AdmitPublication) {
 			const auto admission = AdmitPublication(*Binding);
 			if (!admission) {
@@ -1388,6 +1404,40 @@ namespace bpr::app {
 		Status     = Context ? "Stop keeps what GitHub already has. Nothing will be sent twice." : "Publication authority is unavailable. Prepare a new preview.";
 		present();
 	}
+	void review_tour_publication_workflow::settle_leftover(const core::leftover_review_choice aChoice)
+	{
+		// Only for the review the banner shows, over the plan whose Publish
+		// found it: nothing of the tour is on GitHub, and nothing is running.
+		if (Context || !Plan || Record || !Leftover || !Binding || State != application::staged_publication_state::conflict || *Plan->Submission.LiveBinding != *Binding) {
+			return;
+		}
+		const auto offers = core::decide_leftover_review(Leftover->Holds, LeftoverAttempt).Offers;
+		if (std::ranges::find(offers, aChoice == core::leftover_review_choice::submit ? core::leftover_review_offer::submit : core::leftover_review_offer::discard) == offers.end()) {
+			return;
+		}
+		if (AdmitPublication) {
+			if (const auto admission = AdmitPublication(*Binding); !admission) {
+				Status = qt::github_cli_publication_failure_text(admission.error(), QString::fromStdString(Binding->ActingIdentity.Login), QString::fromStdString(std::string{ Binding->Target.Hostname.value() }), false).toStdString();
+				if (Status.empty()) {
+					Status = "Refused: the current account or pull request changed. Your draft is kept.";
+				}
+				LeftoverAttempt = core::leftover_review_attempt{ aChoice, core::leftover_review_outcome::unavailable };
+				present();
+				return;
+			}
+		}
+		const auto grant = IssueGrant ? IssueGrant(Authority.ApplicationSession, Generation, *Plan) : application::review_submission_execution_grant{ };
+		Context          = Host->settle_leftover_review(*Plan, *Leftover, aChoice, grant);
+		if (!Context) {
+			LeftoverAttempt = core::leftover_review_attempt{ aChoice, core::leftover_review_outcome::unavailable };
+			present();
+			return;
+		}
+		Settling        = aChoice;
+		SettlingStopped = false;
+		Status          = core::leftover_review_working(aChoice).Status;
+		present();
+	}
 	void review_tour_publication_workflow::publish(const application::review_submission_host_terminal& aTerminal)
 	{
 		std::erase_if(Retired, [](const auto& aHost) { return aHost->is_quiescent(); });
@@ -1397,6 +1447,38 @@ namespace bpr::app {
 		Context.reset();
 		Progress.reset();
 		const auto wasPublishing = std::exchange(Publishing, false);
+		if (const auto* settled = std::get_if<application::staged_leftover_result>(&aTerminal.Outcome)) {
+			// [[BPR-2680]]. The core says what follows: with the review out of
+			// the way and the previewed plan still the tour's, the publication
+			// goes on here, with no further press.
+			Settling.reset();
+			const auto attempt = core::leftover_review_attempt{ settled->Choice, settled->Outcome };
+			const auto current = Plan && !Record && Binding && *Plan->Submission.LiveBinding == *Binding && Draft.Draft && Plan->Generation == Draft.Draft->Revision;
+			// A Stop that came too late for the review still stops the tour.
+			const auto stopped = std::exchange(SettlingStopped, false);
+			const auto step    = core::decide_leftover_outcome(attempt, stopped ? core::leftover_publication::stopped : current ? core::leftover_publication::current
+																																: core::leftover_publication::changed);
+			Status             = step.Status;
+			using outcome      = core::leftover_review_outcome;
+			if (settled->Outcome == outcome::submitted || settled->Outcome == outcome::discarded || settled->Outcome == outcome::gone) {
+				Leftover.reset();
+				LeftoverAttempt.reset();
+				State     = application::staged_publication_state::ready;
+				Attempted = false;
+				LastFailure.reset();
+				if (step.Publish) {
+					send_publication();
+					return;
+				}
+			} else {
+				LeftoverAttempt = attempt;
+				if (settled->Review) {
+					Leftover = settled->Review;
+				}
+			}
+			present();
+			return;
+		}
 		if (const auto* facts = std::get_if<application::tour_destination_observations>(&aTerminal.Outcome)) {
 			if (*facts && Draft.Draft && (*facts)->Owner == Draft.Draft->Owner && (*facts)->Draft == Draft.Draft->Id && (*facts)->Revision == Draft.Draft->Revision && (*facts)->Head == Draft.Draft->ObservedHead.value_or(Draft.Draft->Head)) {
 				DestinationFacts = **facts;
@@ -1437,8 +1519,9 @@ namespace bpr::app {
 			if (result->Record || !result->Failure) {
 				Record = result->Record;
 			}
-			LastFailure   = result->Failure ? std::optional{ *result } : std::nullopt;
-			PendingReview = result->State == application::staged_publication_state::conflict ? result->PendingReview : std::string{ };
+			LastFailure = result->Failure ? std::optional{ *result } : std::nullopt;
+			Leftover    = result->State == application::staged_publication_state::conflict ? result->Leftover : std::nullopt;
+			LeftoverAttempt.reset();
 			if (Record && Record->Published && ReceiptSink) {
 				ReceiptSink(*Record);
 			}
@@ -1462,9 +1545,11 @@ namespace bpr::app {
 				case state::outcome_unknown: Status = "Outcome unknown. Check publication status; no write will be repeated blindly."; break;
 				case state::conflict:
 					// [[BPR-2676]]. A review of the account's own, pending on
-					// GitHub before anything was sent, is said for what it is.
-					Status = !PendingReview.empty() ? "GitHub keeps one unsent review per person on a pull request, and a tour is published as a review. Submit or discard your unsent review on GitHub, then preview the tour again."
-													: "GitHub no longer matches what this publication recorded: a review, a comment, the account or the pull request's head changed meanwhile. Nothing more is sent. Check status reads what is there.";
+					// GitHub before anything was sent, is said for what it is;
+					// [[BPR-2680]], in the core's words, which lead with what
+					// to do about it.
+					Status = Leftover ? core::decide_leftover_review(Leftover->Holds).Title
+									  : "GitHub no longer matches what this publication recorded: a review, a comment, the account or the pull request's head changed meanwhile. Nothing more is sent. Check status reads what is there.";
 					break;
 				case state::description_attention: Status = "Tour published; description update needs attention."; break;
 				case state::unavailable:           Status = "Publication is unavailable. The private draft is retained."; break;
@@ -1507,12 +1592,17 @@ namespace bpr::app {
 				}
 			}
 		}
-		view.Publish   = Ready && Previewed && Plan && !Record && !Context;
-		view.Resume    = Ready && Previewed && Record && !Context && (State == application::staged_publication_state::ready || State == application::staged_publication_state::staged || State == application::staged_publication_state::partial || State == application::staged_publication_state::description_attention);
-		view.Reconcile = Plan.has_value() && !Context;
+		view.Publish = Ready && Previewed && Plan && !Record && !Context;
+		view.Resume  = Ready && Previewed && Record && !Context && (State == application::staged_publication_state::ready || State == application::staged_publication_state::staged || State == application::staged_publication_state::partial || State == application::staged_publication_state::description_attention);
+		// [[BPR-2680]]. Beside the unsent review's banner Check status has
+		// nothing to read: no step of the tour was sent.
+		view.Reconcile = Plan.has_value() && !Context && !(Leftover && !Record && State == application::staged_publication_state::conflict);
 		view.Stop      = Context.has_value();
 		using phase    = application::tour_publication_phase;
-		if (Context && Publishing && Plan) {
+		if (Context && Settling && Plan) {
+			view.Phase   = phase::clearing;
+			view.Working = core::leftover_review_working(*Settling).Title;
+		} else if (Context && Publishing && Plan) {
 			view.Phase = phase::publishing;
 		} else if (Record && Record->Published && State == application::staged_publication_state::published) {
 			view.Phase = phase::published;
@@ -1569,7 +1659,10 @@ namespace bpr::app {
 																						: step_state::not_sent;
 				break;
 			case phase::attention: row.State = step_state::not_sent; break;
-			case phase::idle:      row.State = step_state::waiting; break;
+			case phase::clearing:
+			case phase::idle:
+				row.State = step_state::waiting;
+				break;
 			}
 			if (row.State == step_state::failed && LastFailure && LastFailure->Failure) {
 				row.Reason = tour_step_failure_reason(*LastFailure);
@@ -1613,8 +1706,10 @@ namespace bpr::app {
 			// Nothing was sent: a refusal before the first write, or a pending
 			// review on GitHub that this publication may not adopt.
 			const auto conflict = State == application::staged_publication_state::conflict;
-			if (conflict && !PendingReview.empty()) {
-				aView.Banner = application::tour_publication_banner{ .Title = "You have an unsent review on this pull request", .Why = Status, .OnGitHub = "Nothing was sent. Your draft is kept.", .Actions = { remedy::open_pending, remedy::preview_again } };
+			if (conflict && Leftover) {
+				// [[BPR-2680]]. What to do, what each choice does, and the
+				// question Discard asks, all as the core words them.
+				aView.Banner = application::tour_leftover_banner(core::decide_leftover_review(Leftover->Holds, LeftoverAttempt), core::plan_leftover_discard_question(Leftover->Holds));
 			} else {
 				aView.Banner = application::tour_publication_banner{ .Title = "Not published", .Why = Status, .OnGitHub = "Nothing was sent. Your draft is kept.", .Actions = { conflict ? remedy::check_status : remedy::preview_again } };
 			}

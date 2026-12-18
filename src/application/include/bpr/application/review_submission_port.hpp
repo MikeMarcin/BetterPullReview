@@ -101,6 +101,19 @@ namespace bpr::application {
 			static_cast<void>(aStop);
 			return { };
 		}
+		/// \brief [[BPR-2680]]. Submits (as a comment review) or deletes the
+		/// account's own pending review `aReview`, found in the way of
+		/// `aPlan`'s publication. It is read again first: one no longer
+		/// pending is `gone`, one that no longer holds what `aReview` says
+		/// is `changed` and nothing is sent. `aAuthorize` is asked once,
+		/// immediately before the write. Repeating an attempt is safe.
+		[[nodiscard]] virtual auto settle_leftover_review(const staged_review_plan& aPlan, const staged_leftover_review& aReview, core::leftover_review_choice aChoice, std::stop_token aStop = { }, std::function<bool()> aAuthorize = { }) -> staged_leftover_result
+		{
+			static_cast<void>(aPlan);
+			static_cast<void>(aStop);
+			static_cast<void>(aAuthorize);
+			return { .Choice = aChoice, .Review = aReview, .Failure = review_mutation_failure::unavailable };
+		}
 		/// \brief Discovers bounded original pending requests on the effect lane; includes prepared attempts.
 		[[nodiscard]] virtual auto pending(std::stop_token aStop = { }) -> std::expected<std::vector<review_submission_request>, review_mutation_failure> = 0;
 

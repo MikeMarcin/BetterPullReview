@@ -148,6 +148,12 @@
 //       place, picks new lines for stop 3 under the band, and presses Publish
 //       update. Driven by `tests/end_to_end/tour_update_live_course.py app`,
 //       which makes the pull request, pushes and reads GitHub's own answer.
+//       [[BPR-2680]]. With BPR_LIVE_TOUR_LEFTOVER=discard|submit the course
+//       is the leftover one instead: the operator has left the author a
+//       pending review on #N, Publish meets it, and the course discards it
+//       (answering the question) or submits it through the banner's buttons
+//       and ends once the same publication reads Published. Driven by
+//       `tests/end_to_end/tour_leftover_live_course.py`.
 //   --course live-session --root DIR --pull N --path FILE --second FILE
 //            --first-stop L --second-stop L --reads A,B,C [--approve M] [--agent PROGRAM]
 //            [--tour-case navigation|maintenance] for two file anchors without a push.
@@ -179,6 +185,7 @@
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/ask_menu.hpp"
 #include "bpr/qt/commit_filter_view.hpp"
+#include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
@@ -2831,6 +2838,65 @@ namespace {
 			require([&] { return std::ranges::none_of(draft().Stops, core::needs_tour_destination) && core::tour_unpublished_changes(draft()) == 0U; }, aWhat + " is recorded on every stop", std::chrono::seconds{ 120 });
 			saved();
 		};
+		if (const auto choice = qEnvironmentVariable("BPR_LIVE_TOUR_LEFTOVER"); !choice.isEmpty()) {
+			// [[BPR-2680]]. The author left a review pending on this pull
+			// request (the operator made it, with two comments and no
+			// summary). Publish meets it before anything is sent; the banner
+			// says what to do, and the course takes the way `choice` names
+			// (`discard`, its question answered with the red button, or
+			// `submit`) through the banner's own buttons. The same
+			// publication then goes on with no further press. Nothing is
+			// pushed: the course ends once the tour reads Published.
+			if (choice != QStringLiteral("discard") && choice != QStringLiteral("submit")) {
+				fail("BPR_LIVE_TOUR_LEFTOVER is discard or submit");
+			}
+			const auto discarding = choice == QStringLiteral("discard");
+			aWindow.open_tour_tab();
+			editor->show_publication(true);
+			find("tourPreparePublication")->click();
+			require([&] { return find("tourPublish")->isEnabled(); }, "the tour previews", std::chrono::seconds{ 180 });
+			find("tourPublish")->click();
+			const auto phase = [&] { return editor->publication_shown().Phase; };
+			require([&] { return editor->publication_shown().Banner.has_value() || phase() == application::tour_publication_phase::published; }, "Publish meets the unsent review", std::chrono::seconds{ 300 });
+			const auto banner = editor->publication_shown().Banner;
+			if (!banner || !banner->Discard || std::ranges::find(banner->Actions, application::tour_publication_remedy::submit_pending) == banner->Actions.end()
+				|| std::ranges::find(banner->Actions, application::tour_publication_remedy::open_pending) == banner->Actions.end()) {
+				record("no-leftover-banner", panel());
+				still("tour-leftover-no-banner.png");
+				fail("the unsent review was not met with its banner");
+			}
+			auto lost = std::string{ };
+			for (const auto& line : banner->Discard->Lost) {
+				lost += (lost.empty() ? "" : " | ") + line;
+			}
+			record("leftover-banner", "\"title\":" + json_text(banner->Title) + ",\"why\":" + json_text(banner->Why) + ",\"choices\":" + json_text(banner->Choices) + ",\"on_github\":" + json_text(banner->OnGitHub) + ",\"question\":" + json_text(banner->Discard->Question) + ",\"lost\":" + json_text(lost) + ",\"detail\":" + json_text(banner->Discard->Detail) + ",\"confirm\":" + json_text(banner->Discard->Confirm));
+			require([&] { return find("tourBannerSubmitPending") != nullptr && find("tourBannerSubmitPending")->isVisibleTo(editor) && find("tourBannerDiscardPending") != nullptr && find("tourBannerOpenPending") != nullptr; }, "the banner offers Submit, Discard and the review on GitHub");
+			QApplication::processEvents();
+			still("tour-leftover-banner.png");
+			if (discarding) {
+				find("tourBannerDiscardPending")->click();
+				require([&] { return editor->discard_pending_question() != nullptr && editor->discard_pending_question()->isVisible(); }, "Discard asks first");
+				auto* const question = editor->discard_pending_question();
+				record("leftover-question", "\"question\":" + json_text(text(question->question())) + ",\"detail\":" + json_text(text(question->detail())) + ",\"confirm\":" + json_text(text(question->confirm_button()->text())));
+				question->grab().save(QString::fromStdString((aOptions.Root / "tour-leftover-question.png").string()));
+				question->confirm_button()->click();
+			} else {
+				find("tourBannerSubmitPending")->click();
+			}
+			const auto ended = [&] { return phase() == application::tour_publication_phase::published || editor->publication_shown().Banner.has_value() || phase() == application::tour_publication_phase::stopped; };
+			require([&] { return phase() == application::tour_publication_phase::clearing || phase() == application::tour_publication_phase::publishing || ended(); }, "the choice is under way");
+			record("leftover-working", "\"working\":" + json_text(editor->publication_shown().Working) + "," + panel());
+			require(ended, "the publication ends", std::chrono::seconds{ 300 });
+			QApplication::processEvents();
+			still("tour-leftover-published.png");
+			record("ended", "\"what\":\"the tour after the unsent review\"," + panel() + ",\"published\":" + (phase() == application::tour_publication_phase::published ? "true" : "false") + ",\"banner_why\":" + json_text(editor->publication_shown().Banner ? editor->publication_shown().Banner->Why : std::string{ }));
+			if (phase() != application::tour_publication_phase::published) {
+				fail("the tour did not publish after the unsent review was dealt with");
+			}
+			require([&] { return std::ranges::none_of(draft().Stops, core::needs_tour_destination) && core::tour_unpublished_changes(draft()) == 0U; }, "the tour is recorded on every stop", std::chrono::seconds{ 120 });
+			saved();
+			return;
+		}
 		publish("the tour", "tour-update-first-published.png");
 
 		// The push, by the operator.

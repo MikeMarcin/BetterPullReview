@@ -874,10 +874,57 @@ they were written (`observe_staged_comments(…, aWhereWritten)`,
 `original_commit_id`, `original_line`, `original_start_line`): a push moves a
 comment to the new head or leaves it outdated with no line, and neither is the
 source the published stop recorded. A review pending under the same account is
-reported by the first read with its address (`staged_publication_result::
-PendingReview`), and the section offers it on GitHub; the application neither
-adopts nor discards it. `published_tour` keeps a stop accepted across the
-"Replaces [original discussion]" note the application itself appends.
+reported by the first read, before any write (`staged_publication_result::
+Leftover`); what the author can do about it is the next section.
+`published_tour` keeps a stop accepted across the "Replaces [original
+discussion]" note the application itself appends.
+
+### A review left pending ([[BPR-2680]])
+
+GitHub keeps one pending review per person on a pull request, and a tour's new
+stops are a review, so a review the author started and never sent keeps the
+tour from being published. The application never adopts it, and submits or
+deletes it only when the author says so.
+
+- **Core** (`bpr/core/tour_leftover_review.hpp`) decides and words everything.
+  `leftover_review` is what the review holds: its comment count (unknown when
+  the comments could not be read), whether it has a summary, and the first
+  lines of up to three comments. `decide_leftover_review` gives the banner:
+  a title that is the remedy, why, what each choice does, what stands on
+  GitHub, and the offers (Submit is not offered for an empty review, which
+  GitHub refuses). `plan_leftover_discard_question` words the question
+  Discard asks, with what is lost. `decide_leftover_outcome` says whether the
+  publication goes on after an attempt and what the status line reads;
+  `leftover_review_working` words the waiting panel.
+- **Application.** `review_submission_port::settle_leftover_review` is the one
+  effect; `review_submission_application_host::settle_leftover_review` runs it
+  as a serialized operation of its own, admitted for the plan whose Publish
+  met the review and consuming a publication grant, with one terminal
+  (`staged_leftover_result`). The grant is asked again at the write.
+- **GitHub adapter.** `review_submission_session::execute_tour` reports the
+  pending review with what it holds (`read_leftover`: the review list, then
+  the review's own comments, held to their author and review but not to the
+  expected head, since they were written at whatever head the author saw).
+  `settle_leftover_review` reads again, refuses a review that is no longer
+  the one shown (`changed`), and sends one request of the closed staged
+  catalog: `submit_comment` with the review's own summary (an empty body is
+  compiled for this operation alone; GitHub takes it for a review that holds
+  a comment) or `discard_pending`. No journal row is written: the review's
+  own state on GitHub is the record, and an answer that was lost is settled
+  by listing the reviews again.
+- **Composition.** `review_tour_publication_workflow` keeps the leftover
+  review, the attempt that last failed and the choice under way; on a
+  terminal it asks the core and, when the previewed plan is still the
+  tour's, sends that same plan with a new grant (`send_publication`). Stop
+  pressed while the review is dealt with holds the tour back even when it
+  came too late for the review (`leftover_publication::stopped`): the status
+  line says what happened to the review and asks for a new preview.
+- **Qt.** The banner shows the core's lines and one button for each offer,
+  wrapping in a narrow tab. Discard opens `destructive_question`
+  (`tourDiscardPendingConfirmation`, Cancel under the keyboard); a banner
+  that changes under an open question closes it. While the host works the
+  section is the waiting panel (`tour_publication_phase::clearing`) with
+  Stop. A banner that arrives is scrolled into view.
 
 ### Fixed by the agent or by hand ([[BPR-2679]])
 

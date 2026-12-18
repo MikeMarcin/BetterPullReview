@@ -501,8 +501,14 @@ namespace bpr::adapters::github::detail {
 	[[nodiscard]] auto compile_staged_review_request(const application::staged_review_request& aRequest)
 		-> review_mutation_request_result;
 	/// \brief Validates authority, returned IDs/URLs, raw bodies and exact bounded pagination.
+	///
+	/// [[BPR-2680]]. `aAnyCommit` reads one review's comment list
+	/// (`list_comments`) whatever commit each comment was written at: a
+	/// review the account left pending may be older than the expected head.
+	/// Such comments are counted and quoted, never adopted or edited.
 	[[nodiscard]] auto parse_staged_review_response(const review_mutation_wire_response&      aResponse,
-													const application::staged_review_request& aExpected)
+													const application::staged_review_request& aExpected,
+													bool                                      aAnyCommit = false)
 		-> review_mutation_parse_result<application::staged_review_observation>;
 
 	/// \brief [[BPR-2263]]. Why `compile_review_submission_request` refuses

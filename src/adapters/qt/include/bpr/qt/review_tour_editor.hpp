@@ -42,6 +42,7 @@ class QBoxLayout;
 class QHBoxLayout;
 class QVBoxLayout;
 namespace bpr::qt {
+	class destructive_question;
 	class markdown_body_view;
 	class tour_agent_panel;
 	class tour_head_bar;
@@ -75,6 +76,10 @@ namespace bpr::qt {
 												   choose_connection,
 												   /// [[BPR-2676]]. The account's own pending review, on GitHub.
 												   open_pending_review,
+												   /// [[BPR-2680]]. Submit that review as a comment
+												   /// review, or delete it (asked first), then publish.
+												   submit_pending_review,
+												   discard_pending_review,
 												   /// [[BPR-1914]] v002. Ask about the open stop's code: the
 												   /// lines selected in the code, or the stop's own.
 												   ask_code };
@@ -179,6 +184,9 @@ namespace bpr::qt {
 		/// while it is open; null otherwise. Its actions are
 		/// `tourStopRemoveYes` and `tourStopRemoveKeep`.
 		[[nodiscard]] auto remove_question() const -> QMenu*;
+		/// \brief [[BPR-2680]]. The question open before the account's unsent
+		/// review is discarded, or null.
+		[[nodiscard]] auto discard_pending_question() const -> destructive_question*;
 		/// \brief RFC-BPR-0133. Brings the open stop's card into view in the
 		/// tour's tab.
 		void reveal_open_stop();
@@ -728,7 +736,12 @@ namespace bpr::qt {
 		/// [[BPR-2679]]. The question a trash or Drop stop asks, anchored at
 		/// the control that was pressed.
 		QPointer<QMenu> RemoveQuestion;
-		void            ask_remove_stop(core::tour_stop_id aStop, QWidget* aAnchor, bool aShiftHeld);
+		/// [[BPR-2680]]. Asks before the unsent review is deleted; what it
+		/// asked, so a banner that changes under it closes it.
+		void                                          ask_discard_pending();
+		QPointer<destructive_question>                DiscardPendingQuestion;
+		std::optional<core::leftover_review_question> DiscardPendingAsked;
+		void                                          ask_remove_stop(core::tour_stop_id aStop, QWidget* aAnchor, bool aShiftHeld);
 		/// [[BPR-2679]]. Picking a stop's new lines in the code.
 		core::tour_stop_id PickingStop;
 		/// Pick new lines opened the stop to be written; it was at rest

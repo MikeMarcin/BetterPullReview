@@ -2899,6 +2899,18 @@ namespace {
 		}
 		const auto submit = compile_staged_review_request(staged_request(op::submit_comment));
 		expect(submit && submit->Body == R"({"body":"Raw **tour** `$(literal)`","event":"COMMENT"})", "prepared review only submits COMMENT by exact returned review ID");
+		// [[BPR-2680]]. A review left pending with comments and no summary is
+		// submitted with an empty body, which GitHub takes
+		// (MikeMarcin/BPR-Test#271); every other write still needs its text.
+		auto bare = staged_request(op::submit_comment);
+		bare.Body.clear();
+		const auto unsummarized = compile_staged_review_request(bare);
+		expect(unsummarized && unsummarized->Body == R"({"body":"","event":"COMMENT"})" && unsummarized->Path == submit->Path, "a submit may carry no summary, and is still only COMMENT");
+		for (auto operation : { op::update_comment, op::update_summary }) {
+			auto request = staged_request(operation);
+			request.Body.clear();
+			expect(!compile_staged_review_request(request), "an edit with no text is refused");
+		}
 	}
 	// [[BPR-1367]]. The pull request's review comment collection is read
 	// page by page, at most `maximum_review_comment_collection_pages`, and

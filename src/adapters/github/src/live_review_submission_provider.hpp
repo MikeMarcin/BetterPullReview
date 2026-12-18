@@ -40,6 +40,7 @@ namespace bpr::adapters::github {
 		[[nodiscard]] auto pending_tours(std::stop_token aStop = { }) -> std::expected<std::vector<application::staged_review_plan>, application::review_mutation_failure> override;
 		[[nodiscard]] auto publish_tour(const application::staged_review_plan& aPlan, std::stop_token aStop = { }, application::staged_child_authorizer aAuthorize = { }) -> application::staged_publication_result override;
 		[[nodiscard]] auto reconcile_tour(const application::staged_review_plan& aPlan, std::stop_token aStop = { }) -> application::staged_publication_result override;
+		[[nodiscard]] auto settle_leftover_review(const application::staged_review_plan& aPlan, const application::staged_leftover_review& aReview, core::leftover_review_choice aChoice, std::stop_token aStop = { }, std::function<bool()> aAuthorize = { }) -> application::staged_leftover_result override;
 
 	private:
 		friend auto make_live_review_submission_provider(
