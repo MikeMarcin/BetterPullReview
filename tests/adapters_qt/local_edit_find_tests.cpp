@@ -17,6 +17,7 @@
 
 #include "../support/cut_controls.hpp"
 #include "../support/document_tab_stand_in.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/core/appearance_contrast.hpp"
@@ -37,7 +38,6 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QFontMetrics>
 #include <QImage>
@@ -47,7 +47,6 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStyleHints>
-#include <QThread>
 #include <QToolButton>
 #include <QWindow>
 #include <qpa/qwindowsysteminterface.h>
@@ -871,13 +870,8 @@ namespace {
 		};
 		// Waits out the pause: the window asks once for the text it holds.
 		const auto askedAfterPause = [&] {
-			auto clock = QElapsedTimer{ };
-			clock.start();
 			const auto before = asked.size();
-			while (asked.size() == before && clock.elapsed() < 3000) {
-				QApplication::processEvents();
-				QThread::msleep(5);
-			}
+			bpr::tests::wait_for_state([&] { return asked.size() > before; }, "the pause asks for the text to be classified");
 			return asked.size() > before;
 		};
 		answer(view->Text);
