@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2676"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Updating a published tour after the PR moves",
+  "created": "2026-12-18T10:23:19.007636+00:00",
+  "base": "c30d4847c64c71440ef565a7db655d67a035b256"
+}
