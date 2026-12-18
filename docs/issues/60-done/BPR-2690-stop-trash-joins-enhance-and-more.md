@@ -8,7 +8,7 @@ depends_on: ["BPR-2687"]
 priority: "P2"
 platforms: ["mac","linux","win"]
 metadata: {"reservation":"docs/issues/_reservations/BPR-2690--BPR-2690--7f0548052e8c.json","kind":"defect","found_by":"owner, 2026-12-18, note on accepting BPR-2687-one-row","related_cards":["BPR-2687","BPR-2679"]}
-acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "75030a93d", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_stop_acceptance_card$|^qt_tour_stop_card_cleanup$|^qt_review_tour_stop_view$'", "detail": "All pass. Written, Cancel and Accept, then Enhance, More and the trash left to right, at most 6 px apart, the trash's right edge at the explanation's; all on Accept's row."}}, {"criterion": "AC2", "outcome": "pass", "revision": "75030a93d", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_stop_acceptance_card$'; better_pull_review_qt_workbench_window_tests with BPR_WORKBENCH_ONLY_CASE=test_the_tour_is_a_route_expanding_to_its_page", "detail": "Both pass. Enhance (its nib alone), More and the trash are one size, the trash's 26-pixel square, drawn by one face (paint_stop_tool); Enhance with words is still a raised chip."}}, {"criterion": "AC3", "outcome": "pass", "revision": "75030a93d", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_head_update_view$|^qt_tour_stop_card_cleanup$'", "detail": "Both pass. At 1100 and 2560 pixels every card's trash and the open stop's, written or at rest, end their rows with right edges within 2 px: one column."}}, {"criterion": "AC4", "outcome": "pass", "revision": "75030a93d", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_head_update_view$|^qt_tour_stop_card_cleanup$|^application_review_tour_publication_moved$|^application_composed_drawer_fit_scale_100$'", "detail": "All pass. A click asks at the trash (the question's right edge on the trash's), Keep keeps, Remove removes, Shift-click removes at once, the trash is red while Shift is held on it, Undo restores."}}]
+acceptance: [{"criterion": "AC1", "outcome": "pass", "revision": "81c48b432", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_stop_acceptance_card$|^qt_tour_stop_card_cleanup$|^qt_review_tour_stop_view$'", "detail": "All pass. Written, Cancel and Accept, then Enhance, More and the trash left to right, at most 6 px apart, the trash's right edge at the explanation's; all on Accept's row."}}, {"criterion": "AC2", "outcome": "pass", "revision": "81c48b432", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_stop_acceptance_card$'; better_pull_review_qt_workbench_window_tests with BPR_WORKBENCH_ONLY_CASE=test_the_tour_is_a_route_expanding_to_its_page", "detail": "Both pass. Enhance (its nib alone), More and the trash are one size, the trash's 26-pixel square, drawn by one face (paint_stop_tool); Enhance with words is still a raised chip."}}, {"criterion": "AC3", "outcome": "pass", "revision": "81c48b432", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_head_update_view$|^qt_tour_stop_card_cleanup$'", "detail": "Both pass. At 1100 and 2560 pixels every card's trash and the open stop's, written or at rest, end their rows with right edges within 2 px: one column."}}, {"criterion": "AC4", "outcome": "pass", "revision": "81c48b432", "evidence": {"kind": "command", "command": "ctest --preset dev -R '^qt_tour_head_update_view$|^qt_tour_stop_card_cleanup$|^application_review_tour_publication_moved$|^application_composed_drawer_fit_scale_100$'", "detail": "All pass. A click asks at the trash (the question's right edge on the trash's), Keep keeps, Remove removes, Shift-click removes at once, the trash is red while Shift is held on it, Undo restores."}}]
 ---
 
 # BPR-2690: A stop's trash joins Enhance and More on the right, all three alike
@@ -57,7 +57,7 @@ native push-button bezel.
   [[BPR-2689]] renamed `test_my_draft_pull_request_opens_in_author` to
   `..._opens_as_the_setting_says` without it, failing
   `command_correctness_registry_contract`. The inventory now names that case
-  as the source runs it (`6ca86758a`).
+  as the source runs it (`78b016a25`).
 
 ## Acceptance
 
@@ -69,8 +69,9 @@ native push-button bezel.
 
 ## Done
 
-Built at `75030a93d` with the inventory fix `6ca86758a`, rebased on
-`main` (`5df212702`). The
+Built at `81c48b432` with the inventory fix `78b016a25`, rebased on
+`main` (`c75671594`; the checks ran on `5df212702`, and nothing
+since touches these files). The
 `frontend-design` skill was loaded before the Qt work. Verified on macOS in
 the dev preset through the jobserver:
 
@@ -96,3 +97,33 @@ Not verified, and known:
   ID allocated here).
 - Windows and Linux; the whole suite; the full `qt_workbench_window_*` rows.
 - The owner's look, prepared and not served.
+
+## Attended look
+
+Two questions, one per criterion, Accept or Reject, in a session of their
+own.
+
+| Question | Kind | Asks |
+|---|---|---|
+| `BPR-2690-trash-right-group` | build | Is the trash right in the right group with Enhance and More? |
+| `BPR-2690-three-alike` | build | Do Enhance, More and the trash now look alike? |
+
+- Attended session `a218f4d4c2f7498b2b85f909e8775edd`, its own new session,
+  state directory
+  `/Users/jaeger/.mask/attended-review/owner-review-20261218-bpr2690-stop-right-group-v001`,
+  against the checkout `/Users/jaeger/Documents/GitHub/BetterPullReview`
+  (legacy mode). Checked (no violation, no waiver), initialized and both
+  marked ready on 2026-12-18 at cursor 7. Not served; no verdict asked for
+  or given. The frozen root is protected by `BPR-2690-trash-right-group`.
+- Frozen root `/Users/jaeger/bpr-2690-stop-right-group-v001.mdu_137y`,
+  frozen from `435dfdaeace7` (this lane's HEAD at the freeze, before its
+  last rebase onto `main`; the editor's sources are those of `81c48b432`) by
+  `scripts/freeze_attended_build.py freeze` on `tour-moved-v1` with
+  `--attended-tour-moved-look`; it opens with
+  `python3 /Users/jaeger/bpr-2690-stop-right-group-v001.mdu_137y/launch.py`,
+  on the tour's tab after the push. Its `--check` reached
+  `ATTENDED_TOUR_MOVED_SHOWN` with the Fixture agent and started no real
+  agent. The stills are `qt_tour_stop_acceptance_card --render` and
+  `qt_tour_head_update_view --render` from the same editor source; the
+  reference is the owner's own screenshot of the trash from the BPR-2687
+  verdict.
