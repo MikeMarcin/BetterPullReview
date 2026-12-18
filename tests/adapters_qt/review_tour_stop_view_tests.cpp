@@ -254,7 +254,7 @@ auto main(int argc, char** argv) -> int
 	auto* const pencil    = child<QToolButton>(editor, "tourStopEdit");
 	auto* const done      = child<QPushButton>(editor, "tourStopSave");
 	auto* const cancel    = child<QPushButton>(editor, "tourStopCancel");
-	auto* const useLines  = child<QPushButton>(editor, "tourEditPickLines");
+	auto* const useLines  = child<QToolButton>(editor, "tourStopMore");
 	auto* const readTitle = child<QLabel>(editor, "tourStopReadTitle");
 	const auto  reading   = [&] { return editor.stop_view().Mode == mode::read && reader->isVisible() && readTitle->isVisible() && pencil->isVisible() && !title->isVisible() && !body->isVisible() && !done->isVisible() && !cancel->isVisible() && !useLines->isVisible(); };
 	const auto  writing   = [&] { return editor.stop_view().Mode == mode::edit && title->isVisible() && body->isVisible() && done->isVisible() && cancel->isVisible() && useLines->isVisible() && !reader->isVisible() && !pencil->isVisible(); };

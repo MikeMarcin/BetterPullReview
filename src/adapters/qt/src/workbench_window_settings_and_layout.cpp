@@ -1448,9 +1448,12 @@ namespace bpr::qt {
 
 	void workbench_window::update_receipt_actions()
 	{
+		// [[BPR-2684]]. In a pull request's worktree the core says why the
+		// steps rest (`settle_file_progress`).
 		const auto disabled = LedgerUnavailable
 			? QStringLiteral("Private review progress is unavailable.")
-			: QStringLiteral("Select an available text comparison first.");
+			: !ProgressWhy.isEmpty() ? ProgressWhy
+									 : QStringLiteral("Select an available text comparison first.");
 		for (std::size_t index = 0U; index < ReceiptActions.size(); ++index) {
 			auto* const action = ReceiptActions[index];
 			if (action == nullptr) {
@@ -1662,9 +1665,10 @@ namespace bpr::qt {
 			shown.Accepted      = receipt.Accepted;
 		}
 		ProgressTrack->set_state(shown, shown_progress_mark_colours());
-		const auto unavailable = LedgerUnavailable ? QStringLiteral("Private review progress is unavailable.")
-			: !Receipt.has_value()                 ? QStringLiteral("Select an available text comparison first.")
-												   : QStringLiteral("Include this file from Private progress first.");
+		const auto unavailable = LedgerUnavailable           ? QStringLiteral("Private review progress is unavailable.")
+			: !Receipt.has_value() && !ProgressWhy.isEmpty() ? ProgressWhy
+			: !Receipt.has_value()                           ? QStringLiteral("Select an available text comparison first.")
+															 : QStringLiteral("Include this file from Private progress first.");
 		const auto describe    = [&](QToolButton* const aStep, const std::size_t aIndex, const QString& aDone, const QString& aOffer) {
 			if (aStep == nullptr) {
 				return;

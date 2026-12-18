@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit_probe.hpp"
 #include "bpr/adapters/sqlite/local_draft_store.hpp"
 #include "bpr/application/babysat_feedback.hpp"
 #include "bpr/application/manual_executor.hpp"
@@ -431,9 +432,12 @@ try {
 				settle(s.Lanes);
 				const auto kept = store->find(before.Id);
 				expect(kept && kept->Feedback.size() == 1U && !kept->Evaluation && !s.draft().Evaluation, "discard retains only the accepted disposition");
+				// [[BPR-2688]]. The look quits as the application does.
+				e2e::let_the_look_quit_and_check(window, *window.author_feedback_page(), true, [&s] { settle(s.Lanes); });
 				std::cout << "ATTENDED_FEEDBACK_items" << std::endl;
 				return EXIT_SUCCESS;
 			}
+			e2e::let_the_look_quit(window);
 			auto pump = QTimer{ };
 			QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });
 			pump.start(25);
@@ -757,9 +761,16 @@ try {
 	// attended sample takes the exact same fixture route as this test.
 	if (aArgc >= 7 && std::string_view{ aArgv[5] } == "--attended-response" && std::string_view{ aArgv[6] } == "iterated") {
 		expect(QApplication::activeModalWidget() == nullptr && feedback->isVisible(), "the iterated page is open");
+		const auto check = aArgc == 8 && std::string_view{ aArgv[7] } == "--check";
+		if (aArgc != 7 && !check) {
+			return EXIT_FAILURE;
+		}
+		// [[BPR-2688]]. The look quits as the application does; a check
+		// presses Quit's key from every field of the report.
+		e2e::let_the_look_quit_and_check(window, *feedback, check, [&s] { settle(s.Lanes); });
 		std::cout << "ATTENDED_PROPOSAL_iterated" << std::endl;
-		if (aArgc != 7) {
-			return aArgc == 8 && std::string_view{ aArgv[7] } == "--check" ? EXIT_SUCCESS : EXIT_FAILURE;
+		if (check) {
+			return EXIT_SUCCESS;
 		}
 		auto pump = QTimer{ };
 		QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });

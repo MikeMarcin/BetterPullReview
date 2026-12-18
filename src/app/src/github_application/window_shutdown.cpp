@@ -164,6 +164,7 @@ namespace bpr::app {
 #endif
 		TourSourceStop.request_stop();
 		PreparationStop.request_stop();
+		WorktreeProgressStop.request_stop();
 		if (PrivateReview) {
 			PrivateReview->shutdown();
 		}

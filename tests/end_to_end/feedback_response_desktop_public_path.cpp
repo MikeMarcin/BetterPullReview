@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit_probe.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_change_host.hpp"
@@ -818,7 +819,13 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		return_from_home(s, pushedBefore, aCase);
 		expect(github.Calls.empty() && github.head() == pushedBefore, "the decision opens without publishing");
 		capture(window, result ? QStringLiteral("feedback-raised-result") : QStringLiteral("feedback-raised-proposal"));
-		if (aLook.empty() || aArgc == 8) {
+		if (aLook.empty()) {
+			return EXIT_SUCCESS;
+		}
+		// [[BPR-2688]]. The look quits as the application does; a check
+		// presses Quit's key from every field of the page.
+		e2e::let_the_look_quit_and_check(window, window, aArgc == 8, [&s] { settle(s.Lanes); });
+		if (aArgc == 8) {
 			return EXIT_SUCCESS;
 		}
 		auto pump = QTimer{ };
@@ -882,6 +889,7 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		capture(window, QStringLiteral("feedback-behind"));
 		// The looks: held where the owner judges it, with the same real run.
 		const auto hold = [&] {
+			e2e::let_the_look_quit_and_check(window, window, aArgc == 8, [&s] { settle(s.Lanes); });
 			if (aArgc == 8) {
 				return EXIT_SUCCESS;
 			}
@@ -1145,8 +1153,10 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 				settle(s.Lanes);
 				expect(kept.HeldBack.size() == 2U && github.Calls.empty(), "holding a second reply changes only the draft");
 			}
+			e2e::let_the_look_quit_and_check(window, window, true, [&s] { settle(s.Lanes); });
 			return EXIT_SUCCESS;
 		}
+		e2e::let_the_look_quit(window);
 		auto pump = QTimer{ };
 		QObject::connect(&pump, &QTimer::timeout, &window, [&s] { s.Lanes.drain(); });
 		pump.start(16);

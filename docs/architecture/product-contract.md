@@ -429,6 +429,27 @@ window shows it in Author. Opening the pull request again offers **Open
 Worktree** instead. Setting a worktree up is available where the author's
 own Git runs: macOS, Linux and, since [[BPR-2603]], Windows.
 
+A pull request on GitHub is never called a local draft, whatever worktree it
+has ([[BPR-2684]]; the owner, 2026-12-18: "it is on GitHub already so I don't
+understand why it says local draft in my title header"). In its worktree the
+title row names the pull request, by repository, number and title, and wears
+the Draft chip only while GitHub says it is an open draft. A draft with no
+pull request is named by its title and wears a chip saying **Local**, the
+Draft chip's own shape, in the same place; its tooltip says it is only on
+this computer.
+
+The pull request's per-file progress stays with it there (the owner: "my
+accept and read States for each file and controls seem to be completely
+missing"). Each file in the worktree's Files wears the pull request's Seen,
+Read or Accepted mark for its path, and the review bar keeps Seen, Read and
+Accept in Review and in Author, on the pull request itself too. In the
+worktree they act on the pull request's file at the path in front. They rest
+and say why until the pull request is read, for a file committed here and not
+pushed ("This file is not in the pull request on GitHub yet: there is no
+review progress to keep for it."), and while the file's progress is being
+read. Being scrolled through in a worktree marks nothing read. A local draft
+with no pull request keeps no file progress and shows no track.
+
 Author finds the clone the way agent setup does ([[BPR-2510]]): the clone
 linked for the agent's review of the repository, otherwise the clones in
 Settings' clone folders whose remotes name it. In those clones it looks for a

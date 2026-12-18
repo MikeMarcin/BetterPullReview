@@ -11616,11 +11616,11 @@ namespace {
 		window.hide();
 	}
 
-	/// \brief [[BPR-1241]]. In the assembled window, with a stop selected in the
-	/// tour outline, Option-Shift-U retargets the stop while editing and Option-R
-	/// still composes the review. Reading, collapsed, or away from the outline,
-	/// Option-Shift-U retargets nothing ([[BPR-1936]], [[BPR-1938]]).
-	void test_tour_retarget_key_reaches_only_the_outline()
+	/// \brief [[BPR-2687]]. In the assembled window a stop takes new lines from
+	/// the code (the code's menu here; Pick new lines's band elsewhere), never
+	/// from a key: Option-Shift-U, Use selected lines's key since [[BPR-1241]],
+	/// retargets nothing, written or read, and Option-R still composes the review.
+	void test_tour_stop_takes_new_lines_only_from_the_code()
 	{
 		qt::workbench_window window;
 		window.resize(1'280, 820);
@@ -11648,24 +11648,18 @@ namespace {
 		window.choose_modality(qt::review_modality::author);
 		process_events();
 		expect(window.tour_tab_shown() && editor->mode() == qt::tour_editor_mode::document, "Author brings the tour's tab back in front");
-		auto* const outline  = editor->outline();
-		auto* const retarget = editor->findChild<QAction*>(QStringLiteral("tourRetarget"));
-		auto* const menu     = editor->findChild<QMenu*>(QStringLiteral("tourStopMenu"));
-		auto* const stack    = window.findChild<QStackedWidget*>(QStringLiteral("workbenchCentreStack"));
-		auto* const start    = stack->currentWidget();
-		expect(retarget != nullptr && menu != nullptr && outline->count() == 1 && outline->isVisible(),
-			   "the open tour shows its one stop and the stop menu holds the retarget");
-		const auto keys = retarget->shortcut().toString(QKeySequence::NativeText);
-		expect(retarget->shortcut() == QKeySequence{ QStringLiteral("Alt+Shift+U") } && menu->toolTipsVisible()
-				   && retarget->toolTip().contains(keys) && retarget->toolTip().contains(QStringLiteral("No code is copied")),
-			   "the retarget is Option-Shift-U, and its menu tooltip names that key and says it copies no code");
+		auto* const outline = editor->outline();
+		auto* const stack   = window.findChild<QStackedWidget*>(QStringLiteral("workbenchCentreStack"));
+		auto* const start   = stack->currentWidget();
+		expect(editor->findChild<QAction*>(QStringLiteral("tourRetarget")) == nullptr && outline->count() == 1 && outline->isVisible(),
+			   "the open tour shows its one stop, and no Use selected lines action exists");
+		for (auto* const action : window.findChildren<QAction*>()) {
+			expect(!action->shortcuts().contains(QKeySequence{ QStringLiteral("Alt+Shift+U") }), "no action holds Option-Shift-U: " + action->objectName().toStdString());
+		}
 		outline->setCurrentRow(0);
 		outline->setFocus(Qt::OtherFocusReason);
 		process_events();
 		expect(outline->hasFocus() && editor->selected_stop() != nullptr, "the stop is selected and the outline has focus");
-		// [[BPR-1936]]. Use selected lines is an editing command, including
-		// its route-menu shortcut. A selected read stop does not expose it.
-		expect(editor->stop_view().Mode == core::tour_stop_view_mode::read && !retarget->isVisible(), "a read stop withholds Use selected lines");
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
 		expect(fired.empty() && stack->currentWidget() == start, "Option-Shift-U while reading retargets nothing and opens no page");
 		const auto editSelected = [&] {
@@ -11673,15 +11667,14 @@ namespace {
 			expect(pencil != nullptr && pencil->isVisible() && pencil->isEnabled(), "the selected stop offers its pencil");
 			pencil->click();
 			process_events();
-			expect(editor->stop_view().Mode == core::tour_stop_view_mode::edit && retarget->isVisible() && retarget->isEnabled(), "editing offers Use selected lines and its shortcut");
+			expect(editor->stop_view().Mode == core::tour_stop_view_mode::edit, "the pencil writes the stop");
 			outline->setFocus(Qt::OtherFocusReason);
 			process_events();
-			expect(outline->hasFocus(), "the outline owns the retarget key while the selected stop is edited");
+			expect(outline->hasFocus(), "the outline has the keyboard while the selected stop is edited");
 		};
 		editSelected();
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
-		expect(fired == std::vector{ qt::tour_editor_action::retarget_stop } && stack->currentWidget() == start,
-			   "Option-Shift-U on the outline retargets the edited stop once and opens nothing else");
+		expect(fired.empty() && stack->currentWidget() == start, "Option-Shift-U on the outline retargets the edited stop no longer, and opens nothing");
 		// RFC-BPR-0133 ([[BPR-2451]]). While a stop is written in the tour's
 		// tab, the code's menu offers its lines for that stop. Taken, the stop
 		// is pointed at them through the editor's own retarget and the tour's
@@ -11719,26 +11712,26 @@ namespace {
 		}
 		outline->setFocus(Qt::OtherFocusReason);
 		process_events();
-		expect(!editor->stop_collapsed() && editor->stop_view().Mode == core::tour_stop_view_mode::read && !retarget->isVisible(), "reading again withholds retarget");
+		expect(!editor->stop_collapsed() && editor->stop_view().Mode == core::tour_stop_view_mode::read, "Cancel reads the stop again");
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
 		expect(fired.size() == 1U && stack->currentWidget() == start, "Option-Shift-U on a read stop retargets nothing and opens no page");
 		window_key(window, Qt::Key_Space, Qt::NoModifier);
 		expect(!editor->stop_collapsed() && fired.size() == 1U, "Space on the outline collapses nothing in the tour's tab, and shows no code");
 		editSelected();
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
-		expect(fired == std::vector{ qt::tour_editor_action::retarget_stop, qt::tour_editor_action::retarget_stop } && stack->currentWidget() == start, "editing the reopened stop re-enables exactly one retarget per key press");
+		expect(fired.size() == 1U && stack->currentWidget() == start, "nor on the reopened stop");
 		// Compose review, a reviewer's command, is Review's, where the
 		// tour's tab is not.
 		window.choose_modality(qt::review_modality::review);
 		process_events();
 		expect(!window.tour_tab_shown(), "in Review the tour's tab is gone again");
 		window_key(window, Qt::Key_R, Qt::AltModifier);
-		expect(fired.size() == 2U && window.review_sheet_open(), "Option-R composes the review and does not retarget");
+		expect(fired.size() == 1U && window.review_sheet_open(), "Option-R composes the review and does not retarget");
 		window_key(window, Qt::Key_Escape, Qt::NoModifier);
 		window.modality()->button(qt::review_modality::review)->setFocus(Qt::OtherFocusReason);
 		process_events();
 		window_key(window, Qt::Key_U, Qt::AltModifier | Qt::ShiftModifier);
-		expect(fired.size() == 2U, "Option-Shift-U away from the outline retargets nothing");
+		expect(fired.size() == 1U, "Option-Shift-U away from the outline retargets nothing");
 		window.hide();
 	}
 
@@ -16286,11 +16279,11 @@ namespace {
 		// [[BPR-2013]]. Show in code and Suggest an outline left the
 		// application; More and its actions are offered while a stop is edited.
 		// Owner on the live build, 2026-11-11 ("buttons packed in like a
-		// clown car"): Pick new lines is a quiet link ([[BPR-2686]]); Enhance
-		// and Unlink stay chips.
-		for (const auto* const name : { "tourStopMagic", "tourRemoveRelated" }) {
-			const auto* const action = editor->findChild<QPushButton*>(QString::fromLatin1(name));
-			expect(action != nullptr && dynamic_cast<const qt::quiet_push_button*>(action) != nullptr && !action->isFlat(), std::string{ name } + " is a raised chip, not bare text");
+		// clown car"): Enhance stays a chip; Pick new lines is More's alone
+		// ([[BPR-2687]]).
+		{
+			const auto* const action = editor->findChild<QPushButton*>(QStringLiteral("tourStopMagic"));
+			expect(action != nullptr && dynamic_cast<const qt::quiet_push_button*>(action) != nullptr && !action->isFlat(), "tourStopMagic is a raised chip, not bare text");
 		}
 		{
 			editor->begin_stop_edit();
@@ -28169,7 +28162,7 @@ auto main(int argc, char** argv) -> int
 	if (QCoreApplication::arguments().contains(QStringLiteral("--dif-workshop-placement"))) {
 		runCase("test_composition_pages_retain_editors_and_never_submit_on_navigation", &test_composition_pages_retain_editors_and_never_submit_on_navigation);
 		runCase("test_composition_keys_open_the_pages_and_esc_returns", &test_composition_keys_open_the_pages_and_esc_returns);
-		runCase("test_tour_retarget_key_reaches_only_the_outline", &test_tour_retarget_key_reaches_only_the_outline);
+		runCase("test_tour_stop_takes_new_lines_only_from_the_code", &test_tour_stop_takes_new_lines_only_from_the_code);
 		runCase("test_dif_uses_the_corner_except_for_prime_spots", &test_dif_uses_the_corner_except_for_prime_spots);
 		if (!listCases) {
 			std::cout << "dif-workshop-placement:pass\n";
@@ -28477,7 +28470,7 @@ auto main(int argc, char** argv) -> int
 	runCase("test_a_refused_send_says_why_beside_the_composer", &test_a_refused_send_says_why_beside_the_composer);
 	runCase("test_a_pinned_conversation_card_offers_what_it_names", &test_a_pinned_conversation_card_offers_what_it_names);
 	runCase("test_pending_rows_open_their_comments_like_threads", &test_pending_rows_open_their_comments_like_threads);
-	runCase("test_tour_retarget_key_reaches_only_the_outline", &test_tour_retarget_key_reaches_only_the_outline);
+	runCase("test_tour_stop_takes_new_lines_only_from_the_code", &test_tour_stop_takes_new_lines_only_from_the_code);
 	runCase("test_compose_review_marks_a_kept_draft", &test_compose_review_marks_a_kept_draft);
 	runCase("test_compose_review_says_approve_or_comment_with_no_review", &test_compose_review_says_approve_or_comment_with_no_review);
 	runCase("test_compose_review_toggles_the_review_sheet", &test_compose_review_toggles_the_review_sheet);

@@ -3605,6 +3605,18 @@ bpr_add_network_isolated_test(NAME qt_discuss_every_mode COMMAND test_discuss_ev
 set_tests_properties(qt_discuss_every_mode PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment}"
     PASS_REGULAR_EXPRESSION "discuss-every-mode:pass" TIMEOUT 120)
+# [[BPR-2684]]. A pull request on GitHub with its author's worktree is named as
+# the pull request, keeps its files' Seen, Read and Accepted marks and the
+# bar's controls for the file in front; a local draft with no pull request
+# wears the chip Local and keeps no progress.
+bpr_add_executable(test_published_worktree published_worktree_tests.cpp)
+target_link_libraries(test_published_worktree PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_published_worktree)
+bpr_enable_warnings(test_published_worktree)
+bpr_add_network_isolated_test(NAME qt_published_worktree COMMAND test_published_worktree)
+set_tests_properties(qt_published_worktree PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "published-worktree:pass" TIMEOUT 120)
 # Owner, 2026-11-15: the Settings item reads Settings… in every menu, the
 # macOS application menu (Qt's MAC_APPLICATION_MENU "Preferences...") included.
 bpr_add_executable(test_better_pull_review_qt_application_menu_wording_tests application_menu_wording_tests.cpp)

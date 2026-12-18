@@ -48,6 +48,7 @@
 
 #if defined(BPR_BUILD_TESTING)
 	#include "bpr/application/babysitting_host.hpp"
+	#include "bpr/core/local_presentation.hpp"
 	#include "bpr/core/review_tour_markdown.hpp"
 	#include "bpr/core/tour_head_update.hpp"
 	#include "bpr/core/tour_stop_acceptance.hpp"
@@ -58,6 +59,7 @@
 	#include "bpr/qt/agent_setup_view.hpp"
 	#include "bpr/qt/agent_tab_view.hpp"
 	#include "bpr/qt/dif_runtime.hpp"
+	#include "bpr/qt/files_tree.hpp"
 	#include "bpr/qt/finding_queue_view.hpp"
 	#include "bpr/qt/flow_prompt_editor.hpp"
 	#include "bpr/qt/home_babysitting_section.hpp"
@@ -303,6 +305,8 @@ namespace {
 		bpr::app::command_line_option{ .Name = "attended-author-worktree" },
 		bpr::app::command_line_option{ .Name = "author-worktree-clone", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "author-clone-folder", .TakesValue = true },
+		bpr::app::command_line_option{ .Name = "author-worktree-open" },
+		bpr::app::command_line_option{ .Name = "author-worktree-progress" },
 		bpr::app::command_line_option{ .Name = "address-feedback-worktree", .TakesValue = true },
 		bpr::app::command_line_option{ .Name = "attended-open-on-github" },
 		bpr::app::command_line_option{ .Name = "attended-open-settings" },
@@ -6174,6 +6178,58 @@ namespace {
 			// associated draft is offered no check or creation.
 			const auto offered = workflow->control(QStringLiteral("localDraftPublicationCheck")) != nullptr || workflow->control(QStringLiteral("localDraftPublicationCreate")) != nullptr
 				|| workflow->text().contains(QStringLiteral("Not on GitHub")) || workflow->text().contains(QStringLiteral("Create draft pull request"));
+			// [[BPR-2684]]. With `--author-worktree-progress` the course goes on
+			// through the bar before it ends: one of the pull request's files
+			// in front, the title row's name and chip, the track live once
+			// that file's receipt is read, Accept pressed, and the file's row
+			// in Files marked accepted (`ATTENDED_AUTHOR_WORKTREE_PROGRESS`,
+			// then `ATTENDED_AUTHOR_WORKTREE_ACCEPTED`).
+			if (aStage < 3000 && QCoreApplication::arguments().contains(QStringLiteral("--author-worktree-progress"))) {
+				constexpr auto polls  = 900;
+				auto* const    accept = aWindow.findChild<QToolButton*>(QStringLiteral("workbenchAcceptFileButton"));
+				auto* const    seen   = aWindow.findChild<QToolButton*>(QStringLiteral("workbenchProgressSeenStep"));
+				const auto     path   = local.WholePullRequest.empty() ? std::string{ } : local.WholePullRequest.front().Path;
+				const auto     index  = aWindow.files_tree()->tree_model()->index_for_file(bpr::core::local_presentation_file(draft->Id.Value, path));
+				const auto     mark   = index.isValid() ? index.data(bpr::qt::files_tree_model::progress_role).toInt() : -2;
+				if (aStage < 1000) {
+					if (path.empty() || accept == nullptr || seen == nullptr || !aWindow.open_local_file(text(path))) {
+						aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_PROGRESS_FAILED:no-file:%1").arg(text(path)));
+						return true;
+					}
+					aStage = 1000;
+					return false;
+				}
+				if (aStage < 2000) {
+					if (!seen->isVisible() || !accept->isEnabled()) {
+						if (++aStage == 1000 + polls) {
+							aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_PROGRESS_FAILED:resting:shown=%1:%2").arg(seen->isVisible() ? 1 : 0).arg(seen->toolTip()));
+							return true;
+						}
+						return false;
+					}
+					auto* const chip = qobject_cast<QLabel*>(aWindow.strip_draft_chip());
+					QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_PROGRESS:file=" << text(path) << ":title=" << aWindow.identity_label()->text()
+										  << ":chip=" << (aWindow.strip_draft_shown() && chip != nullptr ? chip->text() : QStringLiteral("none")) << ":seen=" << (seen->isChecked() ? 1 : 0)
+										  << ":accepted=" << (accept->defaultAction()->isChecked() ? 1 : 0) << ":mark=" << mark << '\n';
+					accept->click();
+					aStage = 2000;
+					return false;
+				}
+				if (!accept->defaultAction()->isChecked() || mark != static_cast<int>(bpr::core::file_progress_mark::accepted)) {
+					if (++aStage == 2000 + polls) {
+						aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_PROGRESS_FAILED:not-accepted:checked=%1:mark=%2").arg(accept->defaultAction()->isChecked() ? 1 : 0).arg(mark));
+						return true;
+					}
+					return false;
+				}
+				QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_ACCEPTED:file=" << text(path) << ":mark=" << mark << '\n';
+				aStage = 3000;
+			}
+			// [[BPR-2684]]. The look as it ends, for the attended question's
+			// image: offscreen only, and only where a folder is named.
+			if (const auto folder = qEnvironmentVariable("BPR_ATTENDED_SAMPLE_RENDERS"); !folder.isEmpty() && QGuiApplication::platformName() == QStringLiteral("offscreen")) {
+				static_cast<void>(aWindow.grab().save(QDir{ folder }.filePath(QStringLiteral("author-worktree.png")), "PNG"));
+			}
 			QTextStream{ stdout } << "ATTENDED_AUTHOR_WORKTREE_LOADED:left=" << leftTab << ":whole=" << local.WholePullRequest.size() << '\n';
 			aFinish(QStringLiteral("ATTENDED_AUTHOR_WORKTREE_SET_UP:location=%1:branch=%2:pull-request=%3/%4/%5#%6:mode=%7:publish-steps=%8:checked=%9")
 						.arg(text(draft->Worktree.Location), text(draft->Branch), text(draft->Association->Host), text(draft->Association->Owner), text(draft->Association->Name))
@@ -14151,7 +14207,9 @@ auto main(int argc, char** argv) -> int
 		fixtureOptions.ChangesDraftState = launch.has("--draft-state-probe");
 		// [[BPR-2460]]. The author-worktree look is of the viewer's own draft:
 		// a fixture whose viewer already is the author is read as a draft.
-		fixtureOptions.ServesDraft     = launch.has("--attended-author-worktree");
+		// [[BPR-2684]]. With `--author-worktree-open` it is read as it is: an
+		// open pull request, whose worktree wears no chip.
+		fixtureOptions.ServesDraft     = launch.has("--attended-author-worktree") && !launch.has("--author-worktree-open");
 		fixtureOptions.ResolvesThreads = launch.has("--threaded-reply-probe") || fixtureOptions.ServesReactions;
 		// [[BPR-0932]]. Attended Home/Recent navigation reopens the same
 		// recording through either public preview or the fixture account.
@@ -15431,6 +15489,7 @@ auto main(int argc, char** argv) -> int
 			|| (attendedOpenOnGithub && !attendedOpenPullRequest)
 			|| (attendedAuthorWorktree && (!attendedOpenPullRequest || attendedOpenOnGithub || attendedUpdateConflict))
 			|| (!AttendedAuthorWorktreeClone.empty() && !attendedAuthorWorktree)
+			|| ((launch.has("--author-worktree-open") || launch.has("--author-worktree-progress")) && !attendedAuthorWorktree)
 			|| (!AttendedAuthorCloneFolder.empty() && (!attendedAuthorWorktree || !AttendedAuthorWorktreeClone.empty()))
 			|| (!AttendedAddressFeedbackWorktree.empty() && (!attendedAuthorWorktree || !AttendedAuthorWorktreeClone.empty() || !AttendedAuthorCloneFolder.empty()))
 			|| (attendedUpdateConflict && (!attendedOpenPullRequest || attendedOpenOnGithub || fixtureName != "inline-drawer-v1"))

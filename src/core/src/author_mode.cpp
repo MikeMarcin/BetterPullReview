@@ -308,6 +308,19 @@ namespace bpr::core {
 		return "none";
 	}
 
+	namespace {
+		/// [[BPR-2652]], [[BPR-2684]]. The window has read the pull request the
+		/// draft is of: the repository the draft is associated with, or, linked
+		/// by its publication, the one it targets, and the same number.
+		[[nodiscard]] auto read_pull_request_of(const local_draft& aDraft, const std::string_view aOwner, const std::string_view aRepository, const std::uint64_t aNumber) noexcept -> bool
+		{
+			const auto& owner      = aDraft.Association ? aDraft.Association->Owner : aDraft.Target.Target.Repository.Owner;
+			const auto& repository = aDraft.Association ? aDraft.Association->Name : aDraft.Target.Target.Repository.Name;
+			const auto  number     = draft_pull_request_number(aDraft);
+			return number != 0U && aNumber == number && !owner.empty() && same_login(owner, aOwner) && !repository.empty() && same_login(repository, aRepository);
+		}
+	} // namespace
+
 	auto discuss_refusal_of(const discuss_facts& aFacts) noexcept -> discuss_refusal
 	{
 		if (aFacts.Draft == nullptr) {
@@ -317,14 +330,102 @@ namespace bpr::core {
 		if (!linked(draft)) {
 			return discuss_refusal::no_pull_request;
 		}
-		// The pull request is in the repository the draft is associated with,
-		// or, linked by its publication, the one it targets.
-		const auto& owner      = draft.Association ? draft.Association->Owner : draft.Target.Target.Repository.Owner;
-		const auto& repository = draft.Association ? draft.Association->Name : draft.Target.Target.Repository.Name;
-		const auto  number     = draft_pull_request_number(draft);
-		const auto  read       = number != 0U && aFacts.ReadNumber == number && !owner.empty() && same_login(owner, aFacts.ReadOwner)
-			&& !repository.empty() && same_login(repository, aFacts.ReadRepository);
-		return read ? discuss_refusal::none : discuss_refusal::conversation_unread;
+		return read_pull_request_of(draft, aFacts.ReadOwner, aFacts.ReadRepository, aFacts.ReadNumber) ? discuss_refusal::none : discuss_refusal::conversation_unread;
+	}
+
+	auto stable_name(const window_subject aSubject) noexcept -> std::string_view
+	{
+		switch (aSubject) {
+		case window_subject::pull_request:          return "pull_request";
+		case window_subject::local_draft:           return "local_draft";
+		case window_subject::pull_request_worktree: return "pull_request_worktree";
+		}
+		return "pull_request";
+	}
+
+	auto window_subject_of(const local_draft* const aDraft) noexcept -> window_subject
+	{
+		if (aDraft == nullptr) {
+			return window_subject::pull_request;
+		}
+		return linked(*aDraft) ? window_subject::pull_request_worktree : window_subject::local_draft;
+	}
+
+	auto stable_name(const title_chip aChip) noexcept -> std::string_view
+	{
+		switch (aChip) {
+		case title_chip::none:  return "none";
+		case title_chip::local: return "local";
+		case title_chip::draft: return "draft";
+		}
+		return "none";
+	}
+
+	auto decide_title_identity(const title_facts& aFacts) noexcept -> title_identity
+	{
+		auto identity = title_identity{ .Subject = window_subject_of(aFacts.Draft) };
+		switch (identity.Subject) {
+		case window_subject::pull_request:
+			identity.Read = aFacts.ReadNumber != 0U;
+			identity.Chip = identity.Read && aFacts.ReadDraft ? title_chip::draft : title_chip::none;
+			break;
+		case window_subject::local_draft:
+			identity.Chip = title_chip::local;
+			break;
+		case window_subject::pull_request_worktree:
+			identity.Number = draft_pull_request_number(*aFacts.Draft);
+			identity.Read   = read_pull_request_of(*aFacts.Draft, aFacts.ReadOwner, aFacts.ReadRepository, aFacts.ReadNumber);
+			identity.Chip   = identity.Read && aFacts.ReadDraft ? title_chip::draft : title_chip::none;
+			break;
+		}
+		return identity;
+	}
+
+	auto stable_name(const progress_refusal aRefusal) noexcept -> std::string_view
+	{
+		switch (aRefusal) {
+		case progress_refusal::none:                return "none";
+		case progress_refusal::no_pull_request:     return "no_pull_request";
+		case progress_refusal::pull_request_unread: return "pull_request_unread";
+		}
+		return "none";
+	}
+
+	auto progress_refusal_of(const discuss_facts& aFacts) noexcept -> progress_refusal
+	{
+		if (aFacts.Draft == nullptr) {
+			return progress_refusal::none;
+		}
+		if (!linked(*aFacts.Draft)) {
+			return progress_refusal::no_pull_request;
+		}
+		return read_pull_request_of(*aFacts.Draft, aFacts.ReadOwner, aFacts.ReadRepository, aFacts.ReadNumber) ? progress_refusal::none : progress_refusal::pull_request_unread;
+	}
+
+	auto decide_file_progress(const file_progress_facts& aFacts) noexcept -> file_progress
+	{
+		if (!aFacts.Worktree) {
+			// The pull request's own surface: its selected file is in front.
+			return { .Shown = true, .Live = true };
+		}
+		switch (aFacts.Refusal) {
+		case progress_refusal::no_pull_request:
+			return { };
+		case progress_refusal::pull_request_unread:
+			return { .Shown = true, .Why = "Review progress waits until the pull request is read." };
+		case progress_refusal::none:
+			break;
+		}
+		if (!aFacts.Comparing) {
+			return { .Shown = true, .Why = "Select a file's comparison first." };
+		}
+		if (!aFacts.Listed) {
+			return { .Shown = true, .Why = "This file is not in the pull request on GitHub yet: there is no review progress to keep for it." };
+		}
+		if (!aFacts.Held) {
+			return { .Shown = true, .Ask = true, .Why = "Reading this file's review progress." };
+		}
+		return { .Shown = true, .Live = true };
 	}
 
 	auto local_code_mode(const author_mode aShown, const bool aTourInFront) noexcept -> author_mode

@@ -11,6 +11,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/core/discovery_diagnosis.hpp"
 #include "bpr/qt/appearance_settings_panel.hpp"
@@ -380,7 +381,7 @@ try {
 	// [[BPR-1310]]. This exact composed fixture is also the attended candidate.
 	// It uses its own temporary private profile and never reaches a live provider.
 	if (attended && !homeWaiting) {
-		QApplication::setQuitOnLastWindowClosed(true);
+		e2e::let_the_look_quit(*windowA);
 		std::cout << "REPOSITORY_HOME_READY: fixture account octo-reviewer on github.com; no live GitHub reads\n"
 				  << std::flush;
 		QApplication::exec();
@@ -623,7 +624,7 @@ try {
 		// composed fixture, left open after discovery.
 		if (attended) {
 			windowA->resize(1100, 760);
-			QApplication::setQuitOnLastWindowClosed(true);
+			e2e::let_the_look_quit(*windowA);
 			std::cout << "HOME_WAITING_ATTENDED_READY: fixture account; no live GitHub reads\n"
 					  << std::flush;
 			QApplication::exec();
