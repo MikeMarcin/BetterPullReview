@@ -3011,6 +3011,10 @@ namespace bpr::qt {
 		auto* const notice    = new failure_notice_card{ aParent };
 		FailureNotices[aHook] = notice;
 		connect(notice->Open, &QPushButton::clicked, this, [this] { open_failed_run(); });
+		// [[BPR-2693]]. The open stop's card is as tall as its fields: the
+		// notice coming or going places it again, or the notice would squeeze
+		// into the explanation above it, or leave a gap where it was.
+		connect(notice->Dismiss, &QToolButton::clicked, this, [this] { place_stop_card_now(); });
 		return notice;
 	}
 	void review_tour_editor::show_agent_failure(const core::writing_hook aHook, const QString& aWhy)
@@ -3024,11 +3028,13 @@ namespace bpr::qt {
 		auto* const notice  = static_cast<failure_notice_card*>(found->second);
 		notice->say(request, aWhy);
 		restyle_agent_features();
+		place_stop_card_now();
 	}
 	void review_tour_editor::clear_agent_failure(const core::writing_hook aHook)
 	{
-		if (const auto found = FailureNotices.find(aHook); found != FailureNotices.end()) {
+		if (const auto found = FailureNotices.find(aHook); found != FailureNotices.end() && !found->second->isHidden()) {
 			found->second->hide();
+			place_stop_card_now();
 		}
 	}
 	void review_tour_editor::set_agent_failure_dispatch(std::function<void()> aDispatch) { AgentFailureDispatch = std::move(aDispatch); }
@@ -3624,7 +3630,11 @@ namespace bpr::qt {
 			if (writer() && stop != nullptr && stop->Id.value() == id) {
 				if (box->parentWidget() != StopFields) {
 					// Before the row Ready, next is in: its last row.
-					StopFieldsLayout->insertWidget(StopFieldsLayout->count() - 1, box);
+					// [[BPR-2693]]: and before the failure notice, which
+					// stays on that row, next to the Enhance that failed.
+					const auto found  = FailureNotices.find(core::writing_hook::comment);
+					const auto notice = found != FailureNotices.end() ? StopFieldsLayout->indexOf(found->second) : -1;
+					StopFieldsLayout->insertWidget(notice >= 0 ? notice : StopFieldsLayout->count() - 1, box);
 				}
 				box->show();
 				// [[BPR-1930]]. Its parts were shown or hidden while it waited
@@ -4441,6 +4451,9 @@ namespace bpr::qt {
 		// "That text at the bottom is a giant waste of space. No one can or
 		// wants to read that." No hint under the tools: each says what it
 		// does, and its tooltip how.
+		// [[BPR-2693]]. Since [[BPR-2687]] Enhance ends the foot's one row,
+		// so a failed request's notice is the last thing above that row:
+		// read just before the control that failed, nothing between them.
 		fields->addWidget(add_failure_notice(core::writing_hook::comment, StopFields));
 		// [[BPR-1914]] v003. The read stop's own menu opens its side chat,
 		// with the selected words; [[BPR-2013]] then the stop's context menu.
