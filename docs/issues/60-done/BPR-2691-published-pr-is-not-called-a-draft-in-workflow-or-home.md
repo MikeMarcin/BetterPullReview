@@ -111,3 +111,7 @@ is 281 by 23". That is the tour banner's row, which BPR-2680 made a
 `wrapping_row`. It shows in a local draft with no pull request, whose author
 case this card does not change, and BPR-2680's evidence did not run this
 test. It is left to whoever owns BPR-2680's banner.
+
+## Owner verdict
+
+Attended session `04046753d6cd4efb48f196e0c0768768` (state `~/.mask/attended-review/owner-review-20261218-bpr2691-published-words-v001`), handed back 2026-12-18. Both candidates accepted: `workflow-1-not-a-draft`, `home-2-local-chip`. Host stopped; frozen root removed.

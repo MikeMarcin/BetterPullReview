@@ -49,7 +49,6 @@
 #include "bpr/qt/overview_tour_summary.hpp"
 #include "bpr/qt/progress_mark.hpp"
 #include "bpr/qt/pull_request_overview_page.hpp"
-#include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/reading_width_dialog.hpp"
 #include "bpr/qt/refresh_note.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
@@ -16279,11 +16278,12 @@ namespace {
 		// [[BPR-2013]]. Show in code and Suggest an outline left the
 		// application; More and its actions are offered while a stop is edited.
 		// Owner on the live build, 2026-11-11 ("buttons packed in like a
-		// clown car"): Enhance stays a chip; Pick new lines is More's alone
-		// ([[BPR-2687]]).
+		// clown car"): Pick new lines is More's alone ([[BPR-2687]]).
+		// [[BPR-2690]]: Enhance's nib is the trash's square beside More and
+		// the trash; with words it is still a raised chip, not bare text.
 		{
 			const auto* const action = editor->findChild<QPushButton*>(QStringLiteral("tourStopMagic"));
-			expect(action != nullptr && dynamic_cast<const qt::quiet_push_button*>(action) != nullptr && !action->isFlat(), "tourStopMagic is a raised chip, not bare text");
+			expect(action != nullptr && !action->isFlat() && (action->text().isEmpty() ? action->sizeHint() == editor->stop_remove_button()->sizeHint() : action->sizeHint().width() > action->sizeHint().height()), "tourStopMagic is the trash's square or a raised chip, not bare text");
 		}
 		{
 			editor->begin_stop_edit();

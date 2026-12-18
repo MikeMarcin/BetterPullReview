@@ -1,6 +1,6 @@
 {
   "schema": "bpr.workbench-cases.v1",
-  "source_sha256": "2eca96ebd0873ec8d3ecd02a25954ab51028246325f652569e57a2e0d7d4d7b5",
+  "source_sha256": "2513620da92f4bf30dcf6dbf6feec00051548d88e712c024585eff252fd99978",
   "baseline_source_sha256": "494549614119eb58a6236503e29b5a64b0e6649b4f1dfed6a7106d1a27510b91",
   "preconditions": "Each row retains its own QApplication lifetime, original case order, fresh widgets and its original scale. NDEBUG and MSVC iterator diagnostics are configuration preconditions, never interchangeable evidence. The default has no NDEBUG branch and no asserted latency budget; 100ms is exclusive --conversation-reveal only.",
   "selector_cases": {
@@ -218,7 +218,7 @@
       "test_collapsing_a_drawer_returns_space_to_the_centre",
       "test_strip_modalities_positions_and_account",
       "test_author_is_the_owners_mode",
-      "test_my_draft_pull_request_opens_in_author",
+      "test_my_draft_pull_request_opens_as_the_setting_says",
       "test_the_window_title_names_the_open_pull_request",
       "test_title_row_settles_on_content_publication",
       "test_strip_identity_stays_at_every_width",

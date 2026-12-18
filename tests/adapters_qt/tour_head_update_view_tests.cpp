@@ -274,13 +274,14 @@ auto main(int argc, char** argv) -> int
 		settle();
 		auto* const row = editor.findChild<QWidget*>(QStringLiteral("tourMovedStop2"));
 		grouped({ button(QStringLiteral("tourMovedKeep2")), button(QStringLiteral("tourMovedPick2")), button(QStringLiteral("tourMovedDrop2")) }, *row, "the notice's choices");
-		// A stop at rest: Keep, Pick new lines and the trash together, with
-		// no stop being written.
+		// A stop at rest: Keep and Pick new lines together at its words, and
+		// the trash at the row's right end ([[BPR-2690]]), with no stop
+		// being written.
 		editor.go_to_stop(core::tour_stop_id{ 4 });
 		settle();
 		auto* const changed = cardOf(2U);
 		expect(changed != nullptr, "the changed stop's card shows at rest");
-		grouped({ changed->findChild<QToolButton*>(QStringLiteral("tourStopCardRemove")), changed->findChild<QPushButton*>(QStringLiteral("tourStopCardKeepHere")), changed->findChild<QPushButton*>(QStringLiteral("tourStopCardPickLines")) }, *changed, "a stop's own actions");
+		grouped({ changed->findChild<QPushButton*>(QStringLiteral("tourStopCardKeepHere")), changed->findChild<QPushButton*>(QStringLiteral("tourStopCardPickLines")) }, *changed, "a stop's own actions");
 		expect(!changed->findChild<QPushButton*>(QStringLiteral("tourStopCardAccept"))->isVisibleTo(&editor), "a changed stop is kept, given lines or dropped, not accepted as it was");
 		expect(changed->findChild<QLabel*>(QStringLiteral("tourStopCardState"))->text() == QStringLiteral("Its code changed in the push: src/renderer.cpp:41-46, the same lines at the new head"), "its card says where it stands: " + changed->findChild<QLabel*>(QStringLiteral("tourStopCardState"))->text().toStdString());
 		auto* const fine = cardOf(1U);
@@ -290,12 +291,13 @@ auto main(int argc, char** argv) -> int
 		settle();
 		auto* const fields = editor.findChild<QWidget*>(QStringLiteral("tourStopCard"));
 		expect(fields != nullptr && editor.stop_view().Mode != core::tour_stop_view_mode::edit, "the open stop is at rest");
-		grouped({ editor.stop_remove_button(), button(QStringLiteral("tourStopKeepHere")), button(QStringLiteral("tourStopPickLines")) }, *fields, "the open stop's actions");
-		// [[BPR-2679]]. One place for the trash on every stop: the first of
-		// its actions, whatever else the stop offers, so the trashes of the
-		// tour stand in one column.
-		const auto column = [&](QWidget* const aTrash) { return aTrash->mapTo(&editor, QPoint{ 0, 0 }).x(); };
-		const auto here   = column(editor.stop_remove_button());
+		grouped({ button(QStringLiteral("tourStopKeepHere")), button(QStringLiteral("tourStopPickLines")) }, *fields, "the open stop's actions");
+		// [[BPR-2679]]. One place for the trash on every stop, whatever else
+		// the stop offers, so the trashes of the tour stand in one column.
+		// [[BPR-2690]]: that place is the row's right end.
+		const auto column = [&](QWidget* const aTrash) { return aTrash->mapTo(&editor, QPoint{ aTrash->width(), 0 }).x(); };
+		expect(column(editor.stop_remove_button()) >= fields->mapTo(&editor, QPoint{ fields->width(), 0 }).x() - 40, "the open stop's trash ends its row (" + std::to_string(column(editor.stop_remove_button())) + " of " + std::to_string(fields->mapTo(&editor, QPoint{ fields->width(), 0 }).x()) + ")");
+		const auto here = column(editor.stop_remove_button());
 		// Looked up again: opening stop 2 replaced the cards.
 		for (const auto stop : { 1U, 3U, 4U }) {
 			auto* const card = cardOf(stop);
@@ -315,7 +317,12 @@ auto main(int argc, char** argv) -> int
 	editor.go_to_stop(core::tour_stop_id{ 1 });
 	settle();
 	expect(shown(QStringLiteral("tourStopRemove")) && editor.stop_view().Mode != core::tour_stop_view_mode::edit, "the open stop's trash shows at rest");
-	expect(editor.stop_remove_button()->mapTo(editor.findChild<QWidget*>(QStringLiteral("tourStopCard")), QPoint{ 0, 0 }).x() <= 80, "alone on its row, the trash stays at the stop's words (" + std::to_string(editor.stop_remove_button()->mapTo(editor.findChild<QWidget*>(QStringLiteral("tourStopCard")), QPoint{ 0, 0 }).x()) + ")");
+	{
+		// [[BPR-2690]]. Alone on its row, the trash keeps the row's right end.
+		auto* const card  = editor.findChild<QWidget*>(QStringLiteral("tourStopCard"));
+		const auto  right = editor.stop_remove_button()->mapTo(card, QPoint{ editor.stop_remove_button()->width(), 0 }).x();
+		expect(right >= card->width() - 40, "alone on its row, the trash keeps its right end (" + std::to_string(right) + " of " + std::to_string(card->width()) + ")");
+	}
 	expect(editor.stop_remove_button()->toolTip() == QStringLiteral("Remove stop\u2026 (Shift-click removes without asking)") && !editor.stop_remove_button()->property("danger").toBool(), "the trash says a click asks, and is drawn as the other icons are");
 	const auto answer = [&](const char* const aName) {
 		auto* const question = editor.remove_question();
@@ -340,10 +347,12 @@ auto main(int argc, char** argv) -> int
 		expect(detail != nullptr && !detail->isEnabled() && detail->text().contains(QStringLiteral("stay on GitHub")) && detail->text().contains(QStringLiteral("brings the stop back")), "it says what stays and how to take it back");
 		expect(yes != nullptr && yes->text() == QStringLiteral("Remove stop 4") && keep != nullptr && keep->text() == QStringLiteral("Keep stop") && question->activeAction() == keep, "Remove and Keep, with Keep under the keyboard");
 		// Where the screen has room for it there; a platform moves a menu
-		// that would leave the screen.
-		const auto anchor = fourth->mapToGlobal(QPoint{ 0, fourth->height() });
-		if (const auto* const screen = QGuiApplication::screenAt(anchor); screen != nullptr && screen->availableGeometry().contains(QRect{ anchor, question->size() })) {
-			const auto under = question->geometry().topLeft() - anchor;
+		// that would leave the screen. [[BPR-2690]]: the trash ends its
+		// row, so the question hangs under it, right edge on its right edge.
+		const auto anchor = fourth->mapToGlobal(QPoint{ fourth->width(), fourth->height() });
+		const auto placed = QRect{ QPoint{ anchor.x() - question->width(), anchor.y() }, question->size() };
+		if (const auto* const screen = QGuiApplication::screenAt(anchor); screen != nullptr && screen->availableGeometry().contains(placed)) {
+			const auto under = question->geometry().topRight() - placed.topRight();
 			expect(std::abs(under.x()) <= 40 && std::abs(under.y()) <= 40, "the question opens at the trash that was pressed (" + std::to_string(under.x()) + ", " + std::to_string(under.y()) + ")");
 		}
 	}

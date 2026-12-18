@@ -325,6 +325,25 @@ auto main(int argc, char** argv) -> int
 		expect(editor.findChild<QWidget*>(QStringLiteral("tourStopMore"))->mapTo(&editor, QPoint{ 0, 0 }).x() > editor.findChild<QWidget*>(QStringLiteral("tourStopSave"))->mapTo(&editor, QPoint{ 0, 0 }).x()
 				   && top("tourStopSave") > top("tourStopBody"),
 			   "Enhance and More end the row under the explanation, after Accept");
+		// [[BPR-2690]], owner on BPR-2687's look: "now the trashcan belongs in
+		// that right group. And the enhance button should get sized to match
+		// the trash button, so all 3 match style." Enhance, More, then the
+		// trash, side by side at the row's right end, one square each.
+		{
+			const auto left  = [&](const char* aName) { return editor.findChild<QWidget*>(QString::fromLatin1(aName))->mapTo(&editor, QPoint{ 0, 0 }).x(); };
+			const auto right = [&](const char* aName) {
+				auto* const widget = editor.findChild<QWidget*>(QString::fromLatin1(aName));
+				return widget->mapTo(&editor, QPoint{ widget->width(), 0 }).x();
+			};
+			expect(right("tourStopSave") < left("tourStopMagic") && right("tourStopMagic") <= left("tourStopMore") && right("tourStopMore") <= left("tourStopRemove"), "Accept, then Enhance, More and the trash, left to right");
+			expect(left("tourStopMore") - right("tourStopMagic") <= 6 && left("tourStopRemove") - right("tourStopMore") <= 6, "the three stand together as one group");
+			auto* const fields = editor.findChild<QWidget*>(QStringLiteral("tourStopFields"));
+			expect(right("tourStopRemove") >= fields->mapTo(&editor, QPoint{ fields->width(), 0 }).x() - 40, "the trash ends the row, at the explanation's right edge");
+			const auto side = editor.findChild<QWidget*>(QStringLiteral("tourStopRemove"))->size();
+			for (const auto* name : { "tourStopMagic", "tourStopMore" }) {
+				expect(editor.findChild<QWidget*>(QString::fromLatin1(name))->size() == side, std::string{ name } + " is the trash's size: " + std::to_string(editor.findChild<QWidget*>(QString::fromLatin1(name))->width()) + "x" + std::to_string(editor.findChild<QWidget*>(QString::fromLatin1(name))->height()) + " against " + std::to_string(side.width()) + "x" + std::to_string(side.height()));
+			}
+		}
 		for (const auto* name : { "tourEditPickLines", "tourAddRelated", "tourRemoveRelated", "tourRelatedSources", "tourUseSelectedLines" }) {
 			expect(editor.findChild<QWidget*>(QString::fromLatin1(name)) == nullptr, std::string{ name } + " is gone");
 		}

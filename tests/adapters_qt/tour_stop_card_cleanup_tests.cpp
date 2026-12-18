@@ -336,9 +336,11 @@ auto main(int argc, char** argv) -> int
 		const auto  trashAt      = trash->mapTo(fields, QPoint{ 0, 0 });
 		const auto  cancelAt     = cancelButton->mapTo(fields, QPoint{ 0, 0 });
 		expect(trash->isVisible() && trash->accessibleName() == QStringLiteral("Remove stop") && trash->toolTip() == QStringLiteral("Remove stop\u2026 (Shift-click removes without asking)"), "written, the trash is named Remove stop and its tooltip says a Shift-click does not ask: " + trash->toolTip().toStdString());
-		// [[BPR-2013]]. Show in code is gone; the trash keeps the foot's left.
-		expect(std::abs((trashAt.y() + trash->height() / 2) - (cancelAt.y() + cancelButton->height() / 2)) <= 4 && trashAt.x() + trash->width() < cancelAt.x() && cancelAt.x() < saveButton->mapTo(fields, QPoint{ 0, 0 }).x(),
-			   "the trash is left of Cancel, then Save");
+		// [[BPR-2013]]. Show in code is gone. [[BPR-2690]]: Cancel, then
+		// Save, and the trash ends the row, after Enhance and More.
+		auto* const moreButton = editor->findChild<QToolButton*>(QStringLiteral("tourStopMore"));
+		expect(std::abs((trashAt.y() + trash->height() / 2) - (cancelAt.y() + cancelButton->height() / 2)) <= 4 && cancelAt.x() < saveButton->mapTo(fields, QPoint{ 0, 0 }).x() && moreButton->mapTo(fields, QPoint{ moreButton->width(), 0 }).x() <= trashAt.x(),
+			   "Cancel, then Save, and the trash after More on their row");
 		const auto titleRight = editor->stop_title()->mapTo(fields, QPoint{ editor->stop_title()->width(), 0 }).x();
 		// Owner on the live build, 2026-11-11: the pencil keeps its room while
 		// the stop is edited, so nothing in the row moves.

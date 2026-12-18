@@ -316,14 +316,19 @@ themes, rendering mechanics, and event translation.
   Fix with the agent asks about, the proposal and what may be accepted, the
   remove question and whether a press asks, the picking band's words and
   whether Use can be pressed. Do not word any of these in Qt. A stop's trash
-  is `trash_icon_button`, the first control of the stop's actions on every
-  stop, and it goes through `ask_remove_stop`; do not connect a trash or a
+  is `trash_icon_button`, the last control of the stop's row on every stop,
+  at its right end ([[BPR-2690]]), and it goes through `ask_remove_stop`; do not connect a trash or a
   Drop stop to `remove_stop` directly, and do not move the trash by a stop's
   state. The question is a non-modal `QMenu` at the control pressed
   (`remove_question()`); a test answers it by triggering `tourStopRemoveYes`
   or `tourStopRemoveKeep`, and sends a real Shift mouse press to bypass it.
-  A written stop's controls are one row: the trash, Cancel and Accept, with
-  Enhance and More (`tourStopActions`) at its end. Pick new lines is More's
+  A written stop's controls are one row: Cancel and Accept, with Enhance,
+  More and the trash (`tourStopActions`) at its end; at rest Enhance and More
+  give way and the trash keeps its place, as each card's trash ends its own
+  row. Those three wear one face at one square (`paint_stop_tool`,
+  `stop_tool_side`; owner, 2026-12-18: "so all 3 match style"); do not give
+  one of them a native bezel or another size. Enhance is a raised chip only
+  while it says something in words (Generate comment, Stop drafting). Pick new lines is More's
   menu alone (`tourStopMorePickLines`), on every stop, moved or not, through
   `choose_stop` ([[BPR-2686]], [[BPR-2687]]). The linked-code tools (Link
   selected lines, Unlink, the Linked code list) and Use selected lines with
