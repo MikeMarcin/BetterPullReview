@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2699"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Windows release 188 qualification failures",
+  "created": "2026-12-19T19:04:45.360583+00:00",
+  "base": "de0669def757a9163114831d38837f00acf0d329"
+}
