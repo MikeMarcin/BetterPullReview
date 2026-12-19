@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2695"
 title: "test_network_isolation_manifest fails on Windows because thirteen 0.6.0 rows are pinned unmeasured"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release blocker: BPR-2694, BPR-2677
 acceptance: [{"criterion":"AC1: the moved and fixed tour courses are measured direct and contained on Windows and pinned with their measured refusal","outcome":"pass","revision":"d3da0e64f","evidence":{"kind":"command","detail":"Windows station, Release tree at 67881ddf0, Interactive Limited session 1, generated CTest file keeping every configured property. moved: direct passed in 12.02 s; behind better_pull_review_network_sandbox.exe, exit 1, first line 'private data root refused'. fixed: direct passed in 13.49 s; contained, exit 1, 'private data root refused'. Digests unchanged. Both pinned private-data-root-refused."}},{"criterion":"AC2: the eleven author source and Feedback look rows are measured the same way and pinned with their measured refusal","outcome":"pass","revision":"2f1d4e08e","evidence":{"kind":"command","detail":"Same station, source and session. All eleven contained runs stop first at 'FAILED: fixture git command': child exit 1 for the author source and Implement rows, 3 for the evaluation and result looks. All are pinned fixture-git-command-failed. Directly, nine pass. application_feedback_implement_desktop_public_path and application_feedback_implement_look_answered fail natively, twice, at 'the answer is typed in a box the page was scrolled to: thread:T3' (see Owed). Digests unchanged."}},{"criterion":"AC3: the Windows manifest gate passes and no registered row is still pinned unmeasured","outcome":"pass","revision":"2f1d4e08e","evidence":{"kind":"command","detail":"Station checkout at 2f1d4e08e. ctest -C Release and -C Debug -R '^test_network_isolation_manifest$' against build/windows-dev: TEST_NETWORK_ISOLATION_OK:configured=1220:registrations=1139:backend=windows-appcontainer for both. None of the 13 pins still unmeasured is among the 1220 rows ctest -N lists for Release or Debug. macOS: verify_test_network_isolation_tests.py passed; the documentation gate's only error is this card's placeholder ID."}}]
 ---
 
-# BPR-NNNN: measure the 0.6.0 rows pinned unmeasured on Windows
+# BPR-2695: measure the 0.6.0 rows pinned unmeasured on Windows
 
 ## What is wrong
 
