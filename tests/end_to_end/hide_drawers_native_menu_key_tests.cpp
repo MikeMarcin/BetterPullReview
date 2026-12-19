@@ -133,6 +133,17 @@ int main(int argc, char** argv)
 	// text; the note is reset, the window activated again and the key sent
 	// again, a bounded number of times. That the key hid no drawer is checked
 	// on every attempt.
+	//
+	// A person typing elsewhere needs no activation move to reach the note:
+	// once the course has activated its window, that window is key, and what
+	// they type goes to it. Release build 187 read ".half a sentence" and
+	// " half a sentence" with no activation move, the note focused and no
+	// drawer hidden; Command-B types no "b". AppKit's own event queue tells
+	// the two apart: a local monitor counts every key-down the process takes
+	// from it, and the course's Command-B, sent straight to
+	// `-[NSApplication sendEvent:]`, is not one of them. An attempt during
+	// which a key-down arrived that the course did not send proves nothing
+	// about the note's text either, and is made again the same way.
 	auto activationMoves = 0;
 	QObject::connect(&application, &QGuiApplication::focusWindowChanged, &application, [&activationMoves] { ++activationMoves; });
 	const auto active     = [&window] { return QGuiApplication::focusWindow() == window.windowHandle(); };
@@ -148,6 +159,10 @@ int main(int argc, char** argv)
 	const auto lostKeyboard = [] {
 		note("the window's activation moved during the key (frontmost: " + native::frontmost_application_name()
 			 + "); the window is activated again and the key sent again");
+	};
+	const auto typedElsewhere = [] {
+		note(std::to_string(native::foreign_key_count())
+			 + " key-down(s) the course did not send reached the window during the key; the note is reset and the key sent again");
 	};
 	constexpr auto attempts = 5;
 
@@ -185,6 +200,7 @@ int main(int argc, char** argv)
 	const auto sentence = QStringLiteral("half a sentence");
 	for (auto attempt = 1;; ++attempt) {
 		expect(active() || reactivate(), "the window is the focus window again");
+		native::begin_foreign_key_count();
 		body->setPlainText(sentence);
 		body->setFocus(Qt::OtherFocusReason);
 		expect(wait_quietly([body] { return QApplication::focusWidget() == body; }, 2000) && !body->isReadOnly(),
@@ -198,15 +214,20 @@ int main(int argc, char** argv)
 			settle(400);
 		}
 		note("note focused: toggles=" + std::to_string(toggles) + " open=" + std::to_string(open() ? 1 : 0)
-			 + " activation moves=" + std::to_string(activationMoves) + " note has focus=" + std::to_string(body->hasFocus() ? 1 : 0));
+			 + " activation moves=" + std::to_string(activationMoves) + " foreign keys=" + std::to_string(native::foreign_key_count())
+			 + " note has focus=" + std::to_string(body->hasFocus() ? 1 : 0) + " note unchanged=" + std::to_string(body->toPlainText() == sentence ? 1 : 0));
 		expect(toggles == 0 && open(), "with a note focused, Command-B on the native menu bar hides nothing");
-		if (sent && activationMoves == 0 && active()) {
+		if (sent && activationMoves == 0 && native::foreign_key_count() == 0 && active()) {
 			expect(body->hasFocus() && body->toPlainText() == sentence,
 				   "with a note focused, Command-B on the native menu bar types nothing and the note keeps the keyboard");
 			break;
 		}
-		expect(attempt < attempts, "the window kept the keyboard through one Command-B");
-		lostKeyboard();
+		expect(attempt < attempts, "the window kept the keyboard, and no one else typed, through one Command-B");
+		if (activationMoves > 0 || !active()) {
+			lostKeyboard();
+		} else {
+			typedElsewhere();
+		}
 	}
 
 	// The same key from a list goes to the command, by AppKit's menu or Qt's

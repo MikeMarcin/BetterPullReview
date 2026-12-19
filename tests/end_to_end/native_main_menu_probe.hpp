@@ -114,6 +114,19 @@ namespace bpr::tests::native_menu {
 	/// \details AppKit offers a key equivalent to the key window and then to
 	/// the main menu. Returns false when there is no key window or main menu.
 	[[nodiscard]] auto send_command_key_to_key_window(char aKey) -> bool;
+	/// \brief Starts counting key-downs this process receives that this probe
+	/// did not send, and resets the count.
+	///
+	/// \details The courses run on the shared live desktop, where the window
+	/// they activate becomes the key window and so receives whatever a person
+	/// types there. An AppKit local event monitor sees each key-down the
+	/// application takes from its event queue; the keys `send_command_key` and
+	/// `send_command_key_to_key_window` send are not counted. The monitor is
+	/// installed once and stays for the life of the process.
+	void begin_foreign_key_count();
+	/// \brief Key-downs counted since `begin_foreign_key_count` that this probe
+	/// did not send.
+	[[nodiscard]] auto foreign_key_count() -> std::size_t;
 	/// \brief Performs the named item of the named main-menu menu as a click would.
 	[[nodiscard]] auto perform_main_menu_item(std::string_view aMenuTitle, std::string_view aItemTitle) -> bool;
 }
