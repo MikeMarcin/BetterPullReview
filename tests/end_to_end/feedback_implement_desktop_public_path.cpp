@@ -398,6 +398,22 @@ namespace {
 		return card == nullptr ? nullptr : card->findChild<QLineEdit*>(QStringLiteral("workbenchFeedbackAnswer"));
 	}
 
+	/// Scrolls the page to an answer's box so that the page stands scrolled,
+	/// whatever the platform's fonts make of the cards above the box.
+	/// ensureWidgetVisible scrolls nothing for a box already in view: with
+	/// Windows' default font the third card's box is in view on the unscrolled
+	/// page, and a check that Return leaves the page where it was would hold
+	/// for a page that jumps to its top. A box in view on the unscrolled page
+	/// goes up to the margin below the top.
+	void scroll_to(const session& aSession, QWidget& aBox, const int aMargin)
+	{
+		auto* const scroll = aSession.scroll();
+		scroll->ensureWidgetVisible(&aBox, 0, aMargin);
+		if (auto* const bar = scroll->verticalScrollBar(); bar->value() == bar->minimum()) {
+			bar->setValue(aBox.mapTo(scroll->widget(), QPoint{ 0, 0 }).y() - aMargin);
+		}
+	}
+
 	/// Where a widget stands on the page: its top in the list's viewport.
 	[[nodiscard]] auto place(const session& aSession, const QWidget& aWidget) -> int { return aWidget.mapTo(aSession.scroll()->viewport(), QPoint{ 0, 0 }).y(); }
 
@@ -462,7 +478,7 @@ namespace {
 			// The second yellow box in view, the keyboard in it.
 			auto* const box = answer_box(s, "thread:T5");
 			expect(box != nullptr, "an item that needs my answer has the box");
-			s.scroll()->ensureWidgetVisible(box, 0, 160);
+			scroll_to(s, *box, 160);
 			box->setFocus(Qt::OtherFocusReason);
 			settle(s.Lanes);
 			// On a real desktop the window may not be the active one yet: the
@@ -492,7 +508,7 @@ namespace {
 		for (const auto& given : answers) {
 			auto* const box = answer_box(s, given.Item);
 			expect(box != nullptr, "an item that needs my answer has the box: " + given.Item);
-			s.scroll()->ensureWidgetVisible(box, 0, 80);
+			scroll_to(s, *box, 80);
 			box->setFocus(Qt::MouseFocusReason);
 			settle(s.Lanes);
 			type(*box, given.Words);
