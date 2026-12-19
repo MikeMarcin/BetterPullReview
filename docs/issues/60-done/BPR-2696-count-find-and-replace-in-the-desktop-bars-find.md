@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2696"
 title: "qt_profiles_settings_panel fails because it still counts six commands in the desktop bar's Find"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release qualification build, macOS 
 acceptance: [{"criterion":"AC1: qt_profiles_settings_panel passes on macOS, repeatedly","outcome":"pass","revision":"21221e176","evidence":{"kind":"command","command":"ctest --test-dir build/dev -R profiles_settings (five runs)","detail":"Failed on origin/main 93bab3111 with 'Find, file and change navigation, First and Last change and Go to header/source lead it, on the window's keys'; passes 5 of 5 after the count is seven."}},{"criterion":"AC2: the keyboard shortcut catalogue courses still pass","outcome":"pass","revision":"21221e176","evidence":{"kind":"command","command":"ctest --test-dir build/dev -R 'keyboard|shortcut|profiles_settings'","detail":"4 of 4 pass: qt_keyboard_shortcuts_scale_100, _125, _200 and qt_profiles_settings_panel."}},{"criterion":"AC3: the format check and documentation gate pass","outcome":"pass","revision":"21221e176","evidence":{"kind":"command","command":"_coding-standard/scripts/format.py --check on the changed file; python3 scripts/verify_documentation.py --root .","detail":"format_check.py: Formatting check passed (clang-format 22.1.8). Documentation gate: the only error is this card's unallocated placeholder ID, so it is owed again after allocation."}}]
 ---
 
-# BPR-NNNN: count Find and Replace in the desktop bar's Find
+# BPR-2696: count Find and Replace in the desktop bar's Find
 
 ## What is wrong
 

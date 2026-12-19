@@ -403,7 +403,7 @@ namespace {
 		// [[BPR-1581]]: Show Thread in Discuss and in Review follow Threads
 		// (RFC-BPR-0146 removed Show Thread in Threads), so twenty-seven;
 		// [[BPR-2041]] adds Go to line and [[BPR-2455]] Expand Chat.
-		// [[BPR-NNNN]]: Find holds seven, [[BPR-2672]]'s Find and Replace
+		// [[BPR-2696]]: Find holds seven, [[BPR-2672]]'s Find and Replace
 		// after the pane's three, as the window's Find does.
 		expect(viewActions.size() == 29 && viewActions[0]->text() == QStringLiteral("&Find") && viewActions[0]->menu() != nullptr
 				   && viewActions[0]->menu()->actions().size() == 7
