@@ -322,7 +322,7 @@ Every contained run returned in under 0.25 s. Its child exit is the one in the
 table, the same refusal as the local-draft siblings already pinned
 `fixture-git-command-failed`. The two direct failures happened again when
 rerun. They are a native Windows failure of the Implement course, before any
-containment, and the pin does not depend on them. [[BPR-NNNN]] found the
+containment, and the pin does not depend on them. [[BPR-2697]] found the
 course's own setup at fault (the answer box was already in view with the
 offscreen Windows font, so the page was never scrolled) and fixed it; both
 rows then passed directly in Release and Debug.
