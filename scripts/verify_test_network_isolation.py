@@ -1081,11 +1081,12 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # directly (5.70 s); contained, "private data root refused".
     "application_review_tour_publication_revoked": "private-data-root-refused",
     # [[BPR-2676]] added moved to the courses' foreach and [[BPR-2679]] added
-    # fixed beside it, both registered on macOS without their pins. The same
-    # executable and private test root as their siblings; not yet measured on
-    # Windows.
-    "application_review_tour_publication_moved": "unmeasured (registered on macOS)",
-    "application_review_tour_publication_fixed": "unmeasured (registered on macOS)",
+    # fixed beside it, the same executable and private test root as their
+    # siblings. Measured on the Windows station on 2026-12-19 (Release, source
+    # 67881ddf0, Interactive Limited session 1): both pass directly (moved
+    # 12.02 s, fixed 13.49 s); contained, "private data root refused".
+    "application_review_tour_publication_moved": "private-data-root-refused",
+    "application_review_tour_publication_fixed": "private-data-root-refused",
     "application_diagnostic_controls_public_path": "dos-volume-name",
     "application_review_submission_composition_scale_125": "dos-volume-name",
     "application_review_submission_composition_scale_200": "dos-volume-name",

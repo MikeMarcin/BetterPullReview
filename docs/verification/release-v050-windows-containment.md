@@ -268,3 +268,30 @@ The SHA-256 digests before and after matched for the tour executable
 (`5cd60dda047e89cb4285f3c41950ffdcf68dbca7fa8fe903e8dedf34999a19d0`) and the
 launcher (`c3787d6cfcc0ec6d255d1fce8f197aaf49074ca6099f28f2a4df07d6aeb05b1f`).
 The fixture uses no installed provider.
+
+## The moved and fixed tour courses at `67881ddf0`
+
+[[BPR-2676]] and [[BPR-2679]] registered
+`application_review_tour_publication_moved` and
+`application_review_tour_publication_fixed` on macOS, and [[BPR-2694]] pinned
+them `unmeasured (registered on macOS)`, which the `windows-appcontainer`
+backend refuses. On 2026-12-19 the Windows x64 Release station, at source
+`67881ddf0` in an Interactive Limited session 1, ran each configured command
+directly, then unchanged behind the AppContainer launcher. Both runs used a
+generated CTest file that kept the arguments, working directory, offscreen
+environment, environment modifications, fail and pass expressions and
+deadline.
+
+| Course | Direct | Contained exit | First contained observation | Pin |
+| --- | --- | ---: | --- | --- |
+| `application_review_tour_publication_moved` | passed, 12.02 s, `review-tour-publication:moved:pass` | 1 | `private data root refused` | `private-data-root-refused` |
+| `application_review_tour_publication_fixed` | passed, 13.49 s, `review-tour-publication:fixed:pass` | 1 | `private data root refused` | `private-data-root-refused` |
+
+Each contained run returned in under 0.1 s. After the refusal it printed only
+the QTemporaryDir cleanup diagnostic and `TEST_RUNNER_CHILD_EXIT:1`.
+The SHA-256 digests before and after matched for the tour executable
+(`765f4fb56b638e986ab43916d34e93206f8b7a05e5e4bc15c100ceb039756e5d`), the
+fixture agent `fixed` starts
+(`d5cc32bd1227a71c0c1ca33c568a408e90202fc795564f90f311258e74012a8e`) and the
+launcher (`c3787d6cfcc0ec6d255d1fce8f197aaf49074ca6099f28f2a4df07d6aeb05b1f`).
+No installed provider or real agent ran.
