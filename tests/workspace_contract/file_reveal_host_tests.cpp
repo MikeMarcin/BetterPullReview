@@ -5,7 +5,9 @@
 /// and a folder are revealed with the core's launch; a link (to a file inside
 /// or a folder outside), a missing file, a path out of the root and a
 /// relative root are each refused with their reason and launch nothing; a
-/// failed launch says so.
+/// failed launch says so. The host plans for this platform's file manager, as
+/// the application composes it: a worktree's root is `C:\\...` on Windows,
+/// which Finder's planning would refuse as no full path.
 
 #include "../sqlite_contract/scratch_root.hpp"
 #include "workspace_fixture.hpp"
@@ -14,6 +16,7 @@
 #include "bpr/application/file_reveal.hpp"
 #include "bpr/core/file_manager_reveal.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -68,13 +71,37 @@ namespace {
 		bool                           Fail = false;
 	};
 
+	/// \brief The platform's file manager, which the application composes.
+	const auto native = application::native_file_manager();
+
+	/// \brief The Windows directory Explorer is named from; empty elsewhere,
+	/// as the application passes it.
+	[[nodiscard]] auto windows_directory() -> std::string { return native == core::file_manager::explorer ? std::string{ "C:\\Windows" } : std::string{ }; }
+
+	/// \brief A path as the file manager is given it, in native separators.
+	[[nodiscard]] auto native_path(fs::path aPath) -> std::string { return aPath.make_preferred().string(); }
+
+	/// \brief Whether the plan's launch names `aItem` as its manager takes it.
+	[[nodiscard]] auto launch_names(const core::reveal_plan& aPlan, const std::string& aItem) -> bool
+	{
+		if (!aPlan.Command || aPlan.Item != aItem) {
+			return false;
+		}
+		switch (aPlan.Manager) {
+		case core::file_manager::finder:      return aPlan.Command->Arguments == std::vector<std::string>{ "-R", aItem };
+		case core::file_manager::explorer:    return aPlan.Command->NativeArguments == "/select,\"" + aItem + "\"";
+		case core::file_manager::freedesktop: return std::ranges::find(aPlan.Command->Arguments, "array:string:" + core::file_address(aItem)) != aPlan.Command->Arguments.end();
+		}
+		return false;
+	}
+
 	struct course
 	{
 		std::unique_ptr<application::workspace_source_port> Source = adapters::workspace::make_local_workspace_source();
 		recording_manager                                   Manager;
 		manual_lane                                         Effects;
 		manual_lane                                         Decisions;
-		application::file_reveal_host                       Host{ *Source, Manager, core::file_manager::finder, std::string{ }, Effects, Decisions };
+		application::file_reveal_host                       Host{ *Source, Manager, native, windows_directory(), Effects, Decisions };
 		std::vector<application::file_reveal_outcome>       Outcomes;
 
 		course()
@@ -108,20 +135,20 @@ auto main() -> int
 	const auto root = worktree.string();
 
 	auto run = course{ };
-	expect(run.Host.manager() == core::file_manager::finder, "the host reveals in the file manager it was given");
+	expect(run.Host.manager() == native, "the host reveals in the file manager it was given");
 
 	// A file: the core's launch, the file selected.
 	{
 		const auto outcome = run.reveal(root, "src/main.cpp");
 		expect(outcome.Revealed && !outcome.Refusal && outcome.Path == "src/main.cpp", "a file of the worktree is revealed");
-		expect(run.Manager.Plans.size() == 1U && run.Manager.Plans.back() == core::plan_reveal(core::file_manager::finder, { .Root = root, .Path = "src/main.cpp" }, false),
+		expect(run.Manager.Plans.size() == 1U && run.Manager.Plans.back() == core::plan_reveal(native, { .Root = root, .Path = "src/main.cpp" }, false, windows_directory()),
 			   "with the core's own plan for that file");
-		expect(run.Manager.Plans.back().Command->Arguments == std::vector<std::string>{ "-R", (worktree / "src/main.cpp").string() }, "open -R names the worktree's file");
+		expect(launch_names(run.Manager.Plans.back(), native_path(worktree / "src" / "main.cpp")), "the launch names the worktree's file");
 	}
 	// The worktree folder and a folder in it.
 	{
-		expect(run.reveal(root, "").Revealed && run.Manager.Plans.back().Item == root, "the worktree folder itself is revealed");
-		expect(run.reveal(root, "src").Revealed && run.Manager.Plans.back().Item == (worktree / "src").string(), "a folder of the worktree is revealed");
+		expect(run.reveal(root, "").Revealed && launch_names(run.Manager.Plans.back(), native_path(worktree)), "the worktree folder itself is revealed");
+		expect(run.reveal(root, "src").Revealed && launch_names(run.Manager.Plans.back(), native_path(worktree / "src")), "a folder of the worktree is revealed");
 	}
 	const auto launched = run.Manager.Plans.size();
 	// Refusals: each says why and launches nothing.
