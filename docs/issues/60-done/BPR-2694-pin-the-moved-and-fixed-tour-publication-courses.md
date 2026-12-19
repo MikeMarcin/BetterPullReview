@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2694"
 title: "test_network_isolation_manifest fails because the moved and fixed tour courses are unpinned"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"0.6.0 release candidate build 184, macOS 
 acceptance: [{"criterion":"AC1: both courses are pinned and the manifest gate passes on macOS","outcome":"pass","revision":"ac052e9a8","evidence":{"kind":"command","command":"ctest --preset dev -R '^test_network_isolation_manifest$'","detail":"Failed on build 184 and origin/main d9ff142f7 with both names unpinned; passes after the pin: TEST_NETWORK_ISOLATION_OK:configured=1298:registrations=1139:backend=macos-sandbox-exec."}},{"criterion":"AC2: the two courses still pass","outcome":"pass","revision":"ac052e9a8","evidence":{"kind":"command","command":"ctest --preset dev -R 'test_network_isolation_manifest|application_review_tour_publication'","detail":"18 of 18 pass on macOS arm64 dev, including application_review_tour_publication_moved (4.24 s) and application_review_tour_publication_fixed (4.96 s)."}},{"criterion":"AC3: the gate's own tests, the documentation gate and the format check pass","outcome":"pass","revision":"ac052e9a8","evidence":{"kind":"command","command":"python3 tests/scripts/verify_test_network_isolation_tests.py; python3 scripts/verify_documentation.py --root .; cmake --build --preset dev --target coding-format-check","detail":"verify_test_network_isolation_tests.py: 75 tests OK. Documentation gate: with the unallocated placeholder ID its only error is this card's id format; with a stand-in ID the only error is the NEXT_ID counter, so it is owed again after the ID is allocated. coding-format-check: Formatting check passed (clang-format 22.1.8)."}}]
 ---
 
-# BPR-NNNN: pin the moved and fixed tour publication courses
+# BPR-2694: pin the moved and fixed tour publication courses
 
 ## What is wrong
 
