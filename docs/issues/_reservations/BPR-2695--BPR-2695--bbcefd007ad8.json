@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2695"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Measure the rows pinned unmeasured in 0.6.0 on Windows",
+  "created": "2026-12-19T03:33:35.088334+00:00",
+  "base": "67881ddf0a104dca80f2c97e82c4f98d62f5c979"
+}

@@ -1081,11 +1081,12 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # directly (5.70 s); contained, "private data root refused".
     "application_review_tour_publication_revoked": "private-data-root-refused",
     # [[BPR-2676]] added moved to the courses' foreach and [[BPR-2679]] added
-    # fixed beside it, both registered on macOS without their pins. The same
-    # executable and private test root as their siblings; not yet measured on
-    # Windows.
-    "application_review_tour_publication_moved": "unmeasured (registered on macOS)",
-    "application_review_tour_publication_fixed": "unmeasured (registered on macOS)",
+    # fixed beside it, the same executable and private test root as their
+    # siblings. Measured on the Windows station on 2026-12-19 (Release, source
+    # 67881ddf0, Interactive Limited session 1): both pass directly (moved
+    # 12.02 s, fixed 13.49 s); contained, "private data root refused".
+    "application_review_tour_publication_moved": "private-data-root-refused",
+    "application_review_tour_publication_fixed": "private-data-root-refused",
     "application_diagnostic_controls_public_path": "dos-volume-name",
     "application_review_submission_composition_scale_125": "dos-volume-name",
     "application_review_submission_composition_scale_200": "dos-volume-name",
@@ -1223,22 +1224,29 @@ WINDOWS_UNCONTAINED_TESTS: dict[str, str] = {
     # [[BPR-2674]], [[BPR-2677]]. Author's diff and its notice on a real
     # worktree and a local bare repository. [[BPR-2674]] registered the course
     # and its three looks without their pins; [[BPR-2677]] found them when it
-    # ran this gate. Not yet measured on the Windows station.
-    "application_author_source_desktop_public_path": "unmeasured (registered on macOS)",
-    "application_author_source_look_current": "unmeasured (registered on macOS)",
-    "application_author_source_look_behind": "unmeasured (registered on macOS)",
-    "application_author_source_look_github-ahead": "unmeasured (registered on macOS)",
+    # ran this gate. Measured on the Windows station on 2026-12-19 (Release,
+    # source 67881ddf0, Interactive Limited session 1): all four pass
+    # directly; contained, child exit 1 at "FAILED: fixture git command".
+    "application_author_source_desktop_public_path": "fixture-git-command-failed",
+    "application_author_source_look_current": "fixture-git-command-failed",
+    "application_author_source_look_behind": "fixture-git-command-failed",
+    "application_author_source_look_github-ahead": "fixture-git-command-failed",
     # [[BPR-2683]]. The Feedback report's Implement on a real worktree with
-    # the fixture agent, and the three looks the owner judges. Not yet
-    # measured on the Windows station.
-    "application_feedback_implement_desktop_public_path": "unmeasured (registered on macOS)",
-    "application_feedback_implement_look_answer": "unmeasured (registered on macOS)",
-    "application_feedback_implement_look_answered": "unmeasured (registered on macOS)",
-    "application_feedback_implement_look_undecided": "unmeasured (registered on macOS)",
+    # the fixture agent, and the three looks the owner judges. Measured with
+    # the rows above: contained, child exit 1 at "FAILED: fixture git
+    # command". Directly, answer and undecided pass; the course and the
+    # answered look fail natively, twice, at "the answer is typed in a box the
+    # page was scrolled to: thread:T3", before any containment.
+    "application_feedback_implement_desktop_public_path": "fixture-git-command-failed",
+    "application_feedback_implement_look_answer": "fixture-git-command-failed",
+    "application_feedback_implement_look_answered": "fixture-git-command-failed",
+    "application_feedback_implement_look_undecided": "fixture-git-command-failed",
     # [[BPR-2688]]. The Feedback looks' checks, which quit from every field.
-    "application_feedback_evaluation_look_items": "unmeasured (registered on macOS)",
-    "application_feedback_evaluation_look_iterated": "unmeasured (registered on macOS)",
-    "application_feedback_result_look_iterated": "unmeasured (registered on macOS)",
+    # Measured with the rows above: all three pass directly; contained, child
+    # exit 3 at "FAILED: fixture git command".
+    "application_feedback_evaluation_look_items": "fixture-git-command-failed",
+    "application_feedback_evaluation_look_iterated": "fixture-git-command-failed",
+    "application_feedback_result_look_iterated": "fixture-git-command-failed",
 }
 # BPR-0573 integration audit at 0ff88046 listed source registrations with no
 # measured Windows exception, counted only as pending source inventory so they

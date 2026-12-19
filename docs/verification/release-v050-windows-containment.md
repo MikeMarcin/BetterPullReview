@@ -268,3 +268,69 @@ The SHA-256 digests before and after matched for the tour executable
 (`5cd60dda047e89cb4285f3c41950ffdcf68dbca7fa8fe903e8dedf34999a19d0`) and the
 launcher (`c3787d6cfcc0ec6d255d1fce8f197aaf49074ca6099f28f2a4df07d6aeb05b1f`).
 The fixture uses no installed provider.
+
+## The moved and fixed tour courses at `67881ddf0`
+
+[[BPR-2676]] and [[BPR-2679]] registered
+`application_review_tour_publication_moved` and
+`application_review_tour_publication_fixed` on macOS, and [[BPR-2694]] pinned
+them `unmeasured (registered on macOS)`, which the `windows-appcontainer`
+backend refuses. On 2026-12-19 the Windows x64 Release station, at source
+`67881ddf0` in an Interactive Limited session 1, ran each configured command
+directly, then unchanged behind the AppContainer launcher. Both runs used a
+generated CTest file that kept the arguments, working directory, offscreen
+environment, environment modifications, fail and pass expressions and
+deadline.
+
+| Course | Direct | Contained exit | First contained observation | Pin |
+| --- | --- | ---: | --- | --- |
+| `application_review_tour_publication_moved` | passed, 12.02 s, `review-tour-publication:moved:pass` | 1 | `private data root refused` | `private-data-root-refused` |
+| `application_review_tour_publication_fixed` | passed, 13.49 s, `review-tour-publication:fixed:pass` | 1 | `private data root refused` | `private-data-root-refused` |
+
+Each contained run returned in under 0.1 s. After the refusal it printed only
+the QTemporaryDir cleanup diagnostic and `TEST_RUNNER_CHILD_EXIT:1`.
+The SHA-256 digests before and after matched for the tour executable
+(`765f4fb56b638e986ab43916d34e93206f8b7a05e5e4bc15c100ceb039756e5d`), the
+fixture agent `fixed` starts
+(`d5cc32bd1227a71c0c1ca33c568a408e90202fc795564f90f311258e74012a8e`) and the
+launcher (`c3787d6cfcc0ec6d255d1fce8f197aaf49074ca6099f28f2a4df07d6aeb05b1f`).
+No installed provider or real agent ran.
+
+## The author source and Feedback look courses at `67881ddf0`
+
+[[BPR-2677]], [[BPR-2683]] and [[BPR-2688]] pinned eleven rows
+`unmeasured (registered on macOS)`. On 2026-12-19 the same station, source and
+session as the section above measured them the same way: each configured
+Release command ran directly, then unchanged behind the AppContainer launcher,
+from a generated CTest file that kept every configured property.
+
+| Course | Direct | Contained exit | First contained observation | Pin |
+| --- | --- | ---: | --- | --- |
+| `application_author_source_desktop_public_path` | passed, 21.46 s, `author-source-desktop-public-path:pass` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_author_source_look_current` | passed, 4.96 s, `ATTENDED_SOURCE_current` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_author_source_look_behind` | passed, 3.78 s, `ATTENDED_SOURCE_behind` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_author_source_look_github-ahead` | passed, 11.73 s, `ATTENDED_SOURCE_github-ahead` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_evaluation_look_items` | passed, 4.29 s, `ATTENDED_FEEDBACK_items` | 3 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_evaluation_look_iterated` | passed, 3.93 s, `ATTENDED_PROPOSAL_iterated` | 3 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_result_look_iterated` | passed, 8.00 s, `ATTENDED_RESULT_iterated` | 3 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_implement_desktop_public_path` | failed, exit 1, `FAILED: the answer is typed in a box the page was scrolled to: thread:T3` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_implement_look_answer` | passed, 3.33 s, `ATTENDED_IMPLEMENT_answer` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_implement_look_answered` | failed, exit 1, `FAILED: the answer is typed in a box the page was scrolled to: thread:T3` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+| `application_feedback_implement_look_undecided` | passed, 3.48 s, `ATTENDED_IMPLEMENT_undecided` | 1 | `FAILED: fixture git command` | `fixture-git-command-failed` |
+
+Every contained run returned in under 0.25 s. Its child exit is the one in the
+table, the same refusal as the local-draft siblings already pinned
+`fixture-git-command-failed`. The two direct failures happened again when
+rerun. They are a native Windows failure of the Implement course, before any
+containment, and the pin does not depend on them.
+The SHA-256 digests before and after matched for the four course executables
+(`author_source_desktop_public_path.exe`
+`9d20bb1721fe21d9878e0c4ee02d81864e9f1435b8fb2abebf78475db99a695f`,
+`feedback_evaluation_desktop_public_path.exe`
+`e0dc184e270cc81a35d47234d32f5431bbf92121154155bc8148467f21f8e5e2`,
+`feedback_result_desktop_public_path.exe`
+`fdbb1d35064f79b9fbc7317ac38f8707b23649fdfc48ddd14858c30ab6e67361`,
+`feedback_implement_desktop_public_path.exe`
+`7106e66502dce971ca39558e61257c50d79c1af43018256e1ae92fe4ca6b7005`), the
+fixture agent and the launcher, as above. No installed provider or real agent
+ran.
