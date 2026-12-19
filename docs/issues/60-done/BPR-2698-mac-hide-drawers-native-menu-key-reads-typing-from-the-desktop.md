@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2698"
 title: "qt_hide_drawers_native_menu_key fails intermittently on macOS: a person's typing reaches the note"
 status: "Done"
 rfcs: []
@@ -11,7 +11,7 @@ metadata: {"kind":"defect","found_by":"Release 0.6.0 build 187 macOS qualificati
 acceptance: [{"criterion":"AC1: the cause is named from a measurement on the failing build","outcome":"pass","revision":"f3f40c30d","evidence":{"kind":"command","detail":"macOS, qualification-release of origin/main c067a3693 (same code as build 187) plus a diagnostic printing the note. 20 solo runs: two failed with the note reading '.half a sentence' and ' half a sentence', toggles=0, drawers open, note focused, activation moves=0. Command-B never typed a 'b'. A temporary injection posting a '.' key-down through -[NSApplication postEvent:atStart:] before the key reproduced the same symptom (note unchanged=0, focus kept, no activation move). The injection was not committed."}},{"criterion":"AC2: a key-down the course did not send makes the attempt retry; the course's own Command-B is not counted","outcome":"pass","revision":"f3f40c30d","evidence":{"kind":"command","detail":"With the injection: 'foreign keys=1 ... note unchanged=0', then '1 key-down(s) the course did not send reached the window during the key', then 'foreign keys=0 ... note unchanged=1', passed. Without it: foreign keys=0 on every attempt. Under CPU load one real foreign key-down was caught and retried the same way."}},{"criterion":"AC3: the course passes repeatedly alone and under load","outcome":"pass","revision":"f3f40c30d","evidence":{"kind":"command","detail":"qualification-release, ctest -R '^qt_hide_drawers_native_menu_key$'. 25 consecutive solo runs passed, with 9 activation-move retries, while another project's native GUI tests ran on the same desktop. An earlier 30-run series passed 29: the one failure lost activation to that project's windows in all five attempts, a bound the change does not alter. Six runs passed under eight busy CPU spinners. application_profile_empty_desktop_native_menu_bar, the probe's other user, passed. clang-format 22.1.8 applied; verify_test_waits passed."}}]
 ---
 
-# BPR-NNNN: qt_hide_drawers_native_menu_key reads a person's typing
+# BPR-2698: qt_hide_drawers_native_menu_key reads a person's typing
 
 ## What is wrong
 
