@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2696"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Count Find and Replace in the desktop bar's Find",
+  "created": "2026-12-19T03:49:12.108177+00:00",
+  "base": "93bab3111b94ab255cf9e2ab944bb52c59834261"
+}
