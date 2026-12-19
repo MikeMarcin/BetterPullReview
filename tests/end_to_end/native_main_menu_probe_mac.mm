@@ -25,6 +25,28 @@ namespace bpr::tests::native_menu {
 			static trace_state state;
 			return state;
 		}
+		/// Key-downs this process received that the probe did not send. Read and
+		/// written on the main thread only: AppKit calls a local monitor there.
+		struct foreign_key_state
+		{
+			id          Monitor = nil;
+			bool        Sending = false;
+			std::size_t Count   = 0;
+		};
+		auto foreign_keys() -> foreign_key_state&
+		{
+			static foreign_key_state state;
+			return state;
+		}
+		/// Sends one of the probe's own events, which the foreign key count
+		/// must not take for a person's.
+		void send_own_event(NSEvent* const aEvent)
+		{
+			auto& keys   = foreign_keys();
+			keys.Sending = true;
+			[NSApp sendEvent:aEvent];
+			keys.Sending = false;
+		}
 		/// AppKit's private window class for a status item's button; matched by
 		/// name because the class is not public.
 		auto is_status_bar_window(NSWindow* aWindow) -> bool
@@ -282,7 +304,7 @@ namespace bpr::tests::native_menu {
 		if ([NSApp mainMenu] == nil) {
 			return false;
 		}
-		[NSApp sendEvent:event];
+		send_own_event(event);
 		return true;
 	}
 
@@ -303,9 +325,28 @@ namespace bpr::tests::native_menu {
 						  charactersIgnoringModifiers:characters
 											isARepeat:NO
 											  keyCode:aKey == 'b' ? 11 : 0];
-		[NSApp sendEvent:event];
+		send_own_event(event);
 		return true;
 	}
+
+	void begin_foreign_key_count()
+	{
+		auto& keys = foreign_keys();
+		keys.Count = 0;
+		if (keys.Monitor != nil) {
+			return;
+		}
+		keys.Monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+															 handler:^NSEvent*(NSEvent* aEvent) {
+																 auto& state = foreign_keys();
+																 if (!state.Sending) {
+																	 ++state.Count;
+																 }
+																 return aEvent;
+															 }];
+	}
+
+	auto foreign_key_count() -> std::size_t { return foreign_keys().Count; }
 
 	auto perform_main_menu_item(const std::string_view aMenuTitle, const std::string_view aItemTitle) -> bool
 	{
