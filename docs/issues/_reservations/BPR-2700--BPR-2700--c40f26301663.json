@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2700"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Workbench case inventory stale after BPR-2699",
+  "created": "2026-12-19T21:25:33.356487+00:00",
+  "base": "5595754d1876dcdc5ab537885ed8b35190dd5585"
+}
