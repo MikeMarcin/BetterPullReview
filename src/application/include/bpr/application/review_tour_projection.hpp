@@ -3,6 +3,7 @@
 #include "bpr/core/review_tour.hpp"
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/review_tour_repair.hpp"
+#include "bpr/core/tour_leftover_review.hpp"
 #include <memory>
 #include <optional>
 #include <span>
@@ -44,7 +45,11 @@ namespace bpr::application {
 													   publishing,
 													   published,
 													   attention,
-													   stopped };
+													   stopped,
+													   /// [[BPR-2680]]. The account's own unsent
+													   /// review is being submitted or discarded,
+													   /// before the tour's first step.
+													   clearing };
 	/// \brief [[BPR-1992]]. RFC-BPR-0099, steps that advance: each write's state.
 	enum class tour_step_state : std::uint8_t { waiting,
 												sending,
@@ -64,7 +69,15 @@ namespace bpr::application {
 														check_status,
 														preview_again,
 														move_stops,
-														other_connection };
+														other_connection,
+														/// [[BPR-2676]]. The account's own pending review, on GitHub.
+														open_pending,
+														/// [[BPR-2680]]. Submit that review as a
+														/// comment review, then publish.
+														submit_pending,
+														/// [[BPR-2680]]. Delete that review, after the
+														/// banner's `Discard` question, then publish.
+														discard_pending };
 	/// \brief [[BPR-1992]]. RFC-BPR-0099, failures that read as failures: what
 	/// stopped and where, why, what is on GitHub and what is not, and the
 	/// actions that move forward.
@@ -74,8 +87,17 @@ namespace bpr::application {
 		std::vector<tour_publication_remedy> Actions;
 		/// The first stop Move… opens, for a refusal that names stops.
 		core::tour_stop_id MoveTo;
-		auto               operator==(const tour_publication_banner&) const -> bool = default;
+		/// [[BPR-2680]]. What each offered choice does, said under `Why`;
+		/// empty for a banner whose actions need no explaining.
+		std::string Choices = { };
+		/// [[BPR-2680]]. What `discard_pending` asks before anything is
+		/// deleted, as the core words it.
+		std::optional<core::leftover_review_question> Discard                                                  = std::nullopt;
+		auto                                          operator==(const tour_publication_banner&) const -> bool = default;
 	};
+	/// \brief [[BPR-2680]]. The banner for the account's own unsent review
+	/// that keeps a tour from being published, as `aNotice` words it.
+	[[nodiscard]] auto tour_leftover_banner(const core::leftover_review_notice& aNotice, const core::leftover_review_question& aDiscard) -> tour_publication_banner;
 	/// \brief [[BPR-2462]]. One stop no form of the tour carries on this
 	/// connection, and why: an operation the connection cannot make
 	/// (`Problem`), or lines GitHub cannot show (`source_unavailable`, with
@@ -115,6 +137,9 @@ namespace bpr::application {
 		std::string                                             Form;
 		std::vector<std::pair<core::tour_stop_id, std::string>> KeepOneReview;
 		std::optional<tour_publication_banner>                  Banner;
+		/// [[BPR-2680]]. In `clearing`, the waiting panel's title:
+		/// "Discarding your unsent review…".
+		std::string Working;
 		/// Once published: where GitHub shows the tour.
 		std::string Link;
 		bool        Publish = false, Resume = false, Reconcile = false, Stop = false;
@@ -129,6 +154,10 @@ namespace bpr::application {
 		std::uint64_t                            SelectionRevision = 0;
 		std::uint64_t                            SavedRevision     = 0;
 		std::vector<std::string>                 ImportChoices;
+		/// [[BPR-2676]]. GitHub's identity of each choice's tour, in the
+		/// choices' order. A choice is named in words; this tells two apart
+		/// for whoever selects by identity, and is never shown.
+		std::vector<std::string> ImportEntities;
 		/// [[BPR-1781]]. The first published tour GitHub offers for import, so
 		/// Overview can show a reader its brief and stop titles before Start tour.
 		std::shared_ptr<const core::review_tour> Offered;

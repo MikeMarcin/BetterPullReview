@@ -218,7 +218,39 @@ namespace {
 		std::optional<std::size_t>                         StopAt;
 		std::optional<std::size_t>                         StopOnReadAfter;
 		std::function<void(server&)>                       AfterWrite;
-		auto                                               review_json(std::uint64_t aId = 501) const -> std::string
+		/// [[BPR-2680]]. The account's own review left pending before the
+		/// tour (review 777), written at an earlier head, as GitHub lists it
+		/// to its author (MikeMarcin/BPR-Test#271): its summary and its
+		/// comments, oldest first. Submitted, it stays listed as COMMENTED.
+		struct leftover_review
+		{
+			std::string              Summary;
+			std::vector<std::string> Comments;
+			bool                     Submitted = false;
+		};
+		std::optional<leftover_review> Leftover;
+		/// Answer the next submit or deletion of it with 422 and change
+		/// nothing; apply the next one and lose its answer; fail the read of
+		/// its comments.
+		bool        RefuseLeftover = false, LoseLeftoverAnswer = false, LeftoverCommentsUnread = false;
+		std::size_t LeftoverSubmits = 0U, LeftoverDiscards = 0U;
+		std::string LeftoverSubmitBody;
+		auto        leftover_json() const -> std::string
+		{
+			return "{\"id\":777,\"node_id\":\"PRR_777\",\"html_url\":" + json_quote(std::string{ Web } + "#pullrequestreview-777") + ",\"user\":{\"id\":22,\"node_id\":\"MDQ6VXNlcjIy\",\"login\":\"fixture-reviewer\"},\"commit_id\":\"2222222222222222222222222222222222222222\",\"body\":" + json_quote(Leftover->Summary) + ",\"pull_request_url\":\"https://api.github.com/repos/MikeMarcin/BPR-Test/pulls/1\",\"state\":\"" + (Leftover->Submitted ? "COMMENTED\",\"submitted_at\":\"2026-09-26T12:00:00Z\"" : "PENDING\"") + "}";
+		}
+		/// Its comments as the review's own list gives them: no line, and
+		/// the commit each was written at, which is not the expected head.
+		auto leftover_comments_json() const -> std::string
+		{
+			std::string result = "[";
+			for (std::size_t i = Leftover->Comments.size(); i-- > 0U;) {
+				const auto id = std::to_string(7701U + i);
+				result += std::string{ result.size() > 1U ? "," : "" } + "{\"id\":" + id + ",\"node_id\":\"PRRC_" + id + "\",\"html_url\":" + json_quote(std::string{ Web } + "#discussion_r" + id) + ",\"pull_request_url\":\"https://api.github.com/repos/MikeMarcin/BPR-Test/pulls/1\",\"pull_request_review_id\":777,\"user\":{\"id\":22,\"node_id\":\"MDQ6VXNlcjIy\",\"login\":\"fixture-reviewer\"},\"body\":" + json_quote(Leftover->Comments[i]) + ",\"commit_id\":\"2222222222222222222222222222222222222222\",\"path\":\"src/older.cpp\",\"position\":2,\"line\":null}";
+			}
+			return result + "]";
+		}
+		auto review_json(std::uint64_t aId = 501) const -> std::string
 		{
 			return "{\"id\":" + std::to_string(aId) + ",\"node_id\":\"PRR_" + std::to_string(aId) + "\",\"html_url\":" + json_quote(std::string{ Web } + "#pullrequestreview-" + std::to_string(aId)) + ",\"user\":{\"id\":22,\"node_id\":\"MDQ6VXNlcjIy\",\"login\":\"fixture-reviewer\"},\"commit_id\":\"1111111111111111111111111111111111111111\",\"body\":" + json_quote(Summary) + ",\"pull_request_url\":\"https://api.github.com/repos/MikeMarcin/BPR-Test/pulls/1\",\"state\":\"" + (Submitted || EarlySubmit ? "COMMENTED" : "PENDING") + "\"" + (Submitted || EarlySubmit ? ",\"submitted_at\":\"2026-09-26T12:34:56Z\"" : "") + "}";
 		}
@@ -359,7 +391,14 @@ namespace {
 					RecordedReset = true;
 				}
 				if (wire.Path == std::string{ Pull } + "/reviews?per_page=100&page=1") {
-					return ok(Created ? "[" + review_json() + (Duplicate ? "," + review_json(502) : "") + "]" : "[]");
+					const auto mine = Created ? review_json() + (Duplicate ? "," + review_json(502) : "") : std::string{ };
+					return ok("[" + (Leftover ? leftover_json() + (mine.empty() ? "" : ",") : std::string{ }) + mine + "]");
+				}
+				if (Leftover && wire.Path == std::string{ Pull } + "/reviews/777/comments?per_page=100&page=1") {
+					if (LeftoverCommentsUnread) {
+						return github_mutation_wire_success{ .Response = { .Status = 502, .Body = "{}" } };
+					}
+					return ok(leftover_comments_json());
 				}
 				if (wire.Path == std::string{ Pull } + "/reviews/501") {
 					return ok(review_json());
@@ -452,6 +491,31 @@ namespace {
 			}
 			const auto  json   = QJsonDocument::fromJson(QByteArray::fromStdString(wire.Body)).object();
 			std::string answer = "{}";
+			if (wire.Path == std::string{ Pull } + "/reviews/777/events" || wire.Path == std::string{ Pull } + "/reviews/777") {
+				// [[BPR-2680]]. The leftover review: submitted as a comment
+				// review with its own summary, or deleted. Never the tour's.
+				const auto submit = wire.Path.ends_with("/events");
+				expect(Leftover && !Leftover->Submitted && !Created && wire.Method == (submit ? http_method::post : http_method::delete_), "the leftover review is submitted or deleted while it is pending, before any step of the tour");
+				if (std::exchange(RefuseLeftover, false)) {
+					return github_mutation_wire_success{ .Response = { .Status = 422, .Body = R"({"message":"Validation Failed","errors":["Could not comment pull request review."],"status":"422"})" } };
+				}
+				if (submit) {
+					expect(json.size() == 2 && json["event"] == "COMMENT", "the leftover review is submitted as a comment review and nothing else");
+					LeftoverSubmitBody  = json["body"].toString().toStdString();
+					Leftover->Submitted = true;
+					++LeftoverSubmits;
+					answer = leftover_json();
+				} else {
+					expect(wire.Body.empty(), "a deletion carries no body");
+					answer = leftover_json();
+					Leftover.reset();
+					++LeftoverDiscards;
+				}
+				if (std::exchange(LoseLeftoverAnswer, false)) {
+					return github_mutation_wire_error{ .Failure = application::review_mutation_failure::unavailable, .Transmission = github_mutation_transmission::indeterminate };
+				}
+				return ok(answer);
+			}
 			if (wire.Method == http_method::post && wire.Path == "/repos/MikeMarcin/BPR-Test/issues/1/comments") {
 				expect((Mixed || !Created) && json.size() == 1, "only explicit mixed publication combines a review and conversation comments");
 				const auto body = json["body"].toString().toStdString();
@@ -869,6 +933,108 @@ namespace {
 		auto mark_possibly_transmitted(const std::string& aKey, const std::array<std::uint8_t, 32>& aHash) -> std::expected<application::review_submission_recovery_record, application::review_mutation_recovery_failure> override { return Inner->mark_possibly_transmitted(aKey, aHash); }
 		auto resolve(const std::string& aKey, const std::array<std::uint8_t, 32>& aHash, const application::review_submission_receipt& aReceipt) -> std::expected<application::review_submission_recovery_record, application::review_mutation_recovery_failure> override { return Inner->resolve(aKey, aHash, aReceipt); }
 	};
+	/// [[BPR-2680]]. A review the account left pending is found by the first
+	/// read, before any write, with what it holds; the session then submits
+	/// or deletes exactly that review and the same publication goes through.
+	void test_leftover_review_sessions()
+	{
+		using choice         = core::leftover_review_choice;
+		using outcome        = core::leftover_review_outcome;
+		const auto input     = plan();
+		const auto authorize = [](const auto&) { return true; };
+		const auto yes       = [] { return true; };
+		{
+			scratch root;
+			server  remote;
+			remote.Leftover     = server::leftover_review{ .Summary = "", .Comments = { "nit: rename this\nit hides what it counts", "why is this here?", "typo", "one more" } };
+			auto       provider = session(remote, root.Path);
+			const auto met      = provider->publish_tour(input, { }, authorize);
+			expect(met.State == publication_state::conflict && !met.Record && met.Leftover && remote.Writes == 0U, "a review left pending is found before anything is sent");
+			const auto& found = *met.Leftover;
+			expect(found.Id == application::review_database_id{ 777U } && found.WebUrl == std::string{ Web } + "#pullrequestreview-777", "it is identified for the host and the browser");
+			expect(found.Holds.Comments == std::optional<std::uint32_t>{ 4U } && !found.Holds.Summary && found.Holds.Excerpts == std::vector<std::string>{ "nit: rename this", "why is this here?", "typo" }, "its comments are counted and its first three quoted, though written at an earlier head");
+
+			auto stale           = found;
+			stale.Holds.Comments = 3U;
+			const auto changed   = provider->settle_leftover_review(input, stale, choice::discard, { }, yes);
+			expect(changed.Outcome == outcome::changed && changed.Review == std::optional{ found } && remote.Writes == 0U && remote.Leftover, "a review that is not what the choice was made on is neither deleted nor submitted, and is reported as it is now");
+
+			remote.DenyWitness = true;
+			const auto denied  = provider->settle_leftover_review(input, found, choice::discard, { }, [] { return false; });
+			expect(denied.Outcome == outcome::unavailable && remote.Writes == 0U && remote.Leftover, "a write the host does not authorize is not sent");
+			remote.DenyWitness = false;
+			expect(provider->settle_leftover_review(input, found, choice::discard, { }, { }).Outcome == outcome::unavailable && remote.Writes == 0U, "no authorizer, no request");
+
+			std::stop_source stop;
+			stop.request_stop();
+			const auto stopped = provider->settle_leftover_review(input, found, choice::discard, stop.get_token(), yes);
+			expect(stopped.Outcome == outcome::stopped && remote.Writes == 0U && remote.Leftover, "a stop before the write sends nothing and says so");
+
+			remote.RefuseLeftover = true;
+			const auto refused    = provider->settle_leftover_review(input, found, choice::discard, { }, yes);
+			expect(refused.Outcome == outcome::refused && refused.HttpStatus == std::optional<std::uint16_t>{ 422U } && refused.Review == std::optional{ found } && remote.Leftover && remote.LeftoverDiscards == 0U, "GitHub's refusal leaves the review pending and is reported with what it still holds");
+
+			const auto discarded = provider->settle_leftover_review(input, found, choice::discard, { }, yes);
+			expect(discarded.Outcome == outcome::discarded && !discarded.Review && !discarded.Failure && remote.LeftoverDiscards == 1U && remote.LeftoverSubmits == 0U && !remote.Leftover, "Discard deletes exactly that review");
+			const auto writes    = remote.Writes;
+			const auto published = provider->publish_tour(input, { }, authorize);
+			expect(published.State == publication_state::published && remote.Creates == 1U && remote.Submits == 1U && remote.Writes > writes, "the same plan then publishes as one review submitted once");
+			expect(provider->settle_leftover_review(input, found, choice::discard, { }, yes).Outcome == outcome::gone, "a second Discard finds nothing left and deletes nothing");
+		}
+		{
+			scratch root;
+			server  remote;
+			remote.Leftover     = server::leftover_review{ .Summary = "Summary I never sent", .Comments = { "one comment" } };
+			auto       provider = session(remote, root.Path);
+			const auto met      = provider->publish_tour(input, { }, authorize);
+			expect(met.State == publication_state::conflict && met.Leftover && met.Leftover->Holds.Comments == std::optional<std::uint32_t>{ 1U } && met.Leftover->Holds.Summary, "a summary is noticed beside the comments");
+			const auto submitted = provider->settle_leftover_review(input, *met.Leftover, choice::submit, { }, yes);
+			expect(submitted.Outcome == outcome::submitted && !submitted.Review && remote.LeftoverSubmits == 1U && remote.LeftoverDiscards == 0U && remote.LeftoverSubmitBody == "Summary I never sent", "Submit sends it as a comment review with its own summary, word for word");
+			const auto published = provider->publish_tour(input, { }, authorize);
+			expect(published.State == publication_state::published && remote.Creates == 1U && remote.Submits == 1U && remote.Leftover && remote.Leftover->Submitted, "the tour then publishes beside the submitted review, which is not adopted");
+		}
+		{
+			// No summary: GitHub takes an empty body with COMMENT for a review
+			// that holds a comment (MikeMarcin/BPR-Test#271).
+			scratch root;
+			server  remote;
+			remote.Leftover           = server::leftover_review{ .Comments = { "only a comment" } };
+			auto       provider       = session(remote, root.Path);
+			const auto met            = provider->publish_tour(input, { }, authorize);
+			remote.LoseLeftoverAnswer = true;
+			const auto submitted      = provider->settle_leftover_review(input, *met.Leftover, choice::submit, { }, yes);
+			expect(submitted.Outcome == outcome::submitted && remote.LeftoverSubmits == 1U && remote.LeftoverSubmitBody.empty(), "a lost answer is settled by reading the review list again: it was submitted, with no summary added");
+			expect(provider->settle_leftover_review(input, *met.Leftover, choice::submit, { }, yes).Outcome == outcome::gone && remote.LeftoverSubmits == 1U, "a repeated Submit sends nothing twice");
+		}
+		{
+			scratch root;
+			server  remote;
+			remote.Leftover           = server::leftover_review{ .Comments = { "a comment" } };
+			auto       provider       = session(remote, root.Path);
+			const auto met            = provider->publish_tour(input, { }, authorize);
+			remote.LoseLeftoverAnswer = true;
+			expect(provider->settle_leftover_review(input, *met.Leftover, choice::discard, { }, yes).Outcome == outcome::discarded && remote.LeftoverDiscards == 1U, "a deletion whose answer was lost is read back as done");
+		}
+		{
+			scratch root;
+			server  remote;
+			remote.Leftover     = server::leftover_review{ };
+			auto       provider = session(remote, root.Path);
+			const auto bare     = provider->publish_tour(input, { }, authorize);
+			expect(bare.Leftover && bare.Leftover->Holds.Comments == std::optional<std::uint32_t>{ 0U } && !bare.Leftover->Holds.Summary && bare.Leftover->Holds.Excerpts.empty(), "an empty pending review is reported as empty");
+			remote.Leftover               = server::leftover_review{ .Comments = { "unread" } };
+			remote.LeftoverCommentsUnread = true;
+			const auto unread             = provider->publish_tour(input, { }, authorize);
+			expect(unread.State == publication_state::conflict && unread.Leftover && !unread.Leftover->Holds.Comments && remote.Writes == 0U, "comments that cannot be read are not counted, and the review is still reported");
+			remote.LeftoverCommentsUnread = false;
+			const auto counted            = provider->settle_leftover_review(input, *unread.Leftover, choice::discard, { }, yes);
+			expect(counted.Outcome == outcome::changed && counted.Review && counted.Review->Holds.Comments == std::optional<std::uint32_t>{ 1U } && remote.Leftover, "once they can be read the author is told the count before anything is deleted");
+			// A full page of comments may not be all of them.
+			remote.Leftover = server::leftover_review{ .Comments = std::vector<std::string>(100U, "one of many") };
+			const auto many = provider->publish_tour(input, { }, authorize);
+			expect(many.Leftover && !many.Leftover->Holds.Comments && many.Leftover->Holds.Excerpts.empty(), "a count that could be short is not said");
+		}
+	}
 	void test_prewrite_refusal_stages()
 	{
 		using step = application::staged_publication_step;
@@ -2178,6 +2344,7 @@ try {
 	} else {
 		test_conversation_reply_sessions();
 		test_staged_sessions();
+		test_leftover_review_sessions();
 		test_prewrite_refusal_stages();
 		test_verification_read_refusals();
 		test_recovery_read_refusals_keep_unknown_writes();

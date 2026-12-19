@@ -241,9 +241,12 @@ auto main(int argc, char** argv) -> int
 	settle();
 	render(editor, prefix, "stop-accepted");
 	expect(shown("tourStopReadTitle") && shown("tourStopEdit") && shown("tourStopReader") && shown("tourStopSource") && source->text().contains(QStringLiteral("<a ")), "at rest: title, Edit, text and the file-and-lines link");
-	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourUseSelectedLines", "tourStopMagic", "tourStopRemove", "tourStopCancel", "tourStopSave", "tourStopMore", "tourAddRelated", "tourRelatedSources" }) {
+	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourStopMagic", "tourStopCancel", "tourStopSave", "tourStopMore" }) {
 		expect(!shown(name), std::string{ name } + " is not offered at rest");
 	}
+	// [[BPR-2676]], the owner: "I also don't think the trash can should be
+	// locked behind the edit anymore". Remove is on every stop at rest.
+	expect(shown("tourStopRemove"), "the trash is offered at rest");
 	expect(!accept->isVisibleTo(&editor) && !reason->isVisibleTo(&editor), "an accepted stop asks for nothing");
 
 	// Each yellow stop at rest: Accept, with its reason.
@@ -252,11 +255,21 @@ auto main(int argc, char** argv) -> int
 		settle();
 		render(editor, prefix, aName);
 		expect(accept->isVisibleTo(&editor) && accept->isEnabled() && accept->text() == QStringLiteral("Accept") && reason->isVisibleTo(&editor) == !aReason.isEmpty() && (aReason.isEmpty() || reason->text() == aReason), "stop " + std::to_string(aId) + " offers Accept, saying: " + reason->text().toStdString());
-		for (const auto* name : { "tourStopRemove", "tourStopCancel", "tourStopSave", "tourUseSelectedLines", "tourStopMagic" }) {
+		for (const auto* name : { "tourStopCancel", "tourStopSave", "tourStopMore", "tourStopMagic" }) {
 			expect(!shown(name), std::string{ name } + " is not offered at rest on a yellow stop");
 		}
 	};
-	yellow(2, QStringLiteral("The code under this stop changed in the last push."), "stop-changed-lines");
+	// [[BPR-2676]]. A stop whose own code the push changed is kept where its
+	// code is, given other lines or removed: its foot offers those in
+	// Accept's place and says where it stands.
+	editor.go_to_stop(core::tour_stop_id{ 2 });
+	settle();
+	render(editor, prefix, "stop-changed-lines");
+	auto* const keep = editor.findChild<QPushButton*>(QStringLiteral("tourStopKeepHere"));
+	auto* const pick = editor.findChild<QPushButton*>(QStringLiteral("tourStopPickLines"));
+	expect(!accept->isVisibleTo(&editor) && keep != nullptr && keep->isVisibleTo(&editor) && keep->text() == QStringLiteral("Keep on these lines") && pick != nullptr && pick->isVisibleTo(&editor) && pick->text() == QStringLiteral("Pick new lines") && shown("tourStopRemove"),
+		   "stop 2 offers Keep on these lines, Pick new lines and the trash in Accept's place");
+	expect(reason->isVisibleTo(&editor) && reason->text().startsWith(QStringLiteral("Its code changed in the push")), "and says where it stands: " + reason->text().toStdString());
 	yellow(3, QStringLiteral("src/frame_pool.cpp:41-47, which this stop links to, changed."), "stop-changed-link");
 	// Owner look v002: a stop never accepted needs no reason beside Accept.
 	yellow(4, QString{ }, "stop-not-accepted");
@@ -272,14 +285,14 @@ auto main(int argc, char** argv) -> int
 	const auto chatAtRest   = at("tourStopChat");
 	const auto sourceAtRest = at("tourStopSource");
 	expect(!shown("tourSaveStatus") && !shown("tourWritingStatus") && !shown("tourFoot"), "no routine status text in the panel");
-	// AC06. Edited: the fields, Use selected lines, Enhance, Remove, Cancel and Save.
+	// AC06. Edited: the fields, Enhance, More, Remove, Cancel and Save.
 	editor.begin_stop_edit();
 	settle();
 	render(editor, prefix, "stop-editing");
 	expect(at("tourStopChat") == chatAtRest && at("tourStopSource") == sourceAtRest,
 		   "editing the stop moves neither its chat toggle nor its lines link: the toggle from " + std::to_string(chatAtRest.x()) + "," + std::to_string(chatAtRest.y()) + " to " + std::to_string(at("tourStopChat").x()) + "," + std::to_string(at("tourStopChat").y())
 			   + ", the link from " + std::to_string(sourceAtRest.x()) + "," + std::to_string(sourceAtRest.y()) + " to " + std::to_string(at("tourStopSource").x()) + "," + std::to_string(at("tourStopSource").y()));
-	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourUseSelectedLines", "tourStopMagic", "tourStopRemove", "tourStopCancel", "tourStopSave" }) {
+	for (const auto* name : { "tourStopTitle", "tourStopBody", "tourStopMagic", "tourStopMore", "tourStopRemove", "tourStopCancel", "tourStopSave" }) {
 		expect(shown(name), std::string{ name } + " is offered while the stop is edited");
 	}
 	expect(!accept->isVisibleTo(&editor), "while it is edited the editor's Accept is the card's action");
@@ -294,9 +307,79 @@ auto main(int argc, char** argv) -> int
 	expect(editor.findChild<QLabel*>(QStringLiteral("tourStopToolsHint")) == nullptr, "no hint text under the editing tools");
 	auto* const enhance = editor.findChild<QPushButton*>(QStringLiteral("tourStopMagic"));
 	expect(enhance != nullptr && enhance->text().isEmpty() && !enhance->icon().isNull() && enhance->accessibleName().startsWith(QStringLiteral("Enhance")) && !enhance->toolTip().isEmpty(), "Enhance is the icon alone, with its name and tooltip");
-	for (const auto& [name, words] : { std::pair{ "tourUseSelectedLines", "Use selected lines" }, std::pair{ "tourAddRelated", "Link selected lines" } }) {
-		auto* const tool = editor.findChild<QAbstractButton*>(QString::fromLatin1(name));
-		expect(tool != nullptr && tool->text() == QString::fromLatin1(words) && tool->toolTip().startsWith(QStringLiteral("Select lines in the code first.")), std::string{ name } + " says what it does and how");
+	// [[BPR-2687]], owner on BPR-2686's look: Pick new lines in More's menu
+	// alone, the written stop's controls on one row, and no link options.
+	// The row is the trash, Cancel and Accept, with Enhance and More at its
+	// end; nothing of the stop's sits between the explanation and that row
+	// but its lines.
+	{
+		const auto top    = [&](const char* aName) { return editor.findChild<QWidget*>(QString::fromLatin1(aName))->mapTo(&editor, QPoint{ 0, 0 }).y(); };
+		const auto middle = [&](const char* aName) {
+			auto* const widget = editor.findChild<QWidget*>(QString::fromLatin1(aName));
+			return widget->mapTo(&editor, QPoint{ 0, widget->height() / 2 }).y();
+		};
+		const auto row = middle("tourStopSave");
+		for (const auto* name : { "tourStopRemove", "tourStopCancel", "tourStopMagic", "tourStopMore" }) {
+			expect(std::abs(middle(name) - row) <= 2, std::string{ name } + " is on Accept's row: " + std::to_string(middle(name)) + " against " + std::to_string(row));
+		}
+		expect(editor.findChild<QWidget*>(QStringLiteral("tourStopMore"))->mapTo(&editor, QPoint{ 0, 0 }).x() > editor.findChild<QWidget*>(QStringLiteral("tourStopSave"))->mapTo(&editor, QPoint{ 0, 0 }).x()
+				   && top("tourStopSave") > top("tourStopBody"),
+			   "Enhance and More end the row under the explanation, after Accept");
+		// [[BPR-2690]], owner on BPR-2687's look: "now the trashcan belongs in
+		// that right group. And the enhance button should get sized to match
+		// the trash button, so all 3 match style." Enhance, More, then the
+		// trash, side by side at the row's right end, one square each.
+		{
+			const auto left  = [&](const char* aName) { return editor.findChild<QWidget*>(QString::fromLatin1(aName))->mapTo(&editor, QPoint{ 0, 0 }).x(); };
+			const auto right = [&](const char* aName) {
+				auto* const widget = editor.findChild<QWidget*>(QString::fromLatin1(aName));
+				return widget->mapTo(&editor, QPoint{ widget->width(), 0 }).x();
+			};
+			expect(right("tourStopSave") < left("tourStopMagic") && right("tourStopMagic") <= left("tourStopMore") && right("tourStopMore") <= left("tourStopRemove"), "Accept, then Enhance, More and the trash, left to right");
+			expect(left("tourStopMore") - right("tourStopMagic") <= 6 && left("tourStopRemove") - right("tourStopMore") <= 6, "the three stand together as one group");
+			auto* const fields = editor.findChild<QWidget*>(QStringLiteral("tourStopFields"));
+			expect(right("tourStopRemove") >= fields->mapTo(&editor, QPoint{ fields->width(), 0 }).x() - 40, "the trash ends the row, at the explanation's right edge");
+			const auto side = editor.findChild<QWidget*>(QStringLiteral("tourStopRemove"))->size();
+			for (const auto* name : { "tourStopMagic", "tourStopMore" }) {
+				expect(editor.findChild<QWidget*>(QString::fromLatin1(name))->size() == side, std::string{ name } + " is the trash's size: " + std::to_string(editor.findChild<QWidget*>(QString::fromLatin1(name))->width()) + "x" + std::to_string(editor.findChild<QWidget*>(QString::fromLatin1(name))->height()) + " against " + std::to_string(side.width()) + "x" + std::to_string(side.height()));
+			}
+		}
+		for (const auto* name : { "tourEditPickLines", "tourAddRelated", "tourRemoveRelated", "tourRelatedSources", "tourUseSelectedLines" }) {
+			expect(editor.findChild<QWidget*>(QString::fromLatin1(name)) == nullptr, std::string{ name } + " is gone");
+		}
+		for (auto* const button : editor.findChild<QWidget*>(QStringLiteral("tourStopFields"))->findChildren<QAbstractButton*>()) {
+			expect(!button->isVisibleTo(&editor) || button->text() != QStringLiteral("Pick new lines") || button->objectName() == QStringLiteral("tourStopPickLines"), "no Pick new lines words drawn on the written stop: " + button->objectName().toStdString());
+		}
+		auto* const more = editor.findChild<QMenu*>(QStringLiteral("tourStopMoreMenu"));
+		auto        menu = QStringList{ };
+		for (auto* const item : more != nullptr ? more->actions() : QList<QAction*>{ }) {
+			if (!item->isSeparator()) {
+				menu << item->text();
+			}
+		}
+		expect(menu == QStringList{ QStringLiteral("Pick new lines") }, "More offers Pick new lines alone: " + menu.join(QStringLiteral(", ")).toStdString());
+		if (!prefix.empty() && more != nullptr) {
+			// The menu as More opens it, for the look's still.
+			editor.findChild<QToolButton*>(QStringLiteral("tourStopMore"))->click();
+			settle();
+			expect(more->isVisible() && more->grab().save(QString::fromStdString(prefix + "stop-editing-more-menu.png")), "More's menu render saved");
+			more->hide();
+			settle();
+		}
+		auto* const pickLines = editor.findChild<QAction*>(QStringLiteral("tourStopMorePickLines"));
+		expect(pickLines != nullptr && pickLines->toolTip().startsWith(QStringLiteral("Opens this stop's file")), "Pick new lines says what it does");
+		// A stop the push left alone, written: Pick new lines picks for it,
+		// and it stays written, unsaved words and all, when the pick ends.
+		const auto written = editor.stop_being_written();
+		editor.stop_body()->setPlainText(editor.stop_body()->toPlainText() + QStringLiteral(" Unsaved."));
+		pickLines->trigger();
+		settle();
+		expect(written && editor.picking_lines() == written && editor.stop_view().Mode == core::tour_stop_view_mode::edit, "Pick new lines picks for the stop being written");
+		editor.cancel_line_pick();
+		settle();
+		expect(!editor.picking_lines() && editor.stop_being_written() == written && editor.stop_body()->toPlainText().endsWith(QStringLiteral(" Unsaved.")), "and ending the pick leaves it written with its words");
+		editor.stop_body()->setPlainText(editor.stop_body()->toPlainText().chopped(9));
+		settle();
 	}
 
 	// AC06. Every operation offered before is still reachable: the stop's
@@ -310,7 +393,7 @@ auto main(int argc, char** argv) -> int
 	for (const auto& wanted : { QStringLiteral("Edit"), QStringLiteral("Open side chat about this stop"), QStringLiteral("Insert a stop after"), QStringLiteral("Duplicate"), QStringLiteral("Merge with next"), QStringLiteral("Move up"), QStringLiteral("Move down"), QStringLiteral("Mark not accepted"), QStringLiteral("Remove stop") }) {
 		expect(texts.contains(wanted), "the stop's context menu offers " + wanted.toStdString());
 	}
-	expect(editor.findChild<QAction*>(QStringLiteral("tourRetarget")) != nullptr, "Use selected lines keeps its action and key");
+	expect(editor.findChild<QAction*>(QStringLiteral("tourRetarget")) == nullptr, "Use selected lines and its key are gone");
 
 	// AC03. Save of an edit accepts the stop.
 	editor.stop_body()->setPlainText(QString::fromStdString(stopAt(4).Body + " It runs in CI."));
@@ -321,12 +404,12 @@ auto main(int argc, char** argv) -> int
 	expect(state(4) == core::tour_acceptance_state::accepted && !accept->isVisibleTo(&editor), "the editor's Accept accepts the stop it kept");
 	render(editor, prefix, "stop-saved");
 
-	// AC03. Accept on the current stop, which moves nowhere.
+	// AC03. Keep on the current stop accepts it, and moves nowhere.
 	editor.go_to_stop(core::tour_stop_id{ 2 });
 	settle();
-	accept->click();
+	keep->click();
 	settle();
-	expect(state(2) == core::tour_acceptance_state::accepted && editor.selected_stop()->Id == core::tour_stop_id{ 2 } && !accept->isVisibleTo(&editor), "Accept accepts the current stop and stays on it");
+	expect(state(2) == core::tour_acceptance_state::accepted && editor.selected_stop()->Id == core::tour_stop_id{ 2 } && !accept->isVisibleTo(&editor) && !keep->isVisibleTo(&editor), "Keep accepts the current stop and stays on it");
 
 	// AC03. Opening a stop and clicking its ring accept nothing. RFC-BPR-0133:
 	// on the drawer's route, where a stop is arrived at and its card opens and
@@ -388,7 +471,11 @@ auto main(int argc, char** argv) -> int
 	show();
 	editor.go_to_stop(core::tour_stop_id{ 3 });
 	settle();
-	expect(accept->isVisibleTo(&editor) && !accept->isEnabled() && reason->text() == QStringLiteral("The lines under this stop are no longer in the pull request. Choose its lines again to accept it."), "a stop whose lines are gone at the new head asks for its lines there: " + reason->text().toStdString());
+	// [[BPR-2676]]. It says so, with no Accept and no Keep, which have
+	// nothing to stand on. This is the drawer's follower: lines are picked
+	// and stops removed in the tour's tab, where a stop is written.
+	expect(!accept->isVisibleTo(&editor) && !keep->isVisibleTo(&editor) && !pick->isVisibleTo(&editor) && !shown("tourStopRemove") && reason->text() == QStringLiteral("Its lines are no longer in the file: src/renderer.cpp:41-46 \u2192 no longer in the file"),
+		   "a stop whose lines are gone at the new head asks for its lines there: " + reason->text().toStdString());
 	const auto acceptsBefore = std::ranges::count(sent, core::tour_command_kind::accept);
 	editor.accept_stop(core::tour_stop_id{ 3 });
 	settle();

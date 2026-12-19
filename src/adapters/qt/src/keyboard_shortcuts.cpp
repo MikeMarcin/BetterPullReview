@@ -17,15 +17,16 @@ namespace bpr::qt {
 
 		/// \brief Where the Updates line's history keys act: the epoch control
 		/// binds them with widget-with-children scope.
-		constexpr auto in_updates = std::string_view{ "In the Updates control" };
-		constexpr auto in_code    = std::string_view{ "In a code pane" };
-		constexpr auto in_files   = std::string_view{ "In Overview's files" };
-		constexpr auto in_draft   = std::string_view{ "In a comment draft" };
-		constexpr auto in_query   = std::string_view{ "In the Find query" };
-		constexpr auto in_results = std::string_view{ "In Find in files' results" };
-		constexpr auto in_pending = std::string_view{ "In Finish your review's comments" };
-		constexpr auto in_outline = std::string_view{ "In the tour outline" };
-		constexpr auto in_editor  = std::string_view{ "In the tour editor" };
+		constexpr auto in_updates   = std::string_view{ "In the Updates control" };
+		constexpr auto in_code      = std::string_view{ "In a code pane" };
+		constexpr auto in_files     = std::string_view{ "In Overview's files" };
+		constexpr auto in_draft     = std::string_view{ "In a comment draft" };
+		constexpr auto in_query     = std::string_view{ "In the Find query" };
+		constexpr auto in_results   = std::string_view{ "In Find in files' results" };
+		constexpr auto in_pending   = std::string_view{ "In Finish your review's comments" };
+		constexpr auto in_outline   = std::string_view{ "In the tour outline" };
+		constexpr auto in_editor    = std::string_view{ "In the tour editor" };
+		constexpr auto in_edit_view = std::string_view{ "In Author's Edit view" };
 
 		// [[BPR-1678]]. The Files and Repositories drawers' second keys,
 		// for automation: their first keys' 1 and R with the platform's command
@@ -124,6 +125,13 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::find_next, .Group = find, .Binding = bound, .Title = "Next match", .Keys = "F3", .Objects = "sourceFindNextAction;desktopSourceFindNextAction" },
 			shortcut_entry{ .Command = command::find_previous, .Group = find, .Binding = bound, .Title = "Previous match", .Keys = "Shift+F3", .Objects = "sourceFindPreviousAction;desktopSourceFindPreviousAction" },
 #endif
+		// [[BPR-2672]]. Option-Command-F on macOS, as its editors have it;
+		// Ctrl+H elsewhere. Acts in Author's Edit view alone.
+#if defined(Q_OS_MACOS)
+			shortcut_entry{ .Command = command::find_replace, .Group = find, .Binding = bound, .Title = "Find and replace in the file", .Place = in_edit_view, .Keys = "Ctrl+Alt+F", .Objects = "sourceReplaceAction;desktopSourceReplaceAction" },
+#else
+			shortcut_entry{ .Command = command::find_replace, .Group = find, .Binding = bound, .Title = "Find and replace in the file", .Place = in_edit_view, .Keys = "Ctrl+H", .Objects = "sourceReplaceAction;desktopSourceReplaceAction" },
+#endif
 			shortcut_entry{ .Command = command::find_in_files, .Group = find, .Binding = bound, .Title = "Find in files", .Keys = "Ctrl+Shift+F", .Objects = "sourceFilesAction;desktopSourceFilesAction" },
 			shortcut_entry{ .Command = command::next_result, .Group = find, .Binding = bound, .Title = "Next result in files", .Keys = "F4", .Objects = "sourceFilesNextAction;desktopSourceFilesNextAction" },
 			shortcut_entry{ .Command = command::previous_result, .Group = find, .Binding = bound, .Title = "Previous result in files", .Keys = "Shift+F4", .Objects = "sourceFilesPreviousAction;desktopSourceFilesPreviousAction" },
@@ -193,8 +201,6 @@ namespace bpr::qt {
 			shortcut_entry{ .Command = command::tour_move_down, .Group = tours, .Binding = bound, .Title = "Move the stop down", .Place = in_outline, .Keys = "Alt+Shift+Down", .Objects = "tourMoveDown" },
 			shortcut_entry{ .Command = command::tour_duplicate, .Group = tours, .Binding = bound, .Title = "Duplicate the stop", .Place = in_outline, .Keys = "Ctrl+D", .Objects = "tourDuplicate" },
 			shortcut_entry{ .Command = command::tour_remove, .Group = tours, .Binding = bound, .Title = "Remove the stop", .Place = in_outline, .Keys = "Del;Backspace", .Objects = "tourRemove" },
-			shortcut_entry{ .Command = command::tour_keep_stop, .Group = tours, .Binding = bound, .Title = "Keep the stop", .Place = "In the stop removal question", .Keys = "Escape", .Objects = "tourStopRemoveKeepKey" },
-			shortcut_entry{ .Command = command::tour_retarget, .Group = tours, .Binding = bound, .Title = "Point the stop at the selected lines", .Place = in_outline, .Keys = "Alt+Shift+U", .Objects = "tourRetarget" },
 			shortcut_entry{ .Command = command::tour_ready_next, .Group = tours, .Binding = bound, .Title = "Next step, or accept the stop", .Place = in_editor, .Keys = "Alt+Return", .Objects = "tourAccept;tourProblemNext;tourSolutionNext" },
 			shortcut_entry{ .Command = command::tour_undo, .Group = tours, .Binding = bound, .Title = "Undo a change to the stops", .Place = in_editor, .Standard = QKeySequence::Undo, .Objects = "tourUndo" },
 			shortcut_entry{ .Command = command::tour_redo, .Group = tours, .Binding = bound, .Title = "Redo a change to the stops", .Place = in_editor, .Standard = QKeySequence::Redo, .Objects = "tourRedo" },

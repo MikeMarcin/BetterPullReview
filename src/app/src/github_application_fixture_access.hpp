@@ -670,6 +670,11 @@ namespace bpr::app::detail {
 		/// head pushed on the first that changes `review.cpp` line 2 and
 		/// `secondary.cpp` line 5 only (`tour-push-v1`).
 		bool TourPushCourse = false;
+		/// [[BPR-2676]]. The reading graph with eight-line files and a second
+		/// head pushed on the first that moves and edits `review.cpp`: a line
+		/// added above line 1, line 5 edited and line 8 removed
+		/// (`tour-moved-v1`). `secondary.cpp` is the same at both heads.
+		bool TourMovedCourse = false;
 		/// Test-owned gate before catalogue reads; absent from production builds.
 		std::function<void(std::stop_token)> BeforeFilesPage;
 		/// [[BPR-1895]]. Test-owned gate after check results, before remaining status.

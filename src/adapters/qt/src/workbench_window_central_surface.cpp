@@ -13,6 +13,7 @@
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/discuss_layout_switch.hpp"
 #include "bpr/qt/discuss_quick_filters_editor.hpp"
+#include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/expansion_buttons.hpp"
@@ -24,6 +25,7 @@
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/overview_tour_summary.hpp"
 #include "bpr/qt/private_review_panel.hpp"
@@ -330,8 +332,9 @@ namespace bpr::qt {
 		};
 
 		/// Home variant 1 (owner, 2026-11-12): one 26 px line per local draft
-		/// in Home's row grid: a quiet bar, the word Local draft where a row's
-		/// reason goes, the title, repository and branch, and the time.
+		/// in Home's row grid: a quiet bar, where a row's reason goes the Local
+		/// chip or the draft's pull request ([[BPR-2691]]), the title,
+		/// repository and branch, and the time.
 		class home_draft_delegate final : public QStyledItemDelegate
 		{
 		public:
@@ -356,8 +359,17 @@ namespace bpr::qt {
 				bold.setWeight(QFont::DemiBold);
 				aPainter->setFont(bold);
 				aPainter->setPen(quiet);
-				aPainter->drawText(QRect{ rect.left() + 16, rect.top(), 110, rect.height() }, Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("Local draft"));
-				auto       x     = rect.left() + 126;
+				// [[BPR-2691]]. A local draft wears the Local chip; a draft on
+				// GitHub is named as its pull request, in the reason's words.
+				// The column fits "Pull request #9999", so titles line up.
+				const auto reason = aIndex.data(Qt::UserRole + 15).toString();
+				auto       x      = rect.left() + 16 + QFontMetrics{ bold }.horizontalAdvance(QStringLiteral("Pull request #9999")) + 12;
+				if (aIndex.data(Qt::UserRole + 14).toBool()) {
+					paint_draft_state_chip(*aPainter, rect.left() + 16, rect.center().y() + 0.5, colours, QPalette::Active, bold, reason);
+				} else {
+					aPainter->drawText(QRect{ rect.left() + 16, rect.top(), std::max(0, rect.width() - 16), rect.height() }, Qt::AlignVCenter | Qt::AlignLeft, reason);
+					x = std::max(x, rect.left() + 16 + QFontMetrics{ bold }.horizontalAdvance(reason) + 10);
+				}
 				const auto title = aIndex.data(Qt::UserRole + 10).toString();
 				aPainter->setPen(colours.color(QPalette::WindowText));
 				aPainter->drawText(QRect{ x, rect.top(), rect.width() - x, rect.height() }, Qt::AlignVCenter | Qt::AlignLeft, title);
@@ -554,6 +566,13 @@ namespace bpr::qt {
 		ExplainFileButton = FileAskButton;
 		DocumentTabs->set_active_tab_control(FileAskButton);
 		DocumentTabs->set_menu_extension([this](const document_tab_presentation& aTab, QMenu& aMenu) {
+			// [[BPR-2673]]. A local draft's file is on disk: its tab reveals it.
+			if (aTab.Local) {
+				if (LocalDraft != nullptr) {
+					static_cast<void>(LocalDraft->add_reveal_action(aMenu, aTab.Path.toStdString(), QStringLiteral("documentTabReveal")));
+				}
+				return;
+			}
 			const auto* const result = ComparisonSurface != nullptr ? ComparisonSurface->current_result().get() : nullptr;
 			if (!QuickAskSource || aTab.Path.isEmpty() || (result && result->Alignment.Key.EarlierUnavailable && aTab.Path == active_document_path())) {
 				return;
@@ -1186,6 +1205,9 @@ namespace bpr::qt {
 				// suggestions name the selected lines; read once the gesture
 				// has settled (owner look v006).
 				schedule_agent_suggestions();
+				// [[BPR-2679]]. While a tour stop's lines are picked, the band
+				// over the code says what is selected for it.
+				present_tour_line_pick();
 				if (ConversationPanel == nullptr || ComparisonSurface == nullptr) {
 					return;
 				}

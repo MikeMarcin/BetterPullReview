@@ -213,6 +213,31 @@ namespace {
 		expect(revision.Remove == std::vector<std::size_t>{ 5U } && revision.Merges.size() == 1U && revision.Merges.front().Stops == std::vector<std::size_t>{ 2U, 3U } && revision.Merges.front().Title == "Both", "removals and merges are read");
 		expect(revision.Splits.size() == 1U && revision.Splits.front().Into.size() == 2U && revision.Order == std::vector<std::size_t>{ 2U, 1U } && revision.Focus == "the renderer" && revision.ReplaceWaitingStops, "splits, the order, the focus and the replacement are read");
 		expect(!application::decode_tour_ask_answer(R"({"schema":"bpr.tour-revise.v2","reply":"x","stops":[],"stop_texts":[]})"), "a revision without its keys is refused");
+		// [[BPR-2679]]. New places for stops a push moved: an optional member
+		// of a revision, asked for in the whole tour's chat.
+		expect(contains(*whole, "move_stops") && contains(*whole, "A stop number names at most one of remove_stops, merge_stops, split_stops and move_stops."), "the tour chat says how to move a stop");
+		{
+			const auto moved = application::decode_tour_ask_answer(
+				R"({"schema":"bpr.tour-revise.v2","reply":"Moved.","stops":[],"stop_texts":[],"remove_stops":[],"merge_stops":[],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false,"move_stops":[{"stop":2,"path":"src/a.cpp","first_line":6,"last_line":7,"explanation":"Its new lines."},{"stop":3,"path":"src/a.cpp","first_line":9,"last_line":9,"explanation":""}]})");
+			expect(moved && moved->Moves.size() == 2U && moved->Moves[0].Stop == 2U && moved->Moves[0].Path == "src/a.cpp" && moved->Moves[0].FirstLine == 6U && moved->Moves[0].LastLine == 7U && moved->Moves[0].Explanation == "Its new lines." && moved->Moves[1].Explanation.empty(), "a revision may move stops");
+			expect(moved->Reply == "Moved." && moved->Revision && moved->Revision->Remove.empty(), "and is otherwise the revision it was");
+			const auto none = application::decode_tour_ask_answer(R"({"schema":"bpr.tour-revise.v2","reply":"x","stops":[],"stop_texts":[],"remove_stops":[],"merge_stops":[],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false})");
+			expect(none && none->Moves.empty(), "a revision without the member moves nothing");
+			const auto refused = [](const std::string& aMoves) {
+				return !application::decode_tour_ask_answer(R"({"schema":"bpr.tour-revise.v2","reply":"x","stops":[],"stop_texts":[],"remove_stops":[],"merge_stops":[],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false,"move_stops":)" + aMoves + "}");
+			};
+			expect(refused(R"([{"stop":2,"path":"src/a.cpp","first_line":6,"last_line":7}])"), "a move without its explanation member is refused");
+			// Which stop and which lines a move may name is the core's to
+			// say (`propose_tour_fix`): the decoder reads what is well formed.
+			const auto odd = application::decode_tour_ask_answer(
+				R"({"schema":"bpr.tour-revise.v2","reply":"x","stops":[],"stop_texts":[],"remove_stops":[],"merge_stops":[],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false,"move_stops":[{"stop":0,"path":"src/a.cpp","first_line":7,"last_line":6,"explanation":""}]})");
+			expect(odd && odd->Moves.size() == 1U && odd->Moves.front().Stop == 0U && odd->Moves.front().FirstLine == 7U && odd->Moves.front().LastLine == 6U, "a well-formed move is read as written, for the core to judge");
+			expect(refused(R"([{"stop":-2,"path":"src/a.cpp","first_line":6,"last_line":7,"explanation":""}])"), "a negative stop number is refused");
+			expect(refused(R"([{"stop":2,"path":7,"first_line":6,"last_line":7,"explanation":""}])"), "a path that is no text is refused");
+			expect(refused(R"({"stop":2})"), "a member that is no list is refused");
+			expect(refused(R"([{"stop":2,"path":"src/a.cpp","first_line":6,"last_line":7,"explanation":"","extra":1}])"), "a move with an unknown member is refused");
+			expect(!application::decode_tour_ask_answer(R"({"schema":"bpr.tour-ask.v2","reply":"x","stops":[],"stop_texts":[],"move_stops":[]})"), "a part's chat moves no stop");
+		}
 		expect(!application::decode_tour_ask_answer(R"({"schema":"bpr.tour-revise.v2","reply":"x","stops":[],"stop_texts":[],"remove_stops":[-1],"merge_stops":[],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false})"), "a negative stop number is refused");
 		expect(!application::decode_tour_ask_answer(R"({"schema":"bpr.tour-revise.v2","reply":"x","stops":[],"stop_texts":[],"remove_stops":[],"merge_stops":[{"stops":[1,2]}],"split_stops":[],"order":[],"focus":"","replace_waiting_stops":false})"), "a merge without its text is refused");
 		const auto plain = application::decode_tour_ask_answer(R"({"schema":"bpr.tour-ask.v2","reply":"x","stops":[],"stop_texts":[]})");
@@ -419,7 +444,7 @@ namespace {
 		session.Focus.clear();
 		context.Attention.Source = tour.Stops.front().Original;
 		context.SelectedSource   = context.Attention.Source;
-		expect(snapshot() != initial && contains(snapshot(), "Use selected lines"), "current selected source participates in freshness and actions");
+		expect(snapshot() != initial && contains(snapshot(), "Use these lines"), "current selected source participates in freshness and actions");
 		context.Attention.Source.reset();
 		context.SelectedSource.reset();
 		session.ProposalRecords.push_back(core::tour_proposal_record{ .Run = core::tour_agent_run_id{ 4 }, .Conversation = "original-generation", .Scope = "origin-thread", .Outcome = "discarded", .Part = "stop_text" });
@@ -438,7 +463,7 @@ namespace {
 			expect(encoded && contains(*encoded, "\"ready_eligible\":false") && contains(*encoded, "explanation_not_reaffirmed") && !contains(*encoded, "Ready, next"), "imported/remapped context agrees with core Ready refusal and offers reaffirmation separately from confirmed lines");
 		}
 		const auto prompt = application::build_tour_ask_prompt("t", "b", { }, tour, { }, { }, std::nullopt, "Why the source warning?", false, std::nullopt, { }, { }, context);
-		expect(prompt && contains(*prompt, "bpr.tour-guide.v3") && contains(*prompt, "bpr.tour-context.v2") && contains(*prompt, "Show in code") && contains(*prompt, "Ready, next") && contains(*prompt, "full_each_explicit_turn"), "every explicit native or replay turn has the current bootstrap and real corrective actions");
+		expect(prompt && contains(*prompt, "bpr.tour-guide.v3") && contains(*prompt, "bpr.tour-context.v2") && contains(*prompt, "Pick new lines") && contains(*prompt, "Ready, next") && contains(*prompt, "full_each_explicit_turn"), "every explicit native or replay turn has the current bootstrap and real corrective actions");
 		expect(application::build_tour_ask_prompt("t", "b", { }, tour, { }, { }, std::nullopt, std::string(16U * 1024U, 'x')).has_value(), "16 KiB typed question remains admitted");
 		expect(!application::build_tour_ask_prompt("t", "b", { }, tour, { }, { }, std::nullopt, std::string(16U * 1024U + 1U, 'x')), "typed question above 16 KiB is refused before send");
 		tour.Stops.front().Body = std::string(64U * 1024U, 'x');

@@ -277,6 +277,10 @@ namespace bpr::app {
 		[[nodiscard]] auto is_quiescent() const -> bool;
 		[[nodiscard]] auto presentation() const -> application::tour_publication_presentation;
 		[[nodiscard]] auto operation_support() const noexcept -> core::tour_operation_support { return Qualified ? core::tour_operation_support::supported : core::tour_operation_support::unknown; }
+		/// [[BPR-2676]]. Where the pending review that kept the last
+		/// publication from starting is, for the banner's way to it; empty
+		/// when none did.
+		[[nodiscard]] auto pending_review() const -> std::string { return Leftover ? Leftover->WebUrl : std::string{ }; }
 		void               publish(const application::review_submission_host_terminal&) override;
 		void               progressed(const application::review_submission_host_context&, const application::staged_publication_record&) override;
 		/// \brief [[BPR-1992]]. The form the current plan chose is compatibility comments.
@@ -284,6 +288,14 @@ namespace bpr::app {
 
 	private:
 		void prepare();
+		/// [[BPR-2680]]. Has the host submit or delete the account's own
+		/// unsent review that kept the previewed publication from starting,
+		/// when the core offers that choice for it.
+		void settle_leftover(core::leftover_review_choice aChoice);
+		/// The previewed plan goes to the host: admission, a grant, and the
+		/// panel reading as working. A press of Publish or Resume, or the
+		/// publication going on once the unsent review is out of the way.
+		void send_publication();
 		/// [[BPR-1992]]. The steps, the count and the banner the panel and head show.
 		void                                                                          present_steps(application::tour_publication_presentation& aView) const;
 		std::shared_ptr<application::diagnostic_log_port>                             Log;
@@ -321,6 +333,14 @@ namespace bpr::app {
 		std::vector<std::pair<core::tour_stop_id, std::string>> KeepOneReview;
 		std::optional<application::tour_publication_banner>     Refusal;
 		std::optional<application::staged_publication_result>   LastFailure;
+		/// [[BPR-2676]], [[BPR-2680]]. The account's own pending review that
+		/// kept the last publication from starting, with what it holds; the
+		/// choice the host is carrying out for it; and the last attempt that
+		/// left it there.
+		std::optional<application::staged_leftover_review> Leftover;
+		std::optional<core::leftover_review_choice>        Settling;
+		bool                                               SettlingStopped = false;
+		std::optional<core::leftover_review_attempt>       LeftoverAttempt;
 	};
 	/// PR-level replies share the existing witnessed publication host and journal.
 	class conversation_reply_workflow final : public application::review_submission_projection_port

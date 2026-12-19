@@ -190,7 +190,7 @@ namespace bpr::tests {
 			}
 			if (index == 0U && !aInterrupt) {
 				const auto reply = QString::fromStdString(parsed->Reply);
-				if (!reply.contains(QStringLiteral("Use selected lines"), Qt::CaseInsensitive) || !reply.contains(QStringLiteral("Ready"), Qt::CaseInsensitive) || !reply.contains(QStringLiteral("confirm"), Qt::CaseInsensitive) || answer.find(memory) != std::string::npos) {
+				if (!reply.contains(QStringLiteral("Use these lines"), Qt::CaseInsensitive) || !reply.contains(QStringLiteral("Ready"), Qt::CaseInsensitive) || !reply.contains(QStringLiteral("confirm"), Qt::CaseInsensitive) || answer.find(memory) != std::string::npos) {
 					return false;
 				}
 				firstProcess = result.NativeProcess;

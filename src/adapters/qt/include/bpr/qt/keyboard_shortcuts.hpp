@@ -102,6 +102,8 @@ namespace bpr::qt {
 		discuss_find,
 		find_next,
 		find_previous,
+		/// [[BPR-2672]]. Find and Replace in the file Author's Edit view holds.
+		find_replace,
 		find_in_files,
 		next_result,
 		previous_result,
@@ -165,9 +167,6 @@ namespace bpr::qt {
 		tour_move_down,
 		tour_duplicate,
 		tour_remove,
-		/// [[BPR-1938]]. Keep a stop when its removal question has the keyboard.
-		tour_keep_stop,
-		tour_retarget,
 		tour_ready_next,
 		tour_undo,
 		tour_redo,

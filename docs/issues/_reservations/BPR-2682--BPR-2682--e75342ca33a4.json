@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2682"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Author's diff notice uses card C's exact second line",
+  "created": "2026-12-18T17:30:18.380079+00:00",
+  "base": "0cd4d2cb30f16147427dee35e8a89619e0a9de30"
+}

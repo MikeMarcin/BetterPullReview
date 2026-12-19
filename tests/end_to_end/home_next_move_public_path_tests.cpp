@@ -11,6 +11,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/app/profile_desktop.hpp"
 #include "bpr/qt/github_session_panel.hpp"
 #include "bpr/qt/home_list.hpp"
@@ -252,7 +253,7 @@ try {
 		window->resize(1100, 900);
 		window->show();
 		window->raise();
-		QApplication::setQuitOnLastWindowClosed(true);
+		e2e::let_the_look_quit(*window);
 		std::cout << "HOME_NEXT_MOVE_ATTENDED_READY: fixture account; no live GitHub reads\n"
 				  << std::flush;
 		QApplication::exec();

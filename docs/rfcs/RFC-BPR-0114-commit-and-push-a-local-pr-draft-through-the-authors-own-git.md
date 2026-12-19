@@ -289,6 +289,110 @@ network, and then reads the pull request's branch on GitHub once
 sends nothing; Push still runs only on the author's press. A local draft with
 no pull request yet is still read from GitHub only on Check Again or Push.
 
+### Owner report, 2026-12-18: Author's diff follows the worktree and says what it compares
+
+The owner, of Author on their own pull request's worktree: "I am currently
+looking at the diff of a file and it doesn't match what's on GitHub. It
+matches an earlier commit and refreshing doesn't seem to update what I'm
+seeing in the app." The changes had been committed and pushed from that
+worktree, and the Edit view showed them. The diff was the draft's captured
+comparison (RFC-BPR-0108), read from the draft store. Only the candidate
+menu's own Refresh captured another: not the window's Refresh, which read
+GitHub's pull request alone, and not a commit, a push or Fetch and Update.
+Nothing on the diff said which commit it showed. [[BPR-2674]] changes this:
+
+- **A pull request's worktree is followed.** For a draft associated with or
+  linked to a pull request, each read of its worktree that finds the branch's
+  head moved captures a successor without a press and keeps the file in
+  front. `core::decide_candidate_follow` decides it. A working file the
+  author selected, an agent question under way, or a history operation's
+  result waiting for its Refresh holds the capture as an offer instead, so
+  none is moved under the author. A local draft with no pull request keeps
+  RFC-BPR-0108's rule: it is offered Refresh.
+- **Files shows the file on disk there.** In a pull request's worktree a file
+  picked in Files is compared against the branch's merge base with the file
+  on disk on the right (`core::decide_author_diff`), the same bytes the Edit
+  view reads. The diff and Edit therefore show the same after side, committed
+  or not, and a draft that already keeps its 32 captures still shows the
+  current file. Picking a file there makes Whole PR the comparison picked in
+  This update.
+- **The worktree is read when it may have changed.** The window's Refresh, on
+  a local draft, reads the worktree and GitHub's branch and captures what the
+  worktree now proposes; with no pull request read it is offered for the
+  draft alone. Coming back to the application reads the worktree, with no
+  call to GitHub. A Refresh that finds nothing new captures nothing.
+- **The diff says when it is not current.** As first built, one line stood
+  over every diff and named both sides by commit and where GitHub's head
+  stood. The owner rejected that line the same day; the next section
+  replaces it. What it flagged is unchanged: a capture behind its branch
+  offers Refresh, and GitHub's head with commits the branch lacks, or a
+  commit this worktree does not hold yet, offers Fetch and Update
+  ([[BPR-2664]]). `core::decide_author_source` decides every word.
+- **The status line does not contradict it.** Under the code, "Up to date"
+  is said only when nothing is left to commit, push, capture or fetch
+  (`core::decide_author_standing`); while the capture is behind its branch
+  or the branch lacks GitHub's head, the status line claims nothing.
+
+Not changed: the 32-capture ceiling and RFC-BPR-0108 AC07 (a full draft
+refuses a new capture and evicts nothing). A file the draft opens by itself
+is its captured comparison until the author picks a file in Files.
+
+### Owner verdict, 2026-12-18: nothing over a current diff, one notice otherwise
+
+The owner looked at [[BPR-2674]] in attended session
+`04d9929e426bad69594fc0455bcc06ea`. A diff behind its branch and GitHub
+ahead of the branch were accepted. The line over the diff was rejected:
+"This is garbage ux". Asked which direction to take: "put a deep-worker to
+/frontend-design it". [[BPR-2677]] replaces the line:
+
+- **A diff that is current has nothing over it.** No line, no words, no
+  button: the code stands directly under its document tab. Commits not yet
+  pushed and an earlier capture the author chose in the menu are not
+  notices either; the status line and the menu already say them.
+- **Otherwise one notice.** One row between the document tabs and the code:
+  the Placement warning's mark and amber ground, a bold headline with a
+  second line under it in the secondary ink, and at most one push button.
+  `core::decide_author_source` names one notice at a time, the one the
+  author can act on first: a capture behind its worktree before anything
+  GitHub has, and what GitHub has before a full draft, which has no action.
+- **Card C's words exactly ([[BPR-2682]]).** The headline names no commit;
+  the second line names them short. The owner rejected [[BPR-2678]]'s
+  paraphrase ("That's not the text as the C card showed.") and chose the
+  card's own words, which override [[BPR-2677]]'s rule that the row names no
+  commit:
+  - Behind its branch: "This diff is behind your branch." / "This diff shows
+    your branch at 05dfd00. It is now at e688cbf."
+  - Behind its worktree (the target, the merge base or a selected working
+    file moved, not the head): "This diff is behind your worktree." / "This
+    diff shows your branch at 05dfd00. Your worktree has changed since it was
+    captured."
+  - GitHub ahead, counted or not: "GitHub has commits your branch does not."
+    / "Your branch is at bdf0cca. GitHub's is at 24d5ac6."
+  - Diverged: "Your branch and GitHub each have commits the other lacks." /
+    "Your branch is at bdf0cca. GitHub's is at 24d5ac6. Merge GitHub's
+    branch into yours in your worktree."
+  - A full draft: the behind headline / the behind line and "This draft
+    keeps 32 captures at most, so it cannot be refreshed."
+  - A file with uncommitted changes: "This file has uncommitted changes that
+    this diff does not show." / "This diff shows your branch at 05dfd00, as
+    it was captured. Edit shows the changes."
+- **One button.** Refresh, or Fetch and Update where it can run in this
+  worktree. It is a push button of the platform's own and the window's
+  default while it stands. While a read, a capture or a run is under way it
+  stays where it is, greyed.
+- **Over the Edit view only GitHub is said.** The Edit view shows the file on
+  disk, so nothing about a captured diff applies to it.
+- **A row of its own, by choice.** The notice was also drawn at the right end
+  of the document tab strip and as a rounded card. The tab strip is 28 pixels
+  high, which cuts a push button, and at the window's default size the
+  notice squeezes the file's tab; what it says is also the draft's or the
+  branch's, not one file's. The card takes two rows and puts the commits back
+  on its face. The owner is asked to confirm the choice among the three.
+
+Not changed: everything [[BPR-2674]] decided about following a worktree,
+which comparison Files shows, when the worktree is read, and what the status
+line may say.
+
 ## Acceptance criteria
 
 - **AC01:** With selected uncommitted files, Commit… makes one commit on the draft's branch holding exactly those files' captured content, recorded with the author's Git identity and signing configuration and after the repository's commit hooks ran, and every other staged or unstaged change is as it was before.

@@ -76,16 +76,29 @@ namespace bpr::core {
 	};
 	[[nodiscard]] auto stable_name(author_mode aMode) noexcept -> std::string_view;
 
-	/// \brief The mode a window opens a pull request or local draft in.
+	/// \brief The mode a window opens a local draft in.
 	///
-	/// \details The owner's accepted default: a local draft and a draft pull
-	/// request the viewer owns open in Author; an open pull request the viewer
-	/// owns, and anyone else's, open as the window's own setting says
-	/// (`aOtherwise`, Overview by default). After that the window reopens in
-	/// the mode it was left in (`aLeftIn`), unless that mode is Author and
-	/// Author is no longer offered. A local draft has no Discuss until its
-	/// pull request exists, so a draft left there opens in Author.
+	/// \details The owner's accepted default: a local draft (linked to its
+	/// pull request or not) opens in Author, the mode it was shown for;
+	/// otherwise as `aOtherwise` says. After that the window reopens it in the
+	/// mode it was left in (`aLeftIn`), unless that mode is Author and Author
+	/// is no longer offered. A local draft has no Discuss until its pull
+	/// request exists, so a draft left there opens in Author. [[BPR-2689]]: a
+	/// pull request read from GitHub does not come here; it opens as the
+	/// window's setting says (`pull_request_opening_mode`).
 	[[nodiscard]] auto opening_mode(std::optional<author_case> aCase, std::optional<author_mode> aLeftIn, author_mode aOtherwise) noexcept -> author_mode;
+
+	/// \brief [[BPR-2689]]. The mode a pull request read from GitHub opens
+	/// in, once the window knows whether it is the viewer's.
+	///
+	/// \details The owner, 2026-12-18: "I think we should stop automatically
+	/// switching to author mode when loading a PR where it's available" and
+	/// "there's already a setting for opening in review that doesn't include
+	/// author ... author probably belongs there in the settings". The pull
+	/// request opens in the setting's mode (`aSetting`, already resolved for
+	/// Last used); Author only when the setting says Author and Author is
+	/// offered (`aCase`), and Overview when it says Author but is not.
+	[[nodiscard]] auto pull_request_opening_mode(std::optional<author_case> aCase, author_mode aSetting) noexcept -> author_mode;
 
 	/// \brief [[BPR-2652]]. Why Discuss is not offered where a window
 	/// stands, or none: it is offered.
@@ -124,6 +137,194 @@ namespace bpr::core {
 	/// compares them) and number. Before the pull request exists Discuss
 	/// waits, as design `local-draft-pr-window-v1` draws it.
 	[[nodiscard]] auto discuss_refusal_of(const discuss_facts& aFacts) noexcept -> discuss_refusal;
+
+	/// \brief [[BPR-2684]]. Where what a window shows lives.
+	///
+	/// \details The owner, 2026-12-18, on a pull request of theirs opened with
+	/// its worktree: "it is on GitHub already so I don't understand why it says
+	/// local draft in my title header". A window showed its draft surface for
+	/// two different things and named both a local draft. They are told apart
+	/// here, and nowhere else: a pull request that exists on GitHub is never a
+	/// local draft, whatever worktree it has on this computer.
+	enum class window_subject : std::uint8_t {
+		/// A pull request read from GitHub, with no worktree of its author's.
+		pull_request,
+		/// A local draft whose pull request does not exist yet: it is only on
+		/// this computer.
+		local_draft,
+		/// The author's own worktree of a pull request that is on GitHub
+		/// (`draft_on_github`): associated with it, or published from here.
+		pull_request_worktree,
+	};
+	[[nodiscard]] auto stable_name(window_subject aSubject) noexcept -> std::string_view;
+
+	/// \brief [[BPR-2684]]. Classifies what a window shows from the draft it
+	/// shows; none is a pull request read from GitHub.
+	[[nodiscard]] auto window_subject_of(const local_draft* aDraft) noexcept -> window_subject;
+
+	/// \brief [[BPR-2684]]. The one chip beside the name in the title row.
+	enum class title_chip : std::uint8_t {
+		none,
+		/// "Local": a local draft, not on GitHub.
+		local,
+		/// "Draft": GitHub's draft pull request ([[BPR-1852]]).
+		draft,
+	};
+	[[nodiscard]] auto stable_name(title_chip aChip) noexcept -> std::string_view;
+
+	/// \brief What the title row's name is decided from.
+	struct title_facts
+	{
+		/// The local draft shown; none on a pull request read from GitHub.
+		const local_draft* Draft = nullptr;
+		/// The pull request the window has read: its owner, its repository and
+		/// its number, zero when it read none.
+		std::string_view ReadOwner;
+		std::string_view ReadRepository;
+		std::uint64_t    ReadNumber = 0U;
+		/// That pull request is an open draft on GitHub.
+		bool ReadDraft = false;
+	};
+
+	/// \brief How the title row names what the window shows.
+	struct title_identity
+	{
+		window_subject Subject = window_subject::pull_request;
+		title_chip     Chip    = title_chip::none;
+		/// The pull request's number once it is on GitHub; zero for a local
+		/// draft, and for a pull request named by the window's own read.
+		std::uint64_t Number = 0U;
+		/// The window has read the very pull request the worktree is of: its
+		/// name on GitHub (owner, repository, number and title) stands.
+		bool Read = false;
+
+		auto operator==(const title_identity&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2684]]. Decides the title row's name and its chip.
+	///
+	/// \details A local draft is named by its title and wears the chip Local,
+	/// in the place and the shape of GitHub's Draft chip; the owner: "I don't
+	/// understand why that's not a chip like draft is And it should probably
+	/// just say local at that point." A pull request's worktree is named as
+	/// its pull request and never wears Local. It wears Draft only when the
+	/// window has read that pull request and GitHub says it is a draft; what
+	/// GitHub has not said is not guessed.
+	[[nodiscard]] auto decide_title_identity(const title_facts& aFacts) noexcept -> title_identity;
+
+	/// \brief [[BPR-2691]]. The author's case of the local draft a window
+	/// shows, or none when it shows no draft.
+	///
+	/// \details The owner, 2026-12-18, of their open pull request opened on
+	/// its worktree, whose Workflow drawer read "Draft pull request #418" and
+	/// "The draft pull request is on GitHub": a pull request is called a draft
+	/// only when GitHub says it is one. A local draft is the local draft case.
+	/// A pull request's worktree is a draft pull request when the window has
+	/// read that pull request and GitHub says it is an open draft; when the
+	/// window has not read it, when its publication from here linked a draft
+	/// (what GitHub answered the creation). Otherwise it is the open pull
+	/// request being revised: a pull request opened into the worktree from
+	/// GitHub and not read is not guessed to be a draft.
+	[[nodiscard]] auto draft_author_case(const title_facts& aFacts) noexcept -> std::optional<author_case>;
+
+	/// \brief [[BPR-2691]]. What one of Home's In preparation rows says the
+	/// draft is, where a row's reason goes.
+	struct preparation_row
+	{
+		/// `local` for a draft with no pull request: the Local chip, in the
+		/// Draft chip's shape ([[BPR-2684]]). `none` for a pull request's
+		/// worktree, named by `Words`.
+		title_chip Chip = title_chip::local;
+		/// "Local", or "Pull request #N" for a draft on GitHub.
+		std::string Words = "Local";
+		/// The same, said in full for a screen reader and the tooltip.
+		std::string Description = "Local draft, not on GitHub";
+
+		auto operator<=>(const preparation_row&) const = default;
+	};
+
+	/// \brief [[BPR-2691]]. Decides an In preparation row's reason.
+	///
+	/// \details The owner, 2026-12-18: Home's rows said "Local draft" for
+	/// drafts whose pull request is on GitHub (published from here). Only a
+	/// draft with no pull request (`window_subject::local_draft`) says Local,
+	/// in the chip; one on GitHub is named as its pull request. Home reads no
+	/// pull request, so a pull request is never called a draft here.
+	[[nodiscard]] auto decide_preparation_row(const local_draft& aDraft) -> preparation_row;
+
+	/// \brief [[BPR-2684]]. Why a window does not keep per-file review
+	/// progress (Seen, Read, Accepted) where it stands, or none: it does.
+	enum class progress_refusal : std::uint8_t {
+		none,
+		/// A local draft whose pull request does not exist. Progress is kept
+		/// against a pull request's files as GitHub holds them; a draft's
+		/// files change under the author's hands and have nothing to be kept
+		/// against until the pull request exists.
+		no_pull_request,
+		/// The worktree's pull request exists, but the window has not read
+		/// it: it holds none, or another pull request's progress.
+		pull_request_unread,
+	};
+	[[nodiscard]] auto stable_name(progress_refusal aRefusal) noexcept -> std::string_view;
+
+	/// \brief [[BPR-2684]]. Decides whether per-file review progress is kept.
+	///
+	/// \details The owner, 2026-12-18: "the bigger issue is my accept and read
+	/// States for each file and controls seem to be completely missing." A
+	/// pull request read from GitHub keeps progress. So does its author's
+	/// worktree, once the window has read that pull request: the files' marks
+	/// and the bar's Seen, Read and Accept are the pull request's own, joined
+	/// to the worktree's files by path. The facts are Discuss's
+	/// (`discuss_facts`): both ask whether the window has read the pull
+	/// request the draft is of.
+	[[nodiscard]] auto progress_refusal_of(const discuss_facts& aFacts) noexcept -> progress_refusal;
+
+	/// \brief What the bar's Seen, Read and Accept are decided from for the
+	/// file in front.
+	struct file_progress_facts
+	{
+		progress_refusal Refusal = progress_refusal::none;
+		/// A local draft or a pull request's worktree shows (none: the pull
+		/// request's own review surface, whose selected file is in front).
+		bool Worktree = false;
+		/// A document (a report, the tour) or Author's Edit view is in front
+		/// in place of a comparison.
+		bool Comparing = true;
+		/// The pull request lists a file at the path in front.
+		bool Listed = false;
+		/// The receipt the window holds is that file's.
+		bool Held = false;
+
+		auto operator==(const file_progress_facts&) const -> bool = default;
+	};
+
+	/// \brief Where the bar's Seen, Read and Accept stand.
+	struct file_progress
+	{
+		/// The track is in the bar.
+		bool Shown = false;
+		/// Its steps act on the file in front.
+		bool Live = false;
+		/// The window asks its host for the receipt of the pull request's
+		/// file at the path in front.
+		bool Ask = false;
+		/// Why the steps rest when they do; empty while they are live.
+		std::string_view Why;
+
+		auto operator==(const file_progress&) const -> bool = default;
+	};
+
+	/// \brief [[BPR-2684]]. Decides the bar's Seen, Read and Accept for the
+	/// file in front.
+	///
+	/// \details On a pull request's own surface the selected file is the one
+	/// in front, and the track is as it always was. In its author's worktree
+	/// the track is shown and acts on the pull request's file at the same
+	/// path, once the window holds that file's receipt; until then it rests
+	/// and asks for it. A file the pull request does not list (one not pushed
+	/// yet) has no progress to keep, and the track says so. A local draft
+	/// with no pull request has no track.
+	[[nodiscard]] auto decide_file_progress(const file_progress_facts& aFacts) noexcept -> file_progress;
 
 	/// \brief [[BPR-2642]]. The mode a local draft's code is read in when a
 	/// person asks for a file of it (a file chosen, Next file, Open first

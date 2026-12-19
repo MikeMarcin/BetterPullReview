@@ -5,6 +5,7 @@
 #include "bpr/core/conversation_reply.hpp"
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/review_tour_update.hpp"
+#include "bpr/core/tour_leftover_review.hpp"
 #include <functional>
 #include <span>
 #include <string_view>
@@ -100,12 +101,40 @@ namespace bpr::application {
 		std::optional<staged_review_operation> Operation  = std::nullopt;
 		std::optional<std::uint16_t>           HttpStatus = std::nullopt;
 	};
+	/// \brief [[BPR-2676]], [[BPR-2680]]. A review the account already has
+	/// pending on the pull request: GitHub keeps one pending review per
+	/// person, and a tour is published as a review. Its identity and address
+	/// are for the host's requests and the browser, never shown as text;
+	/// `Holds` is what the core words.
+	struct staged_leftover_review
+	{
+		review_database_id    Id;
+		std::string           WebUrl;
+		core::leftover_review Holds;
+		auto                  operator==(const staged_leftover_review&) const -> bool = default;
+	};
+	/// \brief [[BPR-2680]]. How submitting or discarding a leftover review
+	/// ended.
+	struct staged_leftover_result
+	{
+		core::leftover_review_choice  Choice  = core::leftover_review_choice::discard;
+		core::leftover_review_outcome Outcome = core::leftover_review_outcome::unavailable;
+		/// The review as last read while it is still pending; none once it is
+		/// out of the way.
+		std::optional<staged_leftover_review>  Review     = std::nullopt;
+		std::optional<review_mutation_failure> Failure    = std::nullopt;
+		std::optional<std::uint16_t>           HttpStatus = std::nullopt;
+	};
 	struct staged_publication_result
 	{
 		staged_publication_state                    State = staged_publication_state::unavailable;
 		std::optional<staged_publication_record>    Record;
 		std::optional<review_mutation_failure>      Failure   = std::nullopt;
 		std::optional<staged_publication_diagnosis> Diagnosis = std::nullopt;
+		/// [[BPR-2676]]. The review the account already has pending on the
+		/// pull request, found by the first read, before anything was sent.
+		/// None otherwise.
+		std::optional<staged_leftover_review> Leftover = std::nullopt;
 	};
 	/// Publication order is pending members first, then visible destinations.
 	/// The immutable plan retains the author's route order throughout recovery.

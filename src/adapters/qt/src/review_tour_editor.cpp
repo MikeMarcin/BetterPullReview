@@ -4,6 +4,7 @@
 #include "bpr/qt/tour_side_chat.hpp"
 
 #include "bpr/core/tour_stop_acceptance.hpp"
+#include "bpr/qt/destructive_question.hpp"
 
 #include "bpr/qt/agent_feature.hpp"
 #include "bpr/qt/appearance_profile.hpp"
@@ -19,6 +20,7 @@
 #include "bpr/qt/tour_publication_surfaces.hpp"
 #include "bpr/qt/workbench_drawer.hpp"
 
+#include "button_surface.hpp"
 #include "conversation_glyphs.hpp"
 #include "name_controls_row.hpp"
 #include "waiting_panel.hpp"
@@ -37,6 +39,7 @@
 #include <QDrag>
 #include <QDropEvent>
 #include <QFontDatabase>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHideEvent>
 #include <QInputMethodEvent>
@@ -71,6 +74,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <set>
 #include <vector>
 namespace bpr::qt {
@@ -521,24 +525,168 @@ namespace bpr::qt {
 		/// \brief [[BPR-1936]] v003, owner: "make trash can red like discords",
 		/// then: red only while Shift is held, saying a click will remove
 		/// without asking. Discord's own danger red where the ground is dark,
-		/// and a deeper shade of it on a light ground, so the glyph keeps at
-		/// least 3:1 against either.
+		/// a deeper one on a light ground.
 		[[nodiscard]] auto danger_red(const QPalette& aPalette) -> QColor
 		{
 			const auto dark = aPalette.color(QPalette::Active, QPalette::Window).lightness() < 128;
 			return dark ? QColor{ 0xED, 0x42, 0x45 } : QColor{ 0xD2, 0x2D, 0x31 };
 		}
 
-		/// \brief [[BPR-1936]] v003. The stop's trash: the comments' glyph in the
-		/// icons' own ink on no frame, a quiet rounded square behind it under
-		/// the pointer, a focus ring for the keyboard. While Shift is held and
-		/// the pointer is on it or the keyboard is in its card, it turns the
-		/// danger red: a click now removes without asking. It remembers
-		/// whether Shift was held for the press that clicked it.
-		class danger_icon_button final : public QToolButton
+		/// [[BPR-2679]]. Holds an in-place reader at the height its content
+		/// needs for the row's width: the reader says when that changes, as
+		/// when its code arrives.
+		class reader_host final : public QWidget
 		{
 		public:
-			explicit danger_icon_button(QWidget* aParent)
+			reader_host(markdown_body_view* aReader, QWidget* aParent)
+				: QWidget{ aParent }
+				, Reader{ aReader }
+			{
+				Reader->setParent(this);
+				auto policy = QSizePolicy{ QSizePolicy::Ignored, QSizePolicy::Preferred };
+				policy.setHeightForWidth(true);
+				setSizePolicy(policy);
+				Reader->set_height_observer([this] { updateGeometry(); });
+			}
+
+			[[nodiscard]] auto hasHeightForWidth() const -> bool override { return true; }
+			[[nodiscard]] auto heightForWidth(const int aWidth) const -> int override { return Reader->heightForWidth(std::max(1, aWidth)); }
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { 0, heightForWidth(width() > 16 ? width() : 240) }; }
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return { 0, 0 }; }
+
+		protected:
+			void resizeEvent(QResizeEvent* /*aEvent*/) override { Reader->setGeometry(rect()); }
+
+		private:
+			markdown_body_view* Reader;
+		};
+
+		/// \brief [[BPR-2690]], owner on BPR-2687's look, 2026-12-18: "the
+		/// enhance button should get sized to match the trash button, so all
+		/// 3 match style". The side of each of the written stop's right-hand
+		/// tools (Enhance, More and the trash): one square, the trash's.
+		inline constexpr int stop_tool_side = 26;
+
+		/// \brief [[BPR-2690]]. The one face those three tools wear, the
+		/// trash's since [[BPR-1936]] v003: the glyph on no frame, a quiet
+		/// rounded square behind it under the pointer or while pressed, and a
+		/// focus ring while the keyboard is on it. `aTone` tints the square
+		/// (the trash's danger red while Shift is held); otherwise it is mixed
+		/// toward the ink.
+		void paint_stop_tool(QPainter& aPainter, const QAbstractButton& aButton, const QIcon& aGlyph, const std::optional<QColor>& aTone)
+		{
+			aPainter.setRenderHint(QPainter::Antialiasing, true);
+			const auto& palette = aButton.palette();
+			const auto  window  = palette.color(QPalette::Active, QPalette::Window);
+			const auto  ink     = palette.color(QPalette::Active, QPalette::WindowText);
+			const auto  box     = QRectF{ aButton.rect() }.adjusted(1.0, 1.0, -1.0, -1.0);
+			if (aButton.isEnabled() && (aButton.underMouse() || aButton.isDown() || aButton.isChecked())) {
+				aPainter.setPen(Qt::NoPen);
+				aPainter.setBrush(aTone ? mixed(window, *aTone, aButton.isDown() ? 0.26 : 0.16) : mixed(window, ink, aButton.isDown() ? 0.14 : 0.08));
+				aPainter.drawRoundedRect(box, 5.0, 5.0);
+			}
+			const auto size  = aButton.iconSize();
+			const auto glyph = aGlyph.pixmap(size, aButton.devicePixelRatioF(), aButton.isEnabled() ? QIcon::Normal : QIcon::Disabled);
+			aPainter.drawPixmap(QPointF{ (aButton.width() - size.width()) / 2.0, (aButton.height() - size.height()) / 2.0 }, glyph);
+			if (aButton.hasFocus()) {
+				aPainter.setPen(QPen{ palette.color(QPalette::Active, QPalette::Highlight), 1.5 });
+				aPainter.setBrush(Qt::NoBrush);
+				aPainter.drawRoundedRect(box, 5.0, 5.0);
+			}
+		}
+
+		/// \brief [[BPR-2690]]. More on the written stop: its glyph in the
+		/// trash's face and square, so it and the trash read as one kind.
+		class stop_tool_button final : public QToolButton
+		{
+		public:
+			explicit stop_tool_button(QWidget* aParent)
+				: QToolButton{ aParent }
+			{
+				setAttribute(Qt::WA_Hover, true);
+				setIconSize(QSize{ 16, 16 });
+				setToolButtonStyle(Qt::ToolButtonIconOnly);
+				setAutoRaise(true);
+				setFocusPolicy(Qt::StrongFocus);
+			}
+			[[nodiscard]] auto sizeHint() const -> QSize override { return { stop_tool_side, stop_tool_side }; }
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return sizeHint(); }
+
+		protected:
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				paint_stop_tool(painter, *this, icon(), std::nullopt);
+			}
+		};
+
+		/// \brief [[BPR-2690]]. The written stop's Enhance. Its nib alone (a
+		/// stop with words) is the trash's face and square, beside More and
+		/// the trash. Where it says something in words (Generate comment on
+		/// an empty stop, Stop drafting while it runs) it is the raised chip
+		/// every worded agent action is ([[BPR-1776]]: flat words read as a
+		/// label).
+		class stop_enhance_button final : public QPushButton
+		{
+		public:
+			explicit stop_enhance_button(QWidget* aParent)
+				: QPushButton{ aParent }
+			{
+				setAttribute(Qt::WA_Hover, true);
+				setIconSize(QSize{ 16, 16 });
+			}
+			[[nodiscard]] auto sizeHint() const -> QSize override
+			{
+				if (text().isEmpty()) {
+					return { stop_tool_side, stop_tool_side };
+				}
+				const auto content = chip_content_size(*this, iconSize(), !icon().isNull());
+				return QSize{ (2 * chip_padding) + content.width(), std::max(stop_tool_side, content.height() + 6) };
+			}
+			[[nodiscard]] auto minimumSizeHint() const -> QSize override { return sizeHint(); }
+
+		protected:
+			void focusInEvent(QFocusEvent* aEvent) override
+			{
+				update_button_keyboard_focus(KeyboardFocus, *aEvent);
+				QPushButton::focusInEvent(aEvent);
+			}
+			void changeEvent(QEvent* aEvent) override
+			{
+				QPushButton::changeEvent(aEvent);
+				if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::StyleChange || aEvent->type() == QEvent::PaletteChange) {
+					updateGeometry();
+					update();
+				}
+			}
+			void paintEvent(QPaintEvent* /*aEvent*/) override
+			{
+				auto painter = QPainter{ this };
+				if (text().isEmpty()) {
+					paint_stop_tool(painter, *this, icon(), std::nullopt);
+					return;
+				}
+				paint_button_surface(painter, *this, true, KeyboardFocus);
+				paint_button_label(painter, *this, iconSize(), !icon().isNull());
+			}
+
+		private:
+			bool KeyboardFocus = false;
+		};
+
+		/// \brief [[BPR-1936]] v003. A stop's trash: the comments' glyph in the
+		/// icons' own ink on no frame, a quiet rounded square behind it under
+		/// the pointer, a focus ring for the keyboard. [[BPR-2679]] (owner,
+		/// 2026-12-18: "Delete should ask for confirmation, with Shift
+		/// bypassing it"): a click asks first. While Shift is held with the
+		/// pointer or the keyboard on it, it turns the danger red and says so:
+		/// a click now removes without asking. It remembers whether Shift was
+		/// held for the press that clicked it. The open stop's and every
+		/// card's are this one button.
+		class trash_icon_button final : public QToolButton
+		{
+		public:
+			explicit trash_icon_button(QWidget* aParent)
 				: QToolButton{ aParent }
 			{
 				setAttribute(Qt::WA_Hover, true);
@@ -547,6 +695,7 @@ namespace bpr::qt {
 				setAutoRaise(true);
 				setFocusPolicy(Qt::StrongFocus);
 				setCursor(Qt::PointingHandCursor);
+				setProperty("danger", false);
 				restyle();
 			}
 			/// Shift was held for the press that clicked it.
@@ -556,52 +705,42 @@ namespace bpr::qt {
 				Neutral = conversation_icon(conversation_glyph::trash, palette());
 				Danger  = conversation_icon(conversation_glyph::trash, danger_red(palette()));
 				refresh();
+				update();
 			}
 			[[nodiscard]] auto sizeHint() const -> QSize override { return { 26, 26 }; }
-			/// Drawn red now: Shift held, with the pointer on it or the
-			/// keyboard in its card.
+			/// Drawn red now: Shift held, with the pointer or the keyboard on it.
 			[[nodiscard]] auto danger() const noexcept -> bool { return Red; }
 
 		protected:
 			bool event(QEvent* aEvent) override
 			{
 				switch (aEvent->type()) {
-				case QEvent::Show:
-					// Shift is followed only while the trash shows.
-					qApp->installEventFilter(this);
-					ShiftDown = QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
-					refresh();
-					break;
-				case QEvent::Hide:
-					qApp->removeEventFilter(this);
-					ShiftDown = false;
-					refresh();
-					break;
 				case QEvent::Enter:
 				case QEvent::HoverEnter:
-					ShiftDown = ShiftDown || QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
-					refresh();
+				case QEvent::FocusIn:
+					// Shift is followed only while the pointer or the
+					// keyboard is on the trash.
+					follow(true);
+					ShiftDown = QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
 					break;
 				case QEvent::Leave:
-				case QEvent::HoverLeave: refresh(); break;
+				case QEvent::HoverLeave:
+				case QEvent::FocusOut:
+				case QEvent::Hide:       QTimer::singleShot(0, this, [this] { settle(); }); break;
 				default:                 break;
 				}
-				return QToolButton::event(aEvent);
+				const auto handled = QToolButton::event(aEvent);
+				refresh();
+				return handled;
 			}
 			bool eventFilter(QObject* aWatched, QEvent* aEvent) override
 			{
 				if (aEvent->type() == QEvent::KeyPress || aEvent->type() == QEvent::KeyRelease) {
 					const auto* const key = static_cast<const QKeyEvent*>(aEvent);
-					if (key->key() == Qt::Key_Shift) {
-						ShiftDown = aEvent->type() == QEvent::KeyPress;
-					} else {
-						ShiftDown = key->modifiers().testFlag(Qt::ShiftModifier);
-					}
+					ShiftDown             = key->key() == Qt::Key_Shift ? aEvent->type() == QEvent::KeyPress : key->modifiers().testFlag(Qt::ShiftModifier);
 					refresh();
-				} else if (aEvent->type() == QEvent::FocusIn || aEvent->type() == QEvent::FocusOut || aEvent->type() == QEvent::ApplicationDeactivate) {
-					if (aEvent->type() == QEvent::ApplicationDeactivate) {
-						ShiftDown = false;
-					}
+				} else if (aEvent->type() == QEvent::ApplicationDeactivate) {
+					ShiftDown = false;
 					refresh();
 				}
 				return QToolButton::eventFilter(aWatched, aEvent);
@@ -613,7 +752,10 @@ namespace bpr::qt {
 			}
 			void keyPressEvent(QKeyEvent* aEvent) override
 			{
-				Shifted = aEvent->modifiers().testFlag(Qt::ShiftModifier);
+				// Only a key that presses the button says how it was pressed.
+				if (aEvent->key() == Qt::Key_Space || aEvent->key() == Qt::Key_Return || aEvent->key() == Qt::Key_Enter || aEvent->key() == Qt::Key_Select) {
+					Shifted = aEvent->modifiers().testFlag(Qt::ShiftModifier);
+				}
 				QToolButton::keyPressEvent(aEvent);
 			}
 			void changeEvent(QEvent* aEvent) override
@@ -626,35 +768,38 @@ namespace bpr::qt {
 			void paintEvent(QPaintEvent* /*aEvent*/) override
 			{
 				auto painter = QPainter{ this };
-				painter.setRenderHint(QPainter::Antialiasing, true);
-				const auto window = palette().color(QPalette::Active, QPalette::Window);
-				const auto ink    = palette().color(QPalette::Active, QPalette::WindowText);
-				const auto box    = QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0);
-				if (isEnabled() && (underMouse() || isDown() || isChecked())) {
-					painter.setPen(Qt::NoPen);
-					painter.setBrush(mixed(window, ink, isDown() ? 0.14 : 0.08));
-					painter.drawRoundedRect(box, 5.0, 5.0);
-				}
-				const auto glyph = (Red ? Danger : Neutral).pixmap(iconSize(), devicePixelRatioF(), isEnabled() ? QIcon::Normal : QIcon::Disabled);
-				const auto at    = QPointF{ (width() - iconSize().width()) / 2.0, (height() - iconSize().height()) / 2.0 };
-				painter.drawPixmap(at, glyph);
-				if (hasFocus()) {
-					painter.setPen(QPen{ palette().color(QPalette::Active, QPalette::Highlight), 1.5 });
-					painter.setBrush(Qt::NoBrush);
-					painter.drawRoundedRect(box, 5.0, 5.0);
-				}
+				paint_stop_tool(painter, *this, Red ? Danger : Neutral, Red ? std::optional{ danger_red(palette()) } : std::nullopt);
 			}
 
 		private:
+			/// Watches the keyboard while the pointer or the keyboard is on it.
+			void follow(const bool aOn)
+			{
+				if (aOn == Following) {
+					return;
+				}
+				Following = aOn;
+				if (aOn) {
+					qApp->installEventFilter(this);
+				} else {
+					qApp->removeEventFilter(this);
+				}
+			}
+			void settle()
+			{
+				if (!isVisible() || (!underMouse() && !hasFocus())) {
+					follow(false);
+					ShiftDown = false;
+				}
+				refresh();
+			}
 			void refresh()
 			{
-				auto* const focused = window()->focusWidget();
-				auto* const card    = parentWidget();
-				const auto  near    = underMouse() || hasFocus() || (card != nullptr && focused != nullptr && card->isAncestorOf(focused));
-				const auto  red     = isVisible() && ShiftDown && near;
+				const auto red = isVisible() && isEnabled() && ShiftDown && (underMouse() || hasFocus());
 				if (red != Red) {
 					Red = red;
 					setProperty("danger", Red);
+					setToolTip(QString::fromUtf8(core::tour_remove_hint(Red)));
 					update();
 				}
 			}
@@ -662,6 +807,7 @@ namespace bpr::qt {
 			QIcon Danger;
 			bool  ShiftDown = false;
 			bool  Red       = false;
+			bool  Following = false;
 		};
 
 		/// \brief [[BPR-1936]], owner 2026-11-08: "I think clicking at least
@@ -838,8 +984,15 @@ namespace bpr::qt {
 				Lines->set_context_controls(true);
 				Lines->hide();
 				column->addWidget(Lines);
-				auto* const foot = new QHBoxLayout{ };
-				foot->setSpacing(6);
+				// [[BPR-2676]]. The stop's actions, one group under its words:
+				// Accept, what a moved pull request asks of it, and the trash,
+				// side by side, then the line that says where it stands. The
+				// owner, 2026-12-18: "The trash can button is on the other
+				// side of the universe from the keep/remove options when the
+				// window is big"; "I also don't think the trash can should be
+				// locked behind the edit anymore now that we're in a report".
+				// The line that says where the stop stands is over them; the
+				// row wraps in a narrow tab rather than cut a word.
 				State = new QLabel{ this };
 				State->setObjectName(QStringLiteral("tourStopCardState"));
 				State->setTextFormat(Qt::PlainText);
@@ -847,23 +1000,52 @@ namespace bpr::qt {
 				State->setForegroundRole(QPalette::PlaceholderText);
 				State->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 				State->hide();
-				foot->addWidget(State, 100);
-				foot->addStretch(1);
+				column->addWidget(State);
+				auto* const foot = new detail::wrapping_row{ nullptr, 6, 6 };
+				// [[BPR-2679]]. The trash is at one place on every stop,
+				// whatever else the stop offers (owner, 2026-12-18: "the
+				// trash should sit in a consistent place so deleting several
+				// stops needs no hunting"). [[BPR-2690]] (owner: "the
+				// trashcan belongs in that right group"): that place is the
+				// row's right end, where the open stop's trash ends its
+				// group, so the trashes stand in one column down the tour. It
+				// asks first; Shift turns it red and skips that.
+				foot->set_last_trails(true);
+				Remove = new trash_icon_button{ this };
+				Remove->setObjectName(QStringLiteral("tourStopCardRemove"));
+				Remove->setAccessibleName(tr("Remove stop"));
+				Remove->setToolTip(QString::fromUtf8(core::tour_remove_hint(false)));
 				// The stop's Accept, as the open stop's is: the default look.
 				Accept = new QPushButton{ tr("Accept"), this };
 				Accept->setObjectName(QStringLiteral("tourStopCardAccept"));
 				Accept->setDefault(true);
-				foot->addWidget(Accept, 0, Qt::AlignTop);
+				foot->addWidget(Accept);
+				KeepHere = new QPushButton{ QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::keep_here)), this };
+				KeepHere->setObjectName(QStringLiteral("tourStopCardKeepHere"));
+				KeepHere->hide();
+				foot->addWidget(KeepHere);
+				PickLines = new quiet_push_button{ QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::pick_lines)), this };
+				PickLines->setObjectName(QStringLiteral("tourStopCardPickLines"));
+				PickLines->hide();
+				foot->addWidget(PickLines);
+				for (auto* const control : std::initializer_list<QWidget*>{ Accept, KeepHere, PickLines }) {
+					control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+				}
+				foot->addWidget(Remove);
+				QWidget::setTabOrder(PickLines, Remove);
 				column->addLayout(foot);
 			}
-			QLabel*             Title  = nullptr;
-			QToolButton*        Edit   = nullptr;
-			part_chat_toggle*   Chat   = nullptr;
-			QLabel*             Place  = nullptr;
-			markdown_body_view* Reader = nullptr;
-			markdown_body_view* Lines  = nullptr;
-			QLabel*             State  = nullptr;
-			QPushButton*        Accept = nullptr;
+			QPushButton*        KeepHere  = nullptr;
+			QPushButton*        PickLines = nullptr;
+			trash_icon_button*  Remove    = nullptr;
+			QLabel*             Title     = nullptr;
+			QToolButton*        Edit      = nullptr;
+			part_chat_toggle*   Chat      = nullptr;
+			QLabel*             Place     = nullptr;
+			markdown_body_view* Reader    = nullptr;
+			markdown_body_view* Lines     = nullptr;
+			QLabel*             State     = nullptr;
+			QPushButton*        Accept    = nullptr;
 			/// The stop it shows, what its place says and its body and lines
 			/// as last set.
 			core::tour_stop_id                 Stop;
@@ -1206,37 +1388,6 @@ namespace bpr::qt {
 			}
 		};
 
-		/// \brief [[BPR-1784]]. A quiet link, as the agent setup draws Change: words in
-		/// the accent, no frame, a focus ring when the keyboard is on it.
-		class step_change final : public QPushButton
-		{
-		public:
-			using QPushButton::QPushButton;
-
-			[[nodiscard]] auto sizeHint() const -> QSize override
-			{
-				const auto metrics = QFontMetrics{ font() };
-				return { metrics.horizontalAdvance(text()) + 12, metrics.height() + 6 };
-			}
-
-		protected:
-			void paintEvent(QPaintEvent* /*aEvent*/) override
-			{
-				auto painter = QPainter{ this };
-				painter.setRenderHint(QPainter::Antialiasing, true);
-				auto bold = font();
-				bold.setWeight(QFont::DemiBold);
-				painter.setFont(bold);
-				painter.setPen(palette().color(QPalette::Active, QPalette::Highlight));
-				painter.drawText(rect(), Qt::AlignCenter, text());
-				if (hasFocus()) {
-					painter.setPen(QPen{ palette().color(QPalette::Active, QPalette::Highlight), 1.5 });
-					painter.setBrush(Qt::NoBrush);
-					painter.drawRoundedRect(QRectF{ rect() }.adjusted(1.0, 1.0, -1.0, -1.0), 5.0, 5.0);
-				}
-			}
-		};
-
 		/// \brief [[BPR-1593]]. The code around the stop's lines, numbered, under
 		/// the amber bracket, as the comparison draws the open thread's lines.
 		class excerpt_view final : public QWidget
@@ -1452,146 +1603,6 @@ namespace bpr::qt {
 		}
 	}
 
-	/// \brief [[BPR-1757]]. A stop's actions on one row that keeps to
-	/// the width it is given.
-	///
-	/// \details Its fixed parts (the writing button and More) always show,
-	/// unless something else hid them. Each yielding action shows, in the
-	/// order it was added, only while it is wanted and the row has room for
-	/// it whole; otherwise it waits behind More, whose menu offers every one
-	/// of them. Nothing on the row is squeezed below its words, and the row
-	/// asks its parent for no more than its fixed parts.
-	class stop_action_row final : public QWidget
-	{
-	public:
-		explicit stop_action_row(QWidget* const aParent)
-			: QWidget{ aParent }
-			, Row{ new QHBoxLayout{ this } }
-		{
-			setObjectName(QStringLiteral("tourStopActions"));
-			Row->setContentsMargins(0, 0, 0, 0);
-			Row->setSpacing(2);
-		}
-
-		[[nodiscard]] auto row() const noexcept -> QHBoxLayout*
-		{
-			return Row;
-		}
-
-		/// \brief Makes \p aButton, already on the row, give way before every
-		/// yielding action added ahead of it.
-		void yield(QAbstractButton* const aButton, const bool aWanted)
-		{
-			Yielding.push_back({ aButton, aWanted });
-			refit();
-		}
-
-		void want(const QAbstractButton* const aButton, const bool aWanted)
-		{
-			for (auto& entry : Yielding) {
-				if (entry.Button == aButton) {
-					entry.Wanted = aWanted;
-				}
-			}
-			refit();
-		}
-
-		[[nodiscard]] auto sizeHint() const -> QSize override
-		{
-			auto parts = std::vector<const QWidget*>{ };
-			fixed_parts(parts);
-			for (const auto& entry : Yielding) {
-				if (entry.Wanted) {
-					parts.push_back(entry.Button);
-				}
-			}
-			return QSize{ width_of(parts), Row->sizeHint().height() };
-		}
-
-		[[nodiscard]] auto minimumSizeHint() const -> QSize override
-		{
-			auto parts = std::vector<const QWidget*>{ };
-			fixed_parts(parts);
-			return QSize{ width_of(parts), Row->minimumSize().height() };
-		}
-
-	protected:
-		void resizeEvent(QResizeEvent* const aEvent) override
-		{
-			QWidget::resizeEvent(aEvent);
-			refit();
-		}
-
-		auto event(QEvent* const aEvent) -> bool override
-		{
-			// A part's words changed (Enhance text, Enhance selection).
-			if (aEvent->type() == QEvent::LayoutRequest) {
-				refit();
-			}
-			return QWidget::event(aEvent);
-		}
-
-	private:
-		struct yielding
-		{
-			QAbstractButton* Button = nullptr;
-			bool             Wanted = false;
-		};
-
-		[[nodiscard]] auto is_yielding(const QWidget* const aWidget) const -> bool
-		{
-			return std::ranges::any_of(Yielding, [aWidget](const yielding& aEntry) { return aEntry.Button == aWidget; });
-		}
-
-		void fixed_parts(std::vector<const QWidget*>& aParts) const
-		{
-			for (auto index = 0; index < Row->count(); ++index) {
-				if (const auto* const part = Row->itemAt(index)->widget(); part != nullptr && !part->isHidden() && !is_yielding(part)) {
-					aParts.push_back(part);
-				}
-			}
-		}
-
-		[[nodiscard]] auto width_of(const std::vector<const QWidget*>& aParts) const -> int
-		{
-			auto width = 0;
-			for (const auto* const part : aParts) {
-				width += part->sizeHint().width();
-			}
-			return width + Row->spacing() * std::max(0, static_cast<int>(aParts.size()) - 1);
-		}
-
-		void refit()
-		{
-			if (Fitting) {
-				return;
-			}
-			Fitting   = true;
-			auto used = std::vector<const QWidget*>{ };
-			fixed_parts(used);
-			auto room = true;
-			for (const auto& entry : Yielding) {
-				auto show = false;
-				if (entry.Wanted && room) {
-					used.push_back(entry.Button);
-					show = width_of(used) <= width();
-					if (!show) {
-						used.pop_back();
-						room = false;
-					}
-				}
-				if (entry.Button->isHidden() == show) {
-					entry.Button->setVisible(show);
-				}
-			}
-			Fitting = false;
-		}
-
-		QHBoxLayout*          Row = nullptr;
-		std::vector<yielding> Yielding;
-		bool                  Fitting = false;
-	};
-
 	review_tour_editor::review_tour_editor(QWidget* aParent)
 		: QWidget{ aParent }
 	{
@@ -1803,6 +1814,108 @@ namespace bpr::qt {
 		HeadCard->hide();
 		layout->addWidget(HeadCard);
 		layout->addWidget(TourAgentPanel);
+		// [[BPR-2676]]. The pull request moved under the tour: said once,
+		// here, over the stops, with the one press that brings along every
+		// stop whose code is the same and then only the stops that need the
+		// author, each with where it was, where its code is now and what may
+		// be done about it. The owner, 2026-12-18: "Updating an already
+		// published tour after updating a PR is so freaking janky that I
+		// want to give up." Before, such a tour said only "Published", and
+		// its preview "Complete every stop with an exact available source".
+		MovedNotice = new document_card{ routeBody };
+		MovedNotice->setObjectName(QStringLiteral("tourMovedNotice"));
+		MovedNotice->setAccessibleName(tr("The pull request moved"));
+		{
+			auto* const column = new QVBoxLayout{ MovedNotice };
+			column->setContentsMargins(14, 12, 14, 12);
+			column->setSpacing(6);
+			MovedTitle = new QLabel{ MovedNotice };
+			MovedTitle->setObjectName(QStringLiteral("tourMovedTitle"));
+			MovedTitle->setTextFormat(Qt::PlainText);
+			MovedTitle->setWordWrap(true);
+			MovedTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			auto strong = MovedTitle->font();
+			strong.setWeight(QFont::DemiBold);
+			MovedTitle->setFont(strong);
+			column->addWidget(MovedTitle);
+			MovedDetail = new QLabel{ MovedNotice };
+			MovedDetail->setObjectName(QStringLiteral("tourMovedDetail"));
+			MovedDetail->setTextFormat(Qt::PlainText);
+			MovedDetail->setWordWrap(true);
+			MovedDetail->setForegroundRole(QPalette::PlaceholderText);
+			MovedDetail->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			column->addWidget(MovedDetail);
+			auto* const actions = new detail::wrapping_row{ nullptr, 6, 6 };
+			actions->set_last_trails(false);
+			// [[BPR-2679]]. Fix with the agent leads the notice's actions
+			// (owner, 2026-12-18: "there's no agentic way to fix up the tour
+			// which is what I really want most of the time"). It asks the
+			// agent where each stop that needs the author is now and what it
+			// should say there; the answer waits in the rows below as a
+			// proposal for each stop, with Accept all here.
+			MovedFix = new QPushButton{ MovedNotice };
+			MovedFix->setObjectName(QStringLiteral("tourMovedFix"));
+			MovedFix->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			MovedFix->hide();
+			connect(MovedFix, &QPushButton::clicked, this, [this] {
+				if (TourFixStart && Shown.Draft && !Shown.Loading && !FixView.Running) {
+					TourFixStart();
+				}
+			});
+			actions->addWidget(MovedFix);
+			MovedFixAll = new QPushButton{ MovedNotice };
+			MovedFixAll->setObjectName(QStringLiteral("tourMovedFixAll"));
+			MovedFixAll->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			MovedFixAll->hide();
+			connect(MovedFixAll, &QPushButton::clicked, this, [this] {
+				if (Shown.Draft && FixView.Proposal) {
+					decide_fix(core::acceptable_fixes(*Shown.Draft, *FixView.Proposal), core::tour_fix_decision::accepted);
+				} }, Qt::QueuedConnection);
+			actions->addWidget(MovedFixAll);
+			MovedFixStop = new quiet_push_button{ tr("Stop"), MovedNotice };
+			MovedFixStop->setObjectName(QStringLiteral("tourMovedFixStop"));
+			MovedFixStop->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			MovedFixStop->setToolTip(tr("Stop the agent. Nothing in the tour changes."));
+			MovedFixStop->hide();
+			connect(MovedFixStop, &QPushButton::clicked, this, [this] {
+				if (TourStop) {
+					TourStop();
+				}
+			});
+			actions->addWidget(MovedFixStop);
+			MovedFollow = new QPushButton{ QString::fromUtf8(core::tour_follow_head_words()), MovedNotice };
+			MovedFollow->setObjectName(QStringLiteral("tourMovedFollow"));
+			MovedFollow->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			MovedFollow->setDefault(true);
+			MovedFollow->setToolTip(tr("Moves every stop whose code is the same at the new head onto its lines there. Nothing is sent to GitHub; %1 takes it back.").arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
+			connect(MovedFollow, &QPushButton::clicked, this, [this] {
+				if (!Dispatch || !Shown.Draft || Shown.Loading) {
+					return;
+				}
+				if (const auto command = core::prepare_tour_follow_head(*Shown.Draft)) {
+					hold_scroll();
+					Dispatch(*command);
+				}
+			});
+			actions->addWidget(MovedFollow);
+			column->addLayout(actions);
+			// What the agent is doing, proposed, or why it proposed nothing.
+			MovedFixStatus = new QLabel{ MovedNotice };
+			MovedFixStatus->setObjectName(QStringLiteral("tourMovedFixStatus"));
+			MovedFixStatus->setTextFormat(Qt::PlainText);
+			MovedFixStatus->setWordWrap(true);
+			MovedFixStatus->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			MovedFixStatus->hide();
+			column->addWidget(MovedFixStatus);
+			MovedStops = new QWidget{ MovedNotice };
+			MovedStops->setObjectName(QStringLiteral("tourMovedStops"));
+			auto* const rows = new QVBoxLayout{ MovedStops };
+			rows->setContentsMargins(0, 4, 0, 0);
+			rows->setSpacing(10);
+			column->addWidget(MovedStops);
+		}
+		MovedNotice->hide();
+		layout->addWidget(MovedNotice);
 
 		// What needs saying before the tour: a GitHub tour to load, a save to
 		// retry, a conflict to settle, what changed on the website.
@@ -2084,6 +2197,21 @@ namespace bpr::qt {
 		PreparePublication = button(tr("Preview"), QStringLiteral("tourPreparePublication"), tour_editor_action::preview_publication);
 		PublishTour        = button(tr("Publish tour"), QStringLiteral("tourPublish"), tour_editor_action::publish_publication);
 		PublishTour->setDefault(true);
+		// [[BPR-2676]]. When a stop keeps the tour from being published the
+		// status line names it, and this goes to it.
+		PublicationJump = new quiet_push_button{ QString{ }, PublicationPanel };
+		PublicationJump->setObjectName(QStringLiteral("tourPublicationJump"));
+		PublicationJump->hide();
+		connect(PublicationJump, &QPushButton::clicked, this, [this] {
+			if (Blockers.First.value() == 0U) {
+				return;
+			}
+			go_to_stop(Blockers.First);
+			if (Outline->currentItem() != nullptr) {
+				Outline->scrollToItem(Outline->currentItem());
+			}
+		});
+		sendRow->addWidget(PublicationJump);
 		publication->addLayout(sendRow);
 		auto* const recoverRow = new detail::wrapping_row{ nullptr, 6, 6 };
 		const auto  recover    = [&](const QString& aLabel, const QString& aName, tour_editor_action aAction) {
@@ -2267,13 +2395,38 @@ namespace bpr::qt {
 		// [[BPR-1782]]. As Compose review waits for GitHub: the panel says it,
 		// the status line steps aside, and nothing that would change what is
 		// being sent can be used meanwhile. Stop stays.
-		const auto publishing = aProjection.Phase == phase::publishing;
+		// [[BPR-2680]]. While the account's unsent review is submitted or
+		// discarded the panel waits the same way, under the core's words, and
+		// the tour's own steps wait below it.
+		const auto clearing   = aProjection.Phase == phase::clearing;
+		const auto publishing = aProjection.Phase == phase::publishing || clearing;
 		// [[BPR-1992]]. A refusal or failure is the banner, never the status
 		// line; while it runs, the waiting panel says so and the checklist
 		// advances step by step.
 		Banner->present(aProjection.Banner);
 		const auto banner = aProjection.Banner.has_value();
-		WorkingTitle->setText(tr("Publishing the tour to GitHub\u2026"));
+		// [[BPR-2680]]. A banner that has just arrived asks for a decision:
+		// it is brought into view, since Publish stands at the section's foot
+		// and the banner at its head, which a tall preview puts a screen apart.
+		if (banner && PublicationOpen && Mode == tour_editor_mode::document && (!ShownPublication.Banner || ShownPublication.Banner->Title != aProjection.Banner->Title)) {
+			QMetaObject::invokeMethod(
+				this,
+				[this] {
+					if (Banner->isVisibleTo(this)) {
+						if (auto* const page = RouteScroll->widget(); page != nullptr && page->layout() != nullptr) {
+							page->layout()->activate();
+						}
+						RouteScroll->ensureWidgetVisible(Banner, 0, 24);
+					}
+				},
+				Qt::QueuedConnection);
+		}
+		// A question about a banner that changed or went is no longer the
+		// one to answer.
+		if (DiscardPendingQuestion != nullptr && DiscardPendingQuestion->isVisible() && (!aProjection.Banner || aProjection.Banner->Discard != DiscardPendingAsked)) {
+			DiscardPendingQuestion->reject();
+		}
+		WorkingTitle->setText(clearing && !aProjection.Working.empty() ? QString::fromStdString(aProjection.Working) : tr("Publishing the tour to GitHub\u2026"));
 		WorkingStages->hide();
 		WorkingStatus->setText(status);
 		PublicationWorking->setVisible(publishing);
@@ -2293,7 +2446,7 @@ namespace bpr::qt {
 			KeepOneReview->setChecked(false);
 		}
 		KeepOneReviewList->setVisible(KeepOneReview->isVisibleTo(PublicationPanel) && KeepOneReview->isChecked());
-		const auto counted = aProjection.Total > 0U && (publishing || aProjection.Phase == phase::stopped);
+		const auto counted = aProjection.Total > 0U && !clearing && (publishing || aProjection.Phase == phase::stopped);
 		StepCount->setText(counted ? tr("Step %1 of %2").arg(aProjection.Step).arg(aProjection.Total) : QString{ });
 		StepCount->setVisible(counted);
 		StepList->present(aProjection.Steps);
@@ -2306,13 +2459,23 @@ namespace bpr::qt {
 		const auto link = QString::fromStdString(aProjection.Link);
 		PublicationLink->setText(link.isEmpty() ? QString{ } : tr("On GitHub: %1").arg(link));
 		PublicationLink->setVisible(aProjection.Phase == phase::published && !link.isEmpty());
-		PublishTour->setText(publishing ? tr("Publishing\u2026") : aProjection.Phase == phase::published ? tr("Published")
-																										 : tr("Publish tour"));
+		// [[BPR-2676]]. The button says what it sends: a published tour's
+		// is an update.
+		const auto update = Shown.Draft && Shown.Draft->Remote.has_value();
+		PublishTour->setText(publishing && !clearing ? tr("Publishing\u2026") : aProjection.Phase == phase::published ? tr("Published")
+								 : update                                                                             ? tr("Publish update")
+																													  : tr("Publish tour"));
 		PublishTour->setEnabled(aProjection.Publish && !publishing);
+		PublishTour->setToolTip(aProjection.Publish || publishing || Blockers.Summary.empty() ? QString{ } : QString::fromStdString(Blockers.Summary));
 		PreparePublication->setEnabled(!publishing);
+		// Resume, Check status and Stop are offered when they can be used:
+		// three greyed words under Publish said nothing.
 		ResumeTour->setEnabled(aProjection.Resume);
+		ResumeTour->setVisible(aProjection.Resume);
 		ReconcileTour->setEnabled(aProjection.Reconcile);
+		ReconcileTour->setVisible(aProjection.Reconcile);
 		StopTour->setEnabled(aProjection.Stop);
+		StopTour->setVisible(aProjection.Stop);
 	}
 	void review_tour_editor::restyle_working()
 	{
@@ -2391,11 +2554,12 @@ namespace bpr::qt {
 			Selected         = aProjection.Selected;
 			SelectionChanged = true;
 		}
-		if (Shown.ImportChoices != aProjection.ImportChoices) {
+		if (Shown.ImportChoices != aProjection.ImportChoices || Shown.ImportEntities != aProjection.ImportEntities) {
 			const auto block = QSignalBlocker{ Imports };
 			Imports->clear();
-			for (const auto& choice : aProjection.ImportChoices) {
-				Imports->addItem(QString::fromStdString(choice));
+			for (std::size_t index = 0U; index < aProjection.ImportChoices.size(); ++index) {
+				// [[BPR-2676]]. Named in words; GitHub's identity rides as data.
+				Imports->addItem(QString::fromStdString(aProjection.ImportChoices[index]), index < aProjection.ImportEntities.size() ? QVariant{ QString::fromStdString(aProjection.ImportEntities[index]) } : QVariant{ });
 			}
 			// Multiple plausible roots require an explicit choice, even when a link is preferred.
 			Imports->setCurrentIndex(Imports->count() == 1 ? 0 : -1);
@@ -2526,9 +2690,6 @@ namespace bpr::qt {
 					body += "Preview publication to check the available destination for this source.\n\n";
 				}
 			}
-			for (const auto& related : stop.Related) {
-				body += "Related: " + related.Path + " · lines " + std::to_string(related.First.Line + 1U) + "–" + std::to_string(related.Last.Line + 1U) + "\n\n";
-			}
 		}
 		Preview->set_body(std::move(body), std::to_string(Shown.Draft->Revision));
 	}
@@ -2579,11 +2740,13 @@ namespace bpr::qt {
 
 	void review_tour_editor::add_writing_button(scoped_prose_editor* aEditor, core::writing_hook aHook, QBoxLayout* aLayout)
 	{
-		auto* button = new quiet_push_button{ aEditor->parentWidget() };
+		// [[BPR-2690]]. Its nib wears the trash's face at the trash's size,
+		// beside More and the trash; its words, where it has some, the chip
+		// ([[BPR-1776]]: flat words read as a label).
+		auto* button = new stop_enhance_button{ aEditor->parentWidget() };
 		button->setObjectName(QStringLiteral("tourStopMagic"));
 		button->setFocusPolicy(Qt::TabFocus);
-		// [[BPR-1776]]. Raised, as the shared chip: flat it read as a label.
-		aLayout->addWidget(button, 0, Qt::AlignLeft);
+		aLayout->addWidget(button, 0, Qt::AlignVCenter);
 		// Tab from the words reaches their assistance next, before the
 		// stop's own lines the tour's tab shows under them (RFC-BPR-0133).
 		QWidget::setTabOrder(aEditor, button);
@@ -2848,6 +3011,10 @@ namespace bpr::qt {
 		auto* const notice    = new failure_notice_card{ aParent };
 		FailureNotices[aHook] = notice;
 		connect(notice->Open, &QPushButton::clicked, this, [this] { open_failed_run(); });
+		// [[BPR-2693]]. The open stop's card is as tall as its fields: the
+		// notice coming or going places it again, or the notice would squeeze
+		// into the explanation above it, or leave a gap where it was.
+		connect(notice->Dismiss, &QToolButton::clicked, this, [this] { place_stop_card_now(); });
 		return notice;
 	}
 	void review_tour_editor::show_agent_failure(const core::writing_hook aHook, const QString& aWhy)
@@ -2861,11 +3028,13 @@ namespace bpr::qt {
 		auto* const notice  = static_cast<failure_notice_card*>(found->second);
 		notice->say(request, aWhy);
 		restyle_agent_features();
+		place_stop_card_now();
 	}
 	void review_tour_editor::clear_agent_failure(const core::writing_hook aHook)
 	{
-		if (const auto found = FailureNotices.find(aHook); found != FailureNotices.end()) {
+		if (const auto found = FailureNotices.find(aHook); found != FailureNotices.end() && !found->second->isHidden()) {
 			found->second->hide();
+			place_stop_card_now();
 		}
 	}
 	void review_tour_editor::set_agent_failure_dispatch(std::function<void()> aDispatch) { AgentFailureDispatch = std::move(aDispatch); }
@@ -3137,6 +3306,12 @@ namespace bpr::qt {
 			}
 			if (auto* const lines = stop_card_lines(index); lines != nullptr && lines != StopLines) {
 				all.push_back(lines);
+			}
+		}
+		// [[BPR-2679]]. The code at each place a fix proposes.
+		for (const auto& code : MovedFixCode) {
+			if (code != nullptr) {
+				all.push_back(code);
 			}
 		}
 		return all;
@@ -3455,7 +3630,11 @@ namespace bpr::qt {
 			if (writer() && stop != nullptr && stop->Id.value() == id) {
 				if (box->parentWidget() != StopFields) {
 					// Before the row Ready, next is in: its last row.
-					StopFieldsLayout->insertWidget(StopFieldsLayout->count() - 1, box);
+					// [[BPR-2693]]: and before the failure notice, which
+					// stays on that row, next to the Enhance that failed.
+					const auto found  = FailureNotices.find(core::writing_hook::comment);
+					const auto notice = found != FailureNotices.end() ? StopFieldsLayout->indexOf(found->second) : -1;
+					StopFieldsLayout->insertWidget(notice >= 0 ? notice : StopFieldsLayout->count() - 1, box);
 				}
 				box->show();
 				// [[BPR-1930]]. Its parts were shown or hidden while it waited
@@ -3498,11 +3677,31 @@ namespace bpr::qt {
 		// Re-review finding 4: the core's own decision, with the changed files it would be given.
 		const auto need = stop != nullptr && Shown.Draft ? core::tour_stop_accept_need(*Shown.Draft, *stop, Shown.ChangedFiles) : core::tour_accept_need::lines;
 		const auto can  = need == core::tour_accept_need::nothing;
-		Complete->setVisible(offered);
+		// [[BPR-2676]]. A stop whose code changed or is gone in a push is
+		// not accepted by a press on Accept: it is kept at its new place,
+		// given new lines or dropped, and says where it stands.
+		const auto* const update  = stop != nullptr ? stop_update(stop->Id) : nullptr;
+		const auto        chooses = [update](const core::tour_stop_choice aChoice) { return update != nullptr && std::ranges::find(update->Choices, aChoice) != update->Choices.end(); };
+		const auto        decides = update != nullptr && (update->Standing == core::tour_stop_standing::changed || update->Standing == core::tour_stop_standing::gone);
+		if (StopKeepHere != nullptr) {
+			if (update != nullptr) {
+				StopKeepHere->setText(QString::fromUtf8(core::tour_stop_keep_words(*update)));
+			}
+			StopKeepHere->setVisible(offered && chooses(core::tour_stop_choice::keep_here));
+			StopKeepHere->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::keep_here, stop != nullptr && stop->Remote.has_value())));
+			// Lines are picked where a stop is written: in the tour's tab.
+			StopPickLines->setVisible(offered && writer() && chooses(core::tour_stop_choice::pick_lines));
+			StopPickLines->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::pick_lines, stop != nullptr && stop->Remote.has_value())));
+		}
+		Complete->setVisible(offered && !decides);
 		Complete->setEnabled(can);
-		Complete->setDefault(offered);
+		Complete->setDefault(offered && !decides);
 		AcceptReason->setVisible(false);
-		if (offered) {
+		if (offered && decides) {
+			AcceptReason->setText(QString::fromStdString(core::tour_stop_standing_words(*update)) + QStringLiteral(": ") + QString::fromStdString(core::tour_stop_move_words(*update)));
+			AcceptReason->setForegroundRole(QPalette::PlaceholderText);
+			AcceptReason->setVisible(true);
+		} else if (offered) {
 			auto reason = LocalWords && LocalWords->Reason ? LocalWords->Reason(stop->Id) : QString{ };
 			if (reason.isEmpty()) {
 				reason = acceptance_reason(decision);
@@ -3733,7 +3932,7 @@ namespace bpr::qt {
 	auto review_tour_editor::agent_features() const -> std::vector<QWidget*>
 	{
 		auto features = std::vector<QWidget*>{ };
-		for (auto* const widget : { static_cast<QWidget*>(StopMagic), static_cast<QWidget*>(TourAgentPanel != nullptr ? TourAgentPanel->draft_button() : nullptr) }) {
+		for (auto* const widget : { static_cast<QWidget*>(StopMagic), static_cast<QWidget*>(TourAgentPanel != nullptr ? TourAgentPanel->draft_button() : nullptr), static_cast<QWidget*>(MovedFix) }) {
 			if (widget != nullptr) {
 				features.push_back(widget);
 			}
@@ -3758,7 +3957,7 @@ namespace bpr::qt {
 		// inserting skeleton stops, the agent picker and Set up the agent are
 		// ordinary controls; the spark beside them still says agent.
 		const auto ground = palette();
-		auto       runs   = std::vector<QWidget*>{ StopMagic, TourAgentPanel != nullptr ? TourAgentPanel->draft_button() : nullptr };
+		auto       runs   = std::vector<QWidget*>{ StopMagic, TourAgentPanel != nullptr ? TourAgentPanel->draft_button() : nullptr, MovedFix };
 		for (auto* const feature : agent_features()) {
 			if (std::ranges::find(runs, feature) != runs.end()) {
 				wear_agent_accent(*feature, ground);
@@ -3799,6 +3998,10 @@ namespace bpr::qt {
 		for (const auto& label : AgentLabels) {
 			label();
 		}
+		// [[BPR-2679]]. The notice's Fix says why it waits whether or not
+		// the notice is shown yet.
+		MovedFix->setToolTip(ready ? QString::fromUtf8(core::tour_fix_action_detail()) : agent_unavailable_reason());
+		MovedFix->setAccessibleDescription(MovedFix->toolTip());
 		TourAgentPanel->set_available(ready, agent_unavailable_reason());
 		SideChat->set_available(ready, agent_unavailable_reason());
 	}
@@ -3850,7 +4053,7 @@ namespace bpr::qt {
 	}
 	void review_tour_editor::trigger(tour_editor_action aAction)
 	{
-		if (Shown.Refusal == core::tour_refusal::bounds && aAction != tour_editor_action::retry_save && aAction != tour_editor_action::use_saved_copy && aAction != tour_editor_action::navigate_stop && aAction != tour_editor_action::navigate_related) {
+		if (Shown.Refusal == core::tour_refusal::bounds && aAction != tour_editor_action::retry_save && aAction != tour_editor_action::use_saved_copy && aAction != tour_editor_action::navigate_stop) {
 			show_notice(tr("Shorten the unsaved text or use native Undo before changing the tour. Your full text is retained."));
 			return;
 		}
@@ -3858,7 +4061,7 @@ namespace bpr::qt {
 		// activate (1) but it scrolls almost all the way off the top of the
 		// screen". Going to a stop's code is answered by the window (a file
 		// opened, the tour presented again); the Tour tab stays where it was.
-		if (aAction == tour_editor_action::navigate_stop || aAction == tour_editor_action::navigate_related) {
+		if (aAction == tour_editor_action::navigate_stop) {
 			hold_scroll();
 		}
 		if (Action) {
@@ -3901,12 +4104,6 @@ namespace bpr::qt {
 		const auto found = std::ranges::find(Shown.Draft->Stops, Selected, &core::tour_stop::Id);
 		return found == Shown.Draft->Stops.end() ? nullptr : &*found;
 	}
-	auto review_tour_editor::selected_related() const -> std::optional<core::tour_source_range>
-	{
-		const auto* stop = selected_stop();
-		const auto  row  = Related->currentRow();
-		return stop && row >= 0 && static_cast<std::size_t>(row) < stop->Related.size() ? std::optional{ stop->Related[static_cast<std::size_t>(row)] } : std::nullopt;
-	}
 	void review_tour_editor::build_stops()
 	{
 		auto* outline = new tour_outline{ this };
@@ -3945,15 +4142,10 @@ namespace bpr::qt {
 		DuplicateStops = action(tr("Duplicate"), QStringLiteral("tourDuplicate"), shortcut_keys(shortcut_command::tour_duplicate), [this] { structural(core::tour_command_kind::duplicate); });
 		MergeStops     = action(tr("Merge with next"), QStringLiteral("tourMerge"), { }, [this] { structural(core::tour_command_kind::merge_next); });
 		MergeStops->setToolTip(tr("Select two or more adjacent stops to merge in route order."));
-		// [[BPR-1241]]. Option-R (Alt+R) is the window's Compose review; a second claim
-		// on it in the same window is ambiguous and neither action would run. This
-		// repoints the stop at the lines selected in either pane and copies no code,
-		// so it is not a diff tool's Copy to Right and takes none of its keys.
-		auto* const retarget = action(tr("Use selected lines"), QStringLiteral("tourRetarget"), shortcut_keys(shortcut_command::tour_retarget), [this] { trigger(tour_editor_action::retarget_stop); });
-		retarget->setToolTip(tr("Point this stop at the lines selected in the comparison (%1). No code is copied or changed.").arg(retarget->shortcut().toString(QKeySequence::NativeText)));
+		// [[BPR-2687]]. No Use selected lines and no Alt+Shift+U: a stop gets
+		// new lines through Pick new lines, whose band says what to do and
+		// whose Use these lines is the one way to point the stop at them.
 		menu->setToolTipsVisible(true);
-		// Use selected lines keeps its key; the card offers it while the stop is written.
-		menu->removeAction(retarget);
 		const auto moveSlot = menu->actions().size();
 		menu->addSeparator();
 		MarkNotAccepted = menu->addAction(tr("Mark not accepted"), this, [this] {
@@ -4104,28 +4296,21 @@ namespace bpr::qt {
 		// can red like discords". Red always, a quiet square under the
 		// pointer; a click asks in place under the foot, a Shift-click
 		// removes at once, and Undo brings the stop back either way.
-		auto* const trash = new danger_icon_button{ StopFields };
-		RemoveStop        = trash;
+		RemoveStop = new trash_icon_button{ StopFields };
 		RemoveStop->setObjectName(QStringLiteral("tourStopRemove"));
 		RemoveStop->setAccessibleName(tr("Remove stop"));
+		// [[BPR-2679]]. It asks first, at the trash, and a Shift-click removes
+		// at once (owner, 2026-12-18: "Delete should ask for confirmation,
+		// with Shift bypassing it; otherwise a stop is too easy to delete by
+		// accident"). Undo brings the stop back either way. It is offered at
+		// rest too: the tour is a report now, not a drawer.
 		RemoveStop->setAccessibleDescription(tr("Asks before removing the stop. Shift-click removes it at once; %1 brings it back.").arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
-		RemoveStop->setToolTip(tr("Remove stop (Shift-click to skip confirmation)"));
-		RemoveStop->setProperty("danger", false);
-		connect(RemoveStop, &QToolButton::clicked, this, [this, trash] {
-			const auto* const stop = selected_stop();
-			if (stop == nullptr) {
-				return;
+		RemoveStop->setToolTip(QString::fromUtf8(core::tour_remove_hint(false)));
+		connect(RemoveStop, &QToolButton::clicked, this, [this] {
+			auto* const trash = static_cast<trash_icon_button*>(RemoveStop);
+			if (const auto* const stop = selected_stop(); stop != nullptr) {
+				ask_remove_stop(stop->Id, trash, std::exchange(trash->Shifted, false));
 			}
-			if (trash->Shifted) {
-				trash->Shifted = false;
-				RemoveConfirm->hide();
-				remove_stop(stop->Id);
-				return;
-			}
-			ConfirmingStop = stop->Id;
-			RemoveConfirm->show();
-			RemoveKeep->setFocus(Qt::OtherFocusReason);
-			place_stop_card();
 		});
 		StopTitleRow = titleRow;
 		fields->addLayout(titleRow);
@@ -4141,18 +4326,6 @@ namespace bpr::qt {
 			trigger(tour_editor_action::navigate_stop);
 		});
 		fields->addWidget(Source);
-		Related = new QListWidget{ StopFields };
-		Related->setObjectName(QStringLiteral("tourRelatedSources"));
-		Related->setAccessibleName(tr("Related source destinations"));
-		Related->setWordWrap(true);
-		Related->setTextElideMode(Qt::ElideNone);
-		Related->setFlow(QListView::LeftToRight);
-		Related->setWrapping(true);
-		Related->setFrameShape(QFrame::NoFrame);
-		Related->setFont(code_font_of(font()));
-		Related->setMaximumHeight(56);
-		Related->viewport()->setAutoFillBackground(false);
-		fields->addWidget(Related);
 		Body = new scoped_prose_editor{ StopFields };
 		Body->setObjectName(QStringLiteral("tourStopBody"));
 		Body->setAccessibleName(tr("Stop explanation Markdown source"));
@@ -4224,86 +4397,63 @@ namespace bpr::qt {
 		});
 		StopLines->hide();
 		fields->addWidget(StopLines);
-		const auto button = [this](const QString& aText, const QString& aName, QHBoxLayout* aRow, auto aCallback) {
-			// [[BPR-1776]]. Every stop action is the shared chip, raised at
-			// rest, so it reads as something to press.
-			QPushButton* value = new quiet_push_button{ aText, StopFields };
-			value->setObjectName(aName);
-			aRow->addWidget(value);
-			connect(value, &QPushButton::clicked, this, aCallback);
-			return value;
-		};
-		// [[BPR-1757]]. The row keeps to the stop's width: in a narrow
-		// drawer or page an action with no room waits behind More, which
-		// offers it too, rather than lose its words.
-		StopActions         = new stop_action_row{ StopFields };
-		auto* const sources = StopActions->row();
+		// [[BPR-2687]], owner on BPR-2686's look, 2026-12-18: "I would just
+		// put it in the ... menu alone i dont think the text needs to draw
+		// there. I also think we can probably collapse this to 1 row of
+		// controls". The written stop's tools, Enhance and More, are a group
+		// that ends the foot's one row (placed there below); nothing of
+		// theirs is a row of its own. Read, the group is not offered.
+		StopActions         = new QWidget{ StopFields };
+		auto* const sources = new QHBoxLayout{ StopActions };
+		StopActions->setObjectName(QStringLiteral("tourStopActions"));
+		sources->setContentsMargins(0, 0, 0, 0);
+		sources->setSpacing(2);
 		add_writing_button(Body, core::writing_hook::comment, sources);
 		StopMagic = StopFields->findChild<QPushButton*>(QStringLiteral("tourStopMagic"));
-		// [[BPR-1936]], owner: "'Use selected lines' is weird, I don't think
-		// it belongs outside of edit mode ... I also wonder if it's too
-		// prominent of a button for a niche task." Written, a quiet link after
-		// the drafting help sets the stop's lines from the code's selection;
-		// read, it is not offered. In a narrow card it waits behind More.
-		UseLines = new step_change{ tr("Use selected lines"), StopFields };
-		UseLines->setObjectName(QStringLiteral("tourUseSelectedLines"));
-		UseLines->setCursor(Qt::PointingHandCursor);
-		UseLines->setAccessibleName(tr("Use the lines selected in the code"));
-		UseLines->setToolTip(tr("Select lines in the code first. This stop then shows those lines instead (%1). No code is copied or changed.").arg(retarget->shortcut().toString(QKeySequence::NativeText)));
-		connect(UseLines, &QPushButton::clicked, this, [retarget] { retarget->trigger(); });
-		sources->addWidget(UseLines);
-		Retarget = retarget;
-		// Owner look v002 of the editing tools: "I don't understand what these
-		// do or how to use these at all." Each says what it does to the stop,
-		// in the words of the hint under them, and its tooltip how to use it.
-		// Owner on the live build, 2026-11-11 ("buttons packed in like a clown
-		// car"): the two ways to use the code's selection are one kind of
-		// control, quiet links side by side; Enhance is the row's one button.
-		QPushButton* const addRelated = new step_change{ tr("Link selected lines"), StopFields };
-		addRelated->setObjectName(QStringLiteral("tourAddRelated"));
-		addRelated->setCursor(Qt::PointingHandCursor);
-		sources->addWidget(addRelated);
-		connect(addRelated, &QPushButton::clicked, this, [this] { trigger(tour_editor_action::add_related); });
-		addRelated->setToolTip(tr("Select lines in the code first. They are added under Linked code: other code the reader can open from this stop."));
-		auto* const removeRelated = button(tr("Unlink"), QStringLiteral("tourRemoveRelated"), sources, [this] {
-			if (!selected_related() || !Dispatch || Shown.Refusal == core::tour_refusal::bounds) {
-				return;
-			}
-			auto value = *selected_stop();
-			value.Related.erase(value.Related.begin() + Related->currentRow());
-			Dispatch({ .Draft = Shown.Draft->Id, .Owner = Shown.Draft->Owner, .ExpectedRevision = Shown.Draft->Revision, .Kind = core::tour_command_kind::edit_stop, .Stop = value.Id, .Value = std::move(value) });
-		});
-		// [[BPR-1593]]. The rest of the stop's actions, behind More: the
-		// route has room for the three a stop is written with.
-		auto* const more = new quiet_tool_button{ StopFields };
-		more->set_tinted(true);
+		// [[BPR-2686]] put Pick new lines on every written stop; [[BPR-2687]]
+		// puts it in More's menu alone. It goes through `choose_stop`. The
+		// linked-code tools (Link selected lines, Unlink, the Linked code
+		// list) and Use selected lines with its Alt+Shift+U key are gone: the
+		// owner did not know what they did, and Pick new lines is the one way
+		// to give a stop other lines.
+		// [[BPR-1593]]. The rest of the stop's actions, behind More.
+		// [[BPR-2690]]. The trash's face and square, as Enhance's nib.
+		auto* const more = new stop_tool_button{ StopFields };
 		more->setObjectName(QStringLiteral("tourStopMore"));
 		// [[BPR-1776]]. One sign: the conversation cards' More glyph. An
 		// instant-popup menu would add Qt's own arrow beside it, so the menu
 		// opens under the button on a press instead.
 		more->setIcon(conversation_icon(conversation_glyph::more, palette()));
-		more->setIconSize(QSize{ 16, 16 });
-		more->setToolButtonStyle(Qt::ToolButtonIconOnly);
-		more->setAutoRaise(true);
 		more->setCursor(Qt::ArrowCursor);
-		more->setToolTip(tr("More ways to change this stop's code"));
+		more->setToolTip(tr("More ways to change this stop"));
 		more->setAccessibleName(tr("More stop actions"));
 		auto* const moreMenu = new QMenu{ more };
 		moreMenu->setObjectName(QStringLiteral("tourStopMoreMenu"));
 		moreMenu->setToolTipsVisible(true);
-		moreMenu->addAction(tr("Link selected lines"), addRelated, &QPushButton::click)->setToolTip(addRelated->toolTip());
-		moreMenu->addAction(tr("Unlink the chosen linked code"), removeRelated, &QPushButton::click)->setToolTip(tr("Choose a line under Linked code first."));
+		auto* const pickLines = moreMenu->addAction(QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::pick_lines)), this, [this] {
+			if (const auto* const stop = selected_stop(); stop != nullptr) {
+				choose_stop(stop->Id, core::tour_stop_choice::pick_lines);
+			}
+		});
+		pickLines->setObjectName(QStringLiteral("tourStopMorePickLines"));
+		pickLines->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::pick_lines, false)));
 		connect(more, &QToolButton::clicked, moreMenu, [more, moreMenu] { moreMenu->popup(more->mapToGlobal(QPoint{ 0, more->height() })); });
 		sources->addWidget(more);
-		AddRelated    = addRelated;
-		RemoveRelated = removeRelated;
-		MoreButton    = more;
-		sources->addStretch(1);
-		fields->addWidget(StopActions);
+		MoreButton = more;
+		// [[BPR-2690]], owner on BPR-2687's look, 2026-12-18: "now the
+		// trashcan belongs in that right group". The trash ends the group,
+		// and so the row, at the explanation's right edge. At rest Enhance
+		// and More give way and the trash keeps that place, as every card's
+		// trash keeps its card's right edge: one column down the tour.
+		sources->addWidget(RemoveStop);
+		QWidget::setTabOrder(more, RemoveStop);
 		// [[BPR-2014]], owner look 2026-11-11 (session 5ea0ce22, `1d39ba1e`):
 		// "That text at the bottom is a giant waste of space. No one can or
 		// wants to read that." No hint under the tools: each says what it
 		// does, and its tooltip how.
+		// [[BPR-2693]]. Since [[BPR-2687]] Enhance ends the foot's one row,
+		// so a failed request's notice is the last thing above that row:
+		// read just before the control that failed, nothing between them.
 		fields->addWidget(add_failure_notice(core::writing_hook::comment, StopFields));
 		// [[BPR-1914]] v003. The read stop's own menu opens its side chat,
 		// with the selected words; [[BPR-2013]] then the stop's context menu.
@@ -4324,15 +4474,6 @@ namespace bpr::qt {
 				}
 			}
 		});
-		StopActions->yield(UseLines, false);
-		// Owner look v002: Link selected lines is named in the hint, so it is
-		// on the row in the route too while there is room; More keeps it after.
-		StopActions->yield(addRelated, true);
-		StopActions->yield(removeRelated, false);
-		connect(Related, &QListWidget::currentRowChanged, removeRelated, [this](const int aRow) { StopActions->want(RemoveRelated, aRow >= 0 && Mode == tour_editor_mode::document); });
-		Related->setToolTip(tr("Linked code. Double-click one to open it; choose one, then Unlink, to remove it. The stop's file and lines bring its own lines back."));
-		removeRelated->setToolTip(tr("Removes the linked code chosen in the list above. The code itself is not changed."));
-		connect(Related, &QListWidget::itemActivated, this, [this] { trigger(tour_editor_action::navigate_related); });
 		// The foot: its row, and the trash's question under it, as one item,
 		// so a proposal placed before the foot never comes between them.
 		auto* const foot = new QVBoxLayout;
@@ -4347,8 +4488,6 @@ namespace bpr::qt {
 		// rest the foot holds only Accept, with its one-line reason, while
 		// the stop is yellow; written, the trash at the left, Cancel and Save.
 		StopFieldsLayout = fields;
-		RemoveStop->setParent(StopFields);
-		nav->addWidget(RemoveStop);
 		// Previous and the next stop: the follower's steps (RFC-BPR-0133).
 		Previous = new quiet_push_button{ tr("Previous"), StopFields };
 		Previous->setObjectName(QStringLiteral("tourPrevious"));
@@ -4366,57 +4505,6 @@ namespace bpr::qt {
 		AcceptReason->setTextFormat(Qt::PlainText);
 		AcceptReason->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 		AcceptReason->hide();
-		// The reason takes the row's room; the stretch keeps the written
-		// stop's Cancel and Save at the right when the reason is hidden.
-		nav->addWidget(AcceptReason, 100);
-		nav->addStretch(1);
-		RemoveConfirm = new QWidget{ StopFields };
-		RemoveConfirm->setObjectName(QStringLiteral("tourStopRemoveConfirm"));
-		{
-			// The question, then Keep and Remove at the row's right end. In a
-			// card too narrow for all three the question keeps a line of its
-			// own: a box layout cut its last word instead.
-			auto* const row      = new detail::wrapping_row{ RemoveConfirm, 8, 6 };
-			auto* const question = new QLabel{ tr("Remove this stop?"), RemoveConfirm };
-			question->setObjectName(QStringLiteral("tourStopRemoveQuestion"));
-			question->setTextFormat(Qt::PlainText);
-			question->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-			row->addWidget(question);
-			RemoveKeep = new quiet_push_button{ tr("Keep"), RemoveConfirm };
-			RemoveKeep->setObjectName(QStringLiteral("tourStopRemoveKeep"));
-			RemoveKeep->setAccessibleName(tr("Keep the stop"));
-			row->addWidget(RemoveKeep);
-			RemoveYes = new quiet_push_button{ tr("Remove"), RemoveConfirm };
-			RemoveYes->setObjectName(QStringLiteral("tourStopRemoveYes"));
-			RemoveYes->setAccessibleName(tr("Remove the stop"));
-			restyle_remove_confirm();
-			row->addWidget(RemoveYes);
-			// Each chip paints its whole rect, so it is laid out by it: by
-			// the macOS style's smaller bezel the row came out shorter than
-			// the chips, which were cut at their feet.
-			RemoveKeep->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-			RemoveYes->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-			auto* const keepKey = new QShortcut{ shortcut_key(shortcut_command::tour_keep_stop), RemoveConfirm };
-			keepKey->setObjectName(QStringLiteral("tourStopRemoveKeepKey"));
-			keepKey->setContext(Qt::WidgetWithChildrenShortcut);
-			connect(keepKey, &QShortcut::activated, RemoveKeep, &QPushButton::click);
-		}
-		RemoveConfirm->hide();
-		foot->addWidget(RemoveConfirm);
-		connect(RemoveKeep, &QPushButton::clicked, this, [this] {
-			RemoveConfirm->hide();
-			ConfirmingStop = { };
-			RemoveStop->setFocus(Qt::OtherFocusReason);
-			place_stop_card();
-		});
-		connect(RemoveYes, &QPushButton::clicked, this, [this] {
-			const auto stop = ConfirmingStop;
-			RemoveConfirm->hide();
-			ConfirmingStop = { };
-			if (stop.value() != 0U) {
-				remove_stop(stop);
-			}
-		});
 		// [[BPR-1936]], owner: "in our other places like the overview
 		// description the pencil goes away and we get cancel / save at the
 		// bottom". The description editor's foot: Cancel, then Save, the
@@ -4439,6 +4527,24 @@ namespace bpr::qt {
 		SaveStop->setToolTip(tr("Keep this edit and accept the stop (%1)").arg(QKeySequence{ Qt::CTRL | Qt::Key_Return }.toString(QKeySequence::NativeText)));
 		nav->addWidget(SaveStop);
 		even_stop_foot();
+		// [[BPR-2676]]. What a moved pull request asks of the open stop,
+		// between Accept and the trash: one group, with no stretch in it.
+		StopKeepHere = new QPushButton{ QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::keep_here)), StopFields };
+		StopKeepHere->setObjectName(QStringLiteral("tourStopKeepHere"));
+		StopKeepHere->hide();
+		connect(StopKeepHere, &QPushButton::clicked, this, [this] {
+			if (const auto* const stop = selected_stop(); stop != nullptr) {
+				choose_stop(stop->Id, core::tour_stop_choice::keep_here);
+			}
+		});
+		StopPickLines = new quiet_push_button{ QString::fromUtf8(core::tour_stop_choice_words(core::tour_stop_choice::pick_lines)), StopFields };
+		StopPickLines->setObjectName(QStringLiteral("tourStopPickLines"));
+		StopPickLines->hide();
+		connect(StopPickLines, &QPushButton::clicked, this, [this] {
+			if (const auto* const stop = selected_stop(); stop != nullptr) {
+				choose_stop(stop->Id, core::tour_stop_choice::pick_lines);
+			}
+		});
 		connect(SaveStop, &QPushButton::clicked, this, [this] { save_stop_edit(); });
 		// [[BPR-2014]], RFC-BPR-0106. Accept, the files' word: it accepts
 		// this stop as it is now (its text, its lines and the code at every
@@ -4450,6 +4556,17 @@ namespace bpr::qt {
 		complete->setToolTip(tr("Accept this stop as it is now (%1)").arg(complete->shortcut().toString(QKeySequence::NativeText)));
 		nav->addWidget(complete, 0, Qt::AlignTop);
 		Complete = complete;
+		nav->addWidget(StopKeepHere, 0, Qt::AlignTop);
+		nav->addWidget(StopPickLines, 0, Qt::AlignTop);
+		// The reason takes the rest of the row: the actions stay together
+		// at the stop's words however wide the tab is. The stretch after it
+		// holds them there when no reason shows.
+		nav->addWidget(AcceptReason, 100);
+		nav->addStretch(1);
+		// [[BPR-2687]]. The written stop's tools end the same row, at the
+		// explanation's right edge, and the row of tools under the
+		// explanation is gone. [[BPR-2690]]: the trash is the last of them.
+		nav->addWidget(StopActions);
 		connect(complete, &QPushButton::clicked, this, [this] {
 			// An act on the stop on screen: a hidden Accept accepts nothing.
 			if (!Complete->isVisibleTo(this) || !isVisible()) {
@@ -4491,6 +4608,10 @@ namespace bpr::qt {
 			SelectionChanged = false;
 			if (WrittenWhenLeft != Selected) {
 				WrittenWhenLeft = { };
+			}
+			if (PickingStop != Selected) {
+				// [[BPR-2679]]. Another stop was chosen: nothing is picked for this one.
+				set_picking({ });
 			}
 			Applying = true;
 			present_stops(false);
@@ -4616,7 +4737,6 @@ namespace bpr::qt {
 			}
 			Body->clear();
 			Source->setText(tr("Select source in the comparison, then add a tour stop. You can keep writing the brief while source is unavailable."));
-			Related->clear();
 			Editing = { };
 			view_stop(core::tour_stop_view_event::open);
 			return;
@@ -4726,16 +4846,6 @@ namespace bpr::qt {
 			Previous->setText(row > 0 ? tr("Stop %1").arg(row) : tr("Previous"));
 			Next->setText(row + 1 < Outline->count() ? tr("Stop %1").arg(row + 2) : tr("Next"));
 		}
-		for (std::size_t index = 0; index < stop->Related.size(); ++index) {
-			if (static_cast<int>(index) >= Related->count()) {
-				Related->addItem(label(stop->Related[index]));
-			} else {
-				Related->item(static_cast<int>(index))->setText(label(stop->Related[index]));
-			}
-		}
-		while (Related->count() > static_cast<int>(stop->Related.size())) {
-			delete Related->takeItem(Related->count() - 1);
-		}
 		for (auto it = BodyDocuments.begin(); it != BodyDocuments.end();) {
 			if (std::ranges::find(Shown.Draft->Stops, it->first, &core::tour_stop::Id) == Shown.Draft->Stops.end()) {
 				delete it->second;
@@ -4772,6 +4882,10 @@ namespace bpr::qt {
 			// The agent writes into the editor; reading, there is none to write into.
 			WritingCancel();
 		}
+		if (before.Mode == core::tour_stop_view_mode::edit && StopView.Mode == core::tour_stop_view_mode::read && writer()) {
+			// [[BPR-2679]]. The stop is no longer written: nothing picks lines for it.
+			set_picking({ });
+		}
 		present_stop_view();
 	}
 	void review_tour_editor::present_stop_view()
@@ -4785,28 +4899,25 @@ namespace bpr::qt {
 		const bool onRead  = focused != nullptr && (focused == EditStop || focused == StopReader->rendered_view());
 		Title->setVisible(writing);
 		Body->setVisible(writing);
-		// [[BPR-1936]]. Written: Cancel and Save at the foot, Use selected
-		// lines by the location; the pencil and Ready, next give way.
+		// [[BPR-1936]]. Written: Cancel and Save at the foot, with Enhance
+		// and More on the same row ([[BPR-2687]]); the pencil and Ready, next
+		// give way.
 		SaveStop->setVisible(writing);
 		CancelStop->setVisible(writing);
-		RemoveStop->setVisible(writing);
-		if (RemoveConfirm != nullptr && !RemoveConfirm->isHidden() && (!writing || ConfirmingStop != StopView.Stop)) {
-			RemoveConfirm->hide();
-			ConfirmingStop = { };
-		}
+		// [[BPR-2676]]. The trash is the writer's at rest too. [[BPR-2690]]:
+		// it ends the right-hand group in both, so it never changes place.
+		const auto trash = writing || (writer() && Shown.Draft && !Shown.Draft->ReadOnly && !Shown.Loading);
+		RemoveStop->setVisible(trash);
 		SaveStop->setDefault(writing);
 		// [[BPR-2013]], RFC-BPR-0106. At rest a stop is for reading and going:
-		// what changes it (Use selected lines, Enhance, its related sources)
-		// is offered only while it is written.
-		StopActions->setVisible(writing);
-		Related->setVisible(writing && Related->count() > 0);
-		StopActions->want(UseLines, writing);
-		if (Retarget != nullptr) {
-			// The route's and More's menus offer it only while written too.
-			Retarget->setVisible(writing);
-		}
+		// what changes it (Enhance, and Pick new lines in More) is offered
+		// only while it is written. The group stays for the trash.
+		StopActions->setVisible(writing || trash);
 		if (StopMagic != nullptr) {
 			StopMagic->setVisible(writing);
+		}
+		if (MoreButton != nullptr) {
+			MoreButton->setVisible(writing);
 		}
 		ReadTitle->setVisible(!writing);
 		StopReader->setVisible(!writing);
@@ -4894,18 +5005,299 @@ namespace bpr::qt {
 		}
 		place_stop_card();
 	}
-	void review_tour_editor::restyle_remove_confirm()
+	auto review_tour_editor::stop_update(const core::tour_stop_id aStop) const -> const core::tour_stop_update*
 	{
-		// The confirming Remove says it in the trash's red.
-		if (RemoveYes != nullptr) {
-			const auto red     = danger_red(palette());
-			auto       colours = QPalette{ };
-			for (const auto role : { QPalette::WindowText, QPalette::ButtonText, QPalette::Text }) {
-				colours.setColor(QPalette::Active, role, red);
-				colours.setColor(QPalette::Inactive, role, red);
-			}
-			RemoveYes->setPalette(colours);
+		const auto found = std::ranges::find(HeadUpdate.Stops, aStop, &core::tour_stop_update::Stop);
+		return found == HeadUpdate.Stops.end() ? nullptr : &*found;
+	}
+	void review_tour_editor::choose_stop(const core::tour_stop_id aStop, const core::tour_stop_choice aChoice)
+	{
+		if (!Dispatch || !Shown.Draft || Shown.Draft->ReadOnly || Shown.Loading || std::ranges::find(Shown.Draft->Stops, aStop, &core::tour_stop::Id) == Shown.Draft->Stops.end()) {
+			return;
 		}
+		switch (aChoice) {
+		case core::tour_stop_choice::keep_here:
+			if (const auto command = core::prepare_tour_keep_here(*Shown.Draft, aStop, Shown.ChangedFiles)) {
+				hold_scroll();
+				Dispatch(*command);
+			}
+			return;
+		case core::tour_stop_choice::pick_lines:
+			// The stop, written, with its file in front: the code's menu
+			// offers its lines to the stop being written (RFC-BPR-0133), and
+			// returns to the tab with the stop still written.
+			// [[BPR-2679]]. The owner, of this landing on a plain diff: no
+			// idea what to do. The window says the mode over the code, with
+			// the stop, what to do, Use these lines and Cancel
+			// (`picking_lines`); the code's menu still offers the lines too.
+			// [[BPR-2686]]. From the written stop's own row it stays as it
+			// is written, unsaved words and all.
+			if (stop_being_written() != aStop) {
+				go_to_stop(aStop);
+			}
+			{
+				const auto resting = StopView.Mode != core::tour_stop_view_mode::edit;
+				begin_stop_edit();
+				if (const auto* const stop = selected_stop(); stop != nullptr && stop->Id == aStop && StopView.Mode == core::tour_stop_view_mode::edit) {
+					PickOpenedStop = resting;
+					set_picking(aStop);
+					trigger(tour_editor_action::navigate_stop);
+				}
+			}
+			return;
+		case core::tour_stop_choice::drop:   remove_stop(aStop); return;
+		case core::tour_stop_choice::accept: accept_stop(aStop); return;
+		case core::tour_stop_choice::edit:
+			go_to_stop(aStop);
+			begin_stop_edit();
+			return;
+		}
+	}
+	void review_tour_editor::present_head_update()
+	{
+		if (MovedNotice == nullptr) {
+			return;
+		}
+		// A local draft's tour follows its candidates, not a pull request's
+		// head, and says its own reasons (RFC-BPR-0108): none of this is its.
+		const auto live   = Shown.Draft && !Shown.Loading && !Shown.Draft->ReadOnly && !LocalWords;
+		auto       update = live ? core::plan_tour_head_update(*Shown.Draft) : core::tour_head_update{ };
+		Blockers          = live ? core::decide_tour_publish_blockers(*Shown.Draft) : core::tour_publish_blockers{ };
+		if (PublicationJump != nullptr) {
+			const auto blocker = std::ranges::find(Blockers.Stops, Blockers.First, &core::tour_publish_blocker::Stop);
+			PublicationJump->setVisible(blocker != Blockers.Stops.end());
+			if (blocker != Blockers.Stops.end()) {
+				PublicationJump->setText(tr("Go to stop %1").arg(blocker->Number));
+				PublicationJump->setToolTip(tr("Stop %1: %2").arg(blocker->Number).arg(QString::fromStdString(blocker->Words)));
+			}
+		}
+		const auto published = live && Shown.Draft->Remote.has_value();
+		const auto asks      = [](const core::tour_head_update& aUpdate) { return aUpdate.Moved && (aUpdate.Following != 0U || aUpdate.Deciding != 0U || aUpdate.Uncompared != 0U); };
+		const auto shown     = writer() && asks(update);
+		const auto same      = update == HeadUpdate;
+		// A push brings the notice while the author is somewhere down the
+		// tour: it is owed one look, taken when the tab can show it.
+		MovedArrived = asks(update) && (MovedArrived || !asks(HeadUpdate));
+		HeadUpdate   = std::move(update);
+		MovedNotice->setVisible(shown);
+		if (shown && MovedArrived) {
+			MovedArrived = false;
+			reveal_moved_notice();
+		}
+		if (!shown || (same && !FixDirty && !MovedTitle->text().isEmpty())) {
+			if (!shown) {
+				MovedTitle->clear();
+			}
+			return;
+		}
+		FixDirty = false;
+		// [[BPR-2679]]. Fix with the agent, for the stops that need the
+		// author: offered while none is proposed, Stop while it runs, and
+		// Accept all once its proposal waits.
+		const auto  request  = core::plan_tour_fix_request(*Shown.Draft);
+		const auto* proposal = FixView.Proposal && FixView.Proposal->Head == HeadUpdate.Current ? &*FixView.Proposal : nullptr;
+		const auto  usable   = proposal != nullptr ? core::acceptable_fixes(*Shown.Draft, *proposal) : std::vector<core::tour_stop_id>{ };
+		const auto  ready    = AgentReadiness == agent_setup_readiness::ready;
+		MovedFix->setText(QString::fromStdString(core::tour_fix_action_words(request, agent_short_name(FixView.Agent).toStdString())));
+		MovedFix->setVisible(TourFixStart != nullptr && !request.Stops.empty() && !FixView.Running && usable.empty());
+		MovedFix->setEnabled(ready);
+		MovedFix->setToolTip(ready ? QString::fromUtf8(core::tour_fix_action_detail()) : agent_unavailable_reason());
+		MovedFix->setAccessibleDescription(MovedFix->toolTip());
+		MovedFixStop->setVisible(FixView.Running);
+		MovedFixAll->setVisible(usable.size() > 1U);
+		MovedFixAll->setText(QString::fromStdString(core::tour_fix_accept_all_words(usable.size())));
+		MovedFixAll->setToolTip(tr("Accept every proposed stop below as it reads there. One step; %1 takes it back.").arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
+		// One default in the notice: what the author most likely wants next.
+		MovedFixAll->setDefault(MovedFixAll->isVisibleTo(MovedNotice));
+		MovedFix->setDefault(!MovedFixAll->isDefault() && MovedFix->isVisibleTo(MovedNotice));
+		MovedFollow->setDefault(!MovedFixAll->isDefault() && !MovedFix->isDefault());
+		const auto status = FixView.Running ? tr("%1 is finding these stops' code at the new head\u2026 Nothing changes until you accept what it proposes.").arg(FixView.Agent.isEmpty() ? tr("The agent") : agent_short_name(FixView.Agent))
+			: proposal != nullptr           ? QString::fromStdString(core::tour_fix_summary(*proposal))
+											: FixView.Ended;
+		MovedFixStatus->setText(status);
+		MovedFixStatus->setVisible(!status.isEmpty());
+		MovedTitle->setText(QString::fromStdString(core::tour_head_update_title(*Shown.Draft, HeadUpdate)));
+		MovedDetail->setText(QString::fromStdString(core::tour_head_update_detail(HeadUpdate)));
+		MovedNotice->setAccessibleDescription(MovedTitle->text() + QStringLiteral(". ") + MovedDetail->text());
+		MovedFollow->setVisible(HeadUpdate.Following != 0U);
+		auto* const rows = static_cast<QVBoxLayout*>(MovedStops->layout());
+		MovedFixCode.clear();
+		while (auto* const item = rows->takeAt(0)) {
+			if (item->widget() != nullptr) {
+				item->widget()->hide();
+				item->widget()->deleteLater();
+			}
+			delete item;
+		}
+		auto any = false;
+		for (const auto& stop : HeadUpdate.Stops) {
+			if (stop.Standing != core::tour_stop_standing::changed && stop.Standing != core::tour_stop_standing::gone) {
+				continue;
+			}
+			any               = true;
+			const auto  id    = QString::number(stop.Stop.value());
+			auto* const row   = new QWidget{ MovedStops };
+			auto* const lines = new QVBoxLayout{ row };
+			lines->setContentsMargins(0, 0, 0, 0);
+			lines->setSpacing(4);
+			row->setObjectName(QStringLiteral("tourMovedStop") + id);
+			const auto  name  = tr("Stop %1 \u201C%2\u201D").arg(stop.Number).arg(stop.Title.empty() ? tr("Untitled stop") : QString::fromStdString(stop.Title));
+			const auto  state = QString::fromStdString(core::tour_stop_standing_words(stop));
+			auto* const title = new QLabel{ row };
+			title->setObjectName(QStringLiteral("tourMovedGo") + id);
+			title->setTextFormat(Qt::RichText);
+			title->setWordWrap(true);
+			title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			title->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+			title->setText(QStringLiteral("<a href=\"stop\" style=\"color:%1;\">%2</a> &nbsp;%3").arg(readable_link_colour(palette()).name(), name.toHtmlEscaped(), state.toHtmlEscaped()));
+			title->setAccessibleName(name + QStringLiteral(". ") + state);
+			connect(title, &QLabel::linkActivated, this, [this, target = stop.Stop] {
+				go_to_stop(target);
+				if (Outline->currentItem() != nullptr) {
+					Outline->scrollToItem(Outline->currentItem());
+				}
+			});
+			lines->addWidget(title);
+			const auto* const fix = proposal != nullptr ? [&]() -> const core::tour_stop_fix* {
+				const auto found = std::ranges::find(proposal->Stops, stop.Stop, &core::tour_stop_fix::Stop);
+				return found != proposal->Stops.end() && std::ranges::find(usable, stop.Stop) != usable.end() ? &*found : nullptr;
+			}()
+															 : nullptr;
+			const auto* const unplaced = proposal != nullptr ? [&]() -> const core::tour_unplaced_stop* {
+				const auto found = std::ranges::find(proposal->Unplaced, stop.Stop, &core::tour_unplaced_stop::Stop);
+				return found != proposal->Unplaced.end() ? &*found : nullptr;
+			}()
+				: nullptr;
+			auto* const move = new QLabel{ QString::fromStdString(fix != nullptr ? core::tour_fix_move_words(*fix) : core::tour_stop_move_words(stop)), row };
+			move->setObjectName(QStringLiteral("tourMovedPlace") + id);
+			move->setTextFormat(Qt::PlainText);
+			move->setWordWrap(true);
+			move->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+			move->setFont(code_font_of(font()));
+			lines->addWidget(move);
+			if (unplaced != nullptr) {
+				auto* const why = new QLabel{ row };
+				why->setObjectName(QStringLiteral("tourMovedUnplaced") + id);
+				why->setTextFormat(Qt::PlainText);
+				why->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+				why->setWordWrap(true);
+				why->setText(QString::fromStdString(core::tour_unplaced_words(*unplaced)));
+				why->setForegroundRole(QPalette::PlaceholderText);
+				lines->addWidget(why);
+			}
+			if (fix != nullptr) {
+				// [[BPR-2679]]. The agent's proposal for this stop, whole: its
+				// new place (above), the code there, what its explanation
+				// says now and would say, then Accept and Discard. RFC-BPR-0106:
+				// Accept here is the author's own acceptance of the stop.
+				row->setProperty("tourFixProposed", true);
+				// The policy first: a label's wrapping sets its height for its
+				// width in the policy, which a policy set after would undo.
+				const auto words = [row](const QString& aText, const QString& aName, const bool aQuiet) {
+					auto* const label = new QLabel{ row };
+					label->setObjectName(aName);
+					label->setTextFormat(Qt::PlainText);
+					label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+					label->setWordWrap(true);
+					label->setText(aText);
+					if (aQuiet) {
+						label->setForegroundRole(QPalette::PlaceholderText);
+					}
+					return label;
+				};
+				const auto quiet = [&words](const QString& aText, const QString& aName) { return words(aText, aName, true); };
+				// The window's link to the code at the proposed place, at the
+				// head the proposal is for.
+				const auto at = static_cast<std::size_t>(fix - FixView.Proposal->Stops.data());
+				if (const auto link = at < FixView.Code.size() ? FixView.Code[at] : std::string{ }; !link.empty()) {
+					auto* const code = new markdown_body_view{ row };
+					code->setObjectName(QStringLiteral("tourMovedFixCode") + id);
+					code->setAccessibleName(tr("The code at stop %1's proposed place").arg(stop.Number));
+					code->set_in_place(true);
+					dress_reader(*code);
+					MovedFixCode.emplace_back(code);
+					// The code arrives after the row is laid out: its holder
+					// takes the height then.
+					auto* const holder = new reader_host{ code, row };
+					code->set_body(link + "\n", "tour-fix-code-" + id.toStdString());
+					lines->addWidget(holder);
+				}
+				lines->addWidget(quiet(QString::fromStdString(core::tour_fix_text_words(*fix)), QStringLiteral("tourMovedFixText") + id));
+				if (fix->Before != fix->After) {
+					// Before over After, each beside its name: the words that
+					// would go are quiet, the words that would stand are not.
+					auto* const pair = new QGridLayout;
+					pair->setContentsMargins(0, 0, 0, 0);
+					pair->setHorizontalSpacing(10);
+					pair->setVerticalSpacing(4);
+					pair->setColumnStretch(1, 1);
+					const auto named = [&](const QString& aText, const QString& aName) {
+						auto* const label = new QLabel{ aText, row };
+						label->setObjectName(aName);
+						label->setTextFormat(Qt::PlainText);
+						label->setForegroundRole(QPalette::PlaceholderText);
+						return label;
+					};
+					auto* const before = quiet(QString::fromStdString(fix->Before), QStringLiteral("tourMovedFixBefore") + id);
+					auto* const after  = words(QString::fromStdString(fix->After), QStringLiteral("tourMovedFixAfter") + id, false);
+					before->setAccessibleName(tr("Stop %1's explanation now").arg(stop.Number));
+					after->setAccessibleName(tr("Stop %1's proposed explanation").arg(stop.Number));
+					pair->addWidget(named(tr("Before"), QStringLiteral("tourMovedFixBeforeLabel") + id), 0, 0, Qt::AlignTop);
+					pair->addWidget(before, 0, 1);
+					pair->addWidget(named(tr("After"), QStringLiteral("tourMovedFixAfterLabel") + id), 1, 0, Qt::AlignTop);
+					pair->addWidget(after, 1, 1);
+					lines->addLayout(pair);
+				}
+				auto* const decide = new detail::wrapping_row{ nullptr, 6, 6 };
+				decide->set_last_trails(false);
+				auto* const accept = new QPushButton{ tr("Accept"), row };
+				accept->setObjectName(QStringLiteral("tourMovedFixAccept") + id);
+				accept->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+				accept->setDefault(usable.size() == 1U);
+				accept->setAccessibleName(tr("Accept the proposal for %1").arg(name));
+				accept->setToolTip(std::ranges::any_of(Shown.Draft->Stops, [&stop](const core::tour_stop& aStop) { return aStop.Id == stop.Stop && aStop.Remote.has_value(); }) ? tr("Put this stop on these lines with this explanation, accepted. Publishing the update writes it there and links it with its earlier comment, which stays. %1 takes it back.").arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText))
+																																												: tr("Put this stop on these lines with this explanation, accepted. %1 takes it back.").arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
+				connect(accept, &QPushButton::clicked, this, [this, target = stop.Stop] { decide_fix({ target }, core::tour_fix_decision::accepted); }, Qt::QueuedConnection);
+				decide->addWidget(accept);
+				auto* const discard = new quiet_push_button{ tr("Discard"), row };
+				discard->setObjectName(QStringLiteral("tourMovedFixDiscard") + id);
+				discard->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+				discard->setAccessibleName(tr("Discard the proposal for %1").arg(name));
+				discard->setToolTip(tr("Leave this stop as it is. Keep, pick lines or drop it yourself."));
+				connect(discard, &QPushButton::clicked, this, [this, target = stop.Stop] { decide_fix({ target }, core::tour_fix_decision::discarded); }, Qt::QueuedConnection);
+				decide->addWidget(discard);
+				lines->addLayout(decide);
+				rows->addWidget(row);
+				continue;
+			}
+			// One group: the choices side by side, nothing between them.
+			auto* const choices = new detail::wrapping_row{ nullptr, 6, 6 };
+			choices->set_last_trails(false);
+			for (const auto choice : stop.Choices) {
+				const auto   words   = QString::fromUtf8(choice == core::tour_stop_choice::keep_here ? core::tour_stop_keep_words(stop) : core::tour_stop_choice_words(choice));
+				QPushButton* control = choice == core::tour_stop_choice::keep_here ? new QPushButton{ words, row } : static_cast<QPushButton*>(new quiet_push_button{ words, row });
+				control->setObjectName(QStringLiteral("tourMoved%1%2").arg(choice == core::tour_stop_choice::keep_here ? QStringLiteral("Keep") : choice == core::tour_stop_choice::pick_lines ? QStringLiteral("Pick")
+																																															   : QStringLiteral("Drop"),
+																		   id));
+				control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+				control->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(choice, published && std::ranges::any_of(Shown.Draft->Stops, [&stop](const core::tour_stop& aStop) { return aStop.Id == stop.Stop && aStop.Remote.has_value(); }))));
+				control->setAccessibleName(words + QStringLiteral(" \u2014 ") + name);
+				if (choice == core::tour_stop_choice::drop) {
+					// [[BPR-2679]]. Dropping a stop asks, as its trash does;
+					// Shift, read at the press, skips the question.
+					connect(control, &QPushButton::clicked, this, [this, target = stop.Stop, held = QPointer{ control }] {
+						const auto shift = QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier);
+						QMetaObject::invokeMethod(this, [this, target, held, shift] { ask_remove_stop(target, held, shift); }, Qt::QueuedConnection);
+					});
+				} else {
+					connect(control, &QPushButton::clicked, this, [this, target = stop.Stop, choice] { choose_stop(target, choice); }, Qt::QueuedConnection);
+				}
+				choices->addWidget(control);
+			}
+			lines->addLayout(choices);
+			rows->addWidget(row);
+		}
+		MovedStops->setVisible(any);
 	}
 	void review_tour_editor::remove_stop(const core::tour_stop_id aStop)
 	{
@@ -4923,6 +5315,173 @@ namespace bpr::qt {
 			show_notice(tr("Removed stop %1. %2 brings it back.").arg(number).arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
 		}
 	}
+	/// [[BPR-2679]]. A trash or Drop stop was pressed: the core says whether
+	/// to ask, and words the question; it opens at the control pressed, so
+	/// answering it needs no travel, with Keep under the keyboard.
+	void review_tour_editor::ask_remove_stop(const core::tour_stop_id aStop, QWidget* const aAnchor, const bool aShiftHeld)
+	{
+		if (!Dispatch || !Shown.Draft || Shown.Draft->ReadOnly || Shown.Loading) {
+			return;
+		}
+		if (RemoveQuestion != nullptr) {
+			RemoveQuestion->close();
+		}
+		if (core::decide_tour_remove(aShiftHeld) == core::tour_remove_gesture::at_once) {
+			remove_stop(aStop);
+			return;
+		}
+		const auto question = core::plan_tour_remove_question(*Shown.Draft, aStop, QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText).toStdString());
+		if (!question) {
+			return;
+		}
+		auto* const menu = new QMenu{ this };
+		menu->setObjectName(QStringLiteral("tourStopRemoveQuestion"));
+		menu->setAttribute(Qt::WA_DeleteOnClose);
+		menu->setToolTipsVisible(true);
+		menu->setAccessibleName(QString::fromStdString(question->Question));
+		menu->setAccessibleDescription(QString::fromStdString(question->Detail));
+		auto* const asks = menu->addAction(QString::fromStdString(question->Question));
+		asks->setObjectName(QStringLiteral("tourStopRemoveAsk"));
+		asks->setEnabled(false);
+		auto* const detail = menu->addAction(QString::fromStdString(question->Detail));
+		detail->setObjectName(QStringLiteral("tourStopRemoveDetail"));
+		detail->setEnabled(false);
+		menu->addSeparator();
+		auto* const yes = menu->addAction(QString::fromStdString(question->Remove));
+		yes->setObjectName(QStringLiteral("tourStopRemoveYes"));
+		yes->setToolTip(QString::fromStdString(question->Detail));
+		auto* const keep = menu->addAction(QString::fromStdString(question->Keep));
+		keep->setObjectName(QStringLiteral("tourStopRemoveKeep"));
+		// Posted: removing the stop takes away the control the menu hangs on.
+		connect(yes, &QAction::triggered, this, [this, aStop] { remove_stop(aStop); }, Qt::QueuedConnection);
+		menu->setActiveAction(keep);
+		RemoveQuestion = menu;
+		// [[BPR-2690]]. A trash ends its row: the question hangs under it
+		// toward the stop's words, its right edge on the trash's.
+		const auto atEnd = dynamic_cast<trash_icon_button*>(aAnchor) != nullptr;
+		menu->popup(aAnchor != nullptr ? aAnchor->mapToGlobal(QPoint{ atEnd ? aAnchor->width() - menu->sizeHint().width() : 0, aAnchor->height() }) : QCursor::pos());
+	}
+	auto review_tour_editor::remove_question() const -> QMenu* { return RemoveQuestion; }
+
+	void review_tour_editor::set_picking(const core::tour_stop_id aStop)
+	{
+		if (PickingStop == aStop) {
+			return;
+		}
+		PickingStop = aStop;
+		if (aStop.value() == 0U) {
+			PickOpenedStop = false;
+		}
+		if (LinePickObserver) {
+			LinePickObserver();
+		}
+	}
+	auto review_tour_editor::picking_lines() const -> std::optional<core::tour_stop_id>
+	{
+		const auto written = stop_being_written();
+		return PickingStop.value() != 0U && written && *written == PickingStop ? written : std::nullopt;
+	}
+	void review_tour_editor::cancel_line_pick()
+	{
+		if (PickingStop.value() == 0U) {
+			return;
+		}
+		const auto* const stop   = selected_stop();
+		const auto        ours   = stop != nullptr && stop->Id == PickingStop;
+		const auto        opened = PickOpenedStop;
+		set_picking({ });
+		if (!ours || !opened) {
+			// A stop the author was writing already stays written.
+			return;
+		}
+		// The stop reads as it did before Pick new lines: at once in the
+		// tab, or when the tab comes back in front of the code.
+		if (writer()) {
+			cancel_stop_edit();
+		} else {
+			WrittenWhenLeft = { };
+		}
+	}
+	void review_tour_editor::finish_line_pick()
+	{
+		if (PickingStop.value() == 0U) {
+			return;
+		}
+		const auto* const stop   = selected_stop();
+		const auto        ours   = stop != nullptr && stop->Id == PickingStop;
+		const auto        id     = PickingStop;
+		const auto        opened = PickOpenedStop;
+		const auto        number = ours ? static_cast<int>(stop - Shown.Draft->Stops.data()) + 1 : 0;
+		set_picking({ });
+		if (!ours || !opened) {
+			// A stop the author was writing already stays written, on its
+			// new lines; Save accepts it.
+			return;
+		}
+		// The author chose these lines with the code on screen: the stop is
+		// kept and accepted there, as Save does (RFC-BPR-0106), at once in
+		// the tab or with the code still in front of it.
+		if (writer()) {
+			if (StopView.Mode == core::tour_stop_view_mode::edit) {
+				save_stop_edit();
+			}
+		} else {
+			WrittenWhenLeft = { };
+			if (const auto* const now = selected_stop(); now != nullptr && now->Id == id && Shown.Refusal == core::tour_refusal::none && !core::tour_stop_accepted(*Shown.Draft, *now)
+				&& core::tour_stop_accept_need(*Shown.Draft, *now, Shown.ChangedFiles) == core::tour_accept_need::nothing) {
+				accept_stop(id);
+			}
+		}
+		if (Shown.Refusal == core::tour_refusal::none) {
+			show_notice(tr("Stop %1 is on its new lines. %2 takes that back.").arg(number).arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
+		}
+	}
+
+	void review_tour_editor::set_tour_fix_dispatch(std::function<void()> aStart, std::function<void(const std::vector<core::tour_stop_id>&, core::tour_fix_decision)> aDecided)
+	{
+		TourFixStart   = std::move(aStart);
+		TourFixDecided = std::move(aDecided);
+		FixDirty       = true;
+		present_head_update();
+	}
+	void review_tour_editor::present_tour_fix(tour_fix_view aView)
+	{
+		if (FixView == aView) {
+			return;
+		}
+		FixView  = std::move(aView);
+		FixDirty = true;
+		present_head_update();
+	}
+	/// [[BPR-2679]]. Accept or Discard on proposed stops. An Accept is one
+	/// edit the core makes for all of them; the window's proposal then
+	/// learns what was decided.
+	void review_tour_editor::decide_fix(const std::vector<core::tour_stop_id>& aStops, const core::tour_fix_decision aDecision)
+	{
+		if (!Dispatch || !Shown.Draft || Shown.Loading || !FixView.Proposal || aStops.empty()) {
+			return;
+		}
+		if (aDecision == core::tour_fix_decision::accepted) {
+			const auto command = core::prepare_tour_fix_accept(*Shown.Draft, *FixView.Proposal, aStops, Shown.ChangedFiles);
+			if (!command) {
+				show_notice(tr("The tour changed since this was proposed, so it can't be applied. Nothing changed."));
+				return;
+			}
+			const auto revision = Shown.Draft->Revision;
+			hold_scroll();
+			Dispatch(*command);
+			if (!Shown.Draft || Shown.Draft->Revision == revision || Shown.Refusal != core::tour_refusal::none) {
+				show_notice(tr("This proposal could not be applied. Nothing changed."));
+				return;
+			}
+			show_notice(aStops.size() == 1U ? tr("Accepted the proposed stop. %1 takes it back.").arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText))
+											: tr("Accepted %1 proposed stops. %2 takes them back.").arg(aStops.size()).arg(QKeySequence{ QKeySequence::Undo }.toString(QKeySequence::NativeText)));
+		}
+		if (TourFixDecided) {
+			TourFixDecided(aStops, aDecision);
+		}
+	}
+
 	void review_tour_editor::cancel_stop_edit()
 	{
 		const auto* const stop = selected_stop();
@@ -5097,10 +5656,29 @@ namespace bpr::qt {
 		for (const auto delay : { 0, 80 }) {
 			QTimer::singleShot(delay, this, [this] {
 				auto* const card = writer() && Outline->currentItem() != nullptr ? Outline->itemWidget(Outline->currentItem()) : nullptr;
-				if (card != nullptr) {
+				if (card != nullptr && !MovedReveal) {
 					HeldScroll.reset();
 					RouteScroll->ensureWidgetVisible(card, 0, 24);
 				}
+			});
+		}
+	}
+
+	void review_tour_editor::reveal_moved_notice()
+	{
+		// The notice and the cards take their sizes over a turn or two; until
+		// they have, the open stop does not take the view back.
+		MovedReveal = true;
+		for (const auto delay : { 0, 80, 160 }) {
+			QTimer::singleShot(delay, this, [this, last = delay == 160] {
+				MovedReveal = MovedReveal && !last;
+				if (!MovedNotice->isVisible()) {
+					return;
+				}
+				HeldScroll.reset();
+				// From the tab's top when the notice fits under it, else from its own.
+				const auto top = MovedNotice->mapTo(RouteScroll->widget(), QPoint{ }).y();
+				RouteScroll->verticalScrollBar()->setValue(top + MovedNotice->height() <= RouteScroll->viewport()->height() ? 0 : std::max(0, top - 8));
 			});
 		}
 	}
@@ -5126,12 +5704,21 @@ namespace bpr::qt {
 		// comes back. An unwritten stop opens to be written there, as ever.
 		if (follow) {
 			WrittenWhenLeft = StopView.Mode == core::tour_stop_view_mode::edit ? StopView.Stop : core::tour_stop_id{ };
+			// [[BPR-2686]]. Cancel, back in the tab, still puts back the stop
+			// as its edit began, not as it was when the code came in front.
+			if (WrittenWhenLeft.value() != 0U && EditOrigin && EditOrigin->Stop == WrittenWhenLeft) {
+				OriginWhenLeft = EditOrigin;
+			}
 		}
 		const auto resume = !follow && WrittenWhenLeft.value() != 0U && selected_stop() != nullptr && selected_stop()->Id == WrittenWhenLeft;
 		StopView          = { };
+		if (resume && OriginWhenLeft && OriginWhenLeft->Stop == WrittenWhenLeft) {
+			EditOrigin = OriginWhenLeft;
+		}
 		view_stop(resume ? core::tour_stop_view_event::begin_edit : core::tour_stop_view_event::open);
 		if (!follow) {
 			WrittenWhenLeft = { };
+			OriginWhenLeft.reset();
 		}
 		UndoStructure->setEnabled(writer() && Shown.CanUndo);
 		RedoStructure->setEnabled(writer() && Shown.CanRedo);
@@ -5241,7 +5828,7 @@ namespace bpr::qt {
 		if (document) {
 			// The head card: the agent's row over the publication's state.
 			// The owner, 2026-12-08: "I don't even see how to publish a tour
-			// anymore". Publish… (or Update on GitHub…, Resume, Details) is
+			// anymore". Publish… (or Publish update…, Resume, Details) is
 			// on the title row beside Close tour, not under Draft Tour in the
 			// head card; the head card keeps the agent's row.
 			auto* const head = static_cast<QVBoxLayout*>(HeadCard->layout());
@@ -5271,11 +5858,6 @@ namespace bpr::qt {
 		// gives every part the one edge.
 		RouteColumn->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, 6);
 		Notices->layout()->setContentsMargins(document ? 0 : 10, document ? 0 : 8, document ? 0 : 10, document ? 0 : 4);
-		// Link selected lines is on the row in both places while there is room.
-		if (StopActions != nullptr) {
-			StopActions->want(AddRelated, true);
-			StopActions->want(RemoveRelated, document && Related->currentRow() >= 0);
-		}
 		// The title's line says the counts; the head card, the state alone.
 		Head->set_brief(document);
 		apply_face();
@@ -5379,7 +5961,6 @@ namespace bpr::qt {
 		if (Outline == nullptr || StopFields == nullptr) {
 			return;
 		}
-		Related->setVisible(Related->count() > 0);
 		// The explanation is as tall as what is written, 110 to 320 pixels,
 		// then it scrolls; the document it shows is the stop's own.
 		if (auto* const layout = Body->document()->documentLayout(); layout != nullptr) {
@@ -5540,6 +6121,20 @@ namespace bpr::qt {
 				begin_stop_edit(); }, Qt::QueuedConnection);
 			connect(card->Chat, &QToolButton::clicked, this, [this, card] { toggle_side_chat(core::tour_thread{ .Kind = core::tour_thread_kind::stop, .Stop = card->Stop }); }, Qt::QueuedConnection);
 			connect(card->Accept, &QPushButton::clicked, this, [this, card] { accept_stop(card->Stop); }, Qt::QueuedConnection);
+			// [[BPR-2676]]. Posted presses: each replaces or removes this card.
+			connect(card->KeepHere, &QPushButton::clicked, this, [this, held = QPointer{ card }] {
+				if (held != nullptr) {
+					choose_stop(held->Stop, core::tour_stop_choice::keep_here);
+				} }, Qt::QueuedConnection);
+			connect(card->PickLines, &QPushButton::clicked, this, [this, held = QPointer{ card }] {
+				if (held != nullptr) {
+					choose_stop(held->Stop, core::tour_stop_choice::pick_lines);
+				} }, Qt::QueuedConnection);
+			// [[BPR-2679]]. It asks at the trash that was pressed; Shift skips that.
+			connect(card->Remove, &QToolButton::clicked, this, [this, held = QPointer{ card }] {
+				if (held != nullptr) {
+					ask_remove_stop(held->Stop, held->Remove, std::exchange(held->Remove->Shifted, false));
+				} }, Qt::QueuedConnection);
 			connect(card->Place, &QLabel::linkActivated, this, [this, open] {
 				open();
 				trigger(tour_editor_action::navigate_stop); }, Qt::QueuedConnection);
@@ -5585,9 +6180,30 @@ namespace bpr::qt {
 		if (!accepted && reason.isEmpty()) {
 			reason = acceptance_reason(decision);
 		}
+		// [[BPR-2676]]. After the pull request moved: where the stop was and
+		// where its code is now, what that means, and what the author may do
+		// about it, beside Accept and the trash.
+		const auto* const update  = stop_update(stop.Id);
+		const auto        chooses = [update](const core::tour_stop_choice aChoice) { return update != nullptr && std::ranges::find(update->Choices, aChoice) != update->Choices.end(); };
+		const auto        decides = update != nullptr && (update->Standing == core::tour_stop_standing::changed || update->Standing == core::tour_stop_standing::gone || update->Standing == core::tour_stop_standing::follows);
+		if (decides) {
+			reason = QString::fromStdString(core::tour_stop_standing_words(*update)) + QStringLiteral(": ") + QString::fromStdString(core::tour_stop_move_words(*update));
+		}
 		card->State->setText(reason);
 		card->State->setVisible(!reason.isEmpty());
-		card->Accept->setVisible(editable && !accepted);
+		if (update != nullptr) {
+			card->KeepHere->setText(QString::fromUtf8(core::tour_stop_keep_words(*update)));
+		}
+		card->KeepHere->setVisible(editable && chooses(core::tour_stop_choice::keep_here));
+		card->KeepHere->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::keep_here, stop.Remote.has_value())));
+		card->KeepHere->setAccessibleName(tr("Keep stop %1 at its new place").arg(aRow + 1));
+		card->PickLines->setVisible(editable && chooses(core::tour_stop_choice::pick_lines));
+		card->PickLines->setToolTip(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::pick_lines, stop.Remote.has_value())));
+		card->PickLines->setAccessibleName(tr("Pick new lines for stop %1").arg(aRow + 1));
+		card->Remove->setVisible(editable);
+		card->Remove->setAccessibleName(tr("Remove stop %1").arg(aRow + 1));
+		card->Remove->setAccessibleDescription(QString::fromUtf8(core::tour_stop_choice_detail(core::tour_stop_choice::drop, stop.Remote.has_value())));
+		card->Accept->setVisible(editable && !accepted && !decides);
 		card->Accept->setEnabled(need == core::tour_accept_need::nothing);
 		card->Accept->setToolTip(need == core::tour_accept_need::nothing ? tr("Accept this stop as it is now") : tr("Open the stop to see what it needs before it can be accepted."));
 		card->Accept->setAccessibleName(tr("Accept stop %1").arg(aRow + 1));
@@ -5732,6 +6348,7 @@ namespace bpr::qt {
 		}
 		const auto changed = head != DecidedHead;
 		DecidedHead        = head;
+		present_head_update();
 		// RFC-BPR-0133. The follower says where the tour stands and offers
 		// nothing of its publication: Publish… is the tour's tab's.
 		if (!writer()) {
@@ -5799,8 +6416,49 @@ namespace bpr::qt {
 			}
 			return;
 		case remedy::other_connection: trigger(tour_editor_action::choose_connection); return;
+		case remedy::open_pending:     trigger(tour_editor_action::open_pending_review); return;
+		// [[BPR-2680]]. Submit says what it does on its face; Discard asks.
+		case remedy::submit_pending:  trigger(tour_editor_action::submit_pending_review); return;
+		case remedy::discard_pending: ask_discard_pending(); return;
 		}
 	}
+	/// [[BPR-2680]]. Deleting the unsent review cannot be undone: the
+	/// application's own destructive question says what is lost, in the
+	/// core's words, with Cancel under the keyboard.
+	void review_tour_editor::ask_discard_pending()
+	{
+		if (!ShownPublication.Banner || !ShownPublication.Banner->Discard) {
+			return;
+		}
+		if (DiscardPendingQuestion != nullptr && DiscardPendingQuestion->isVisible()) {
+			DiscardPendingQuestion->reject();
+		}
+		const auto asked  = *ShownPublication.Banner->Discard;
+		auto       detail = QStringList{ };
+		for (const auto& lost : asked.Lost) {
+			detail.push_back(QString::fromStdString(lost));
+		}
+		if (!detail.isEmpty()) {
+			detail.push_back(QString{ });
+		}
+		detail.push_back(QString::fromStdString(asked.Detail));
+		auto* const box        = new destructive_question{ *window(), QStringLiteral("tourDiscardPendingConfirmation"), QString::fromStdString(asked.Question), detail.join(QLatin1Char{ '\n' }), QString::fromStdString(asked.Confirm) };
+		DiscardPendingQuestion = box;
+		DiscardPendingAsked    = asked;
+		connect(box, &QDialog::accepted, this, [this, asked] {
+			// Only the review the question was about is discarded.
+			if (ShownPublication.Banner && ShownPublication.Banner->Discard == std::optional{ asked }) {
+				trigger(tour_editor_action::discard_pending_review);
+			}
+		});
+		connect(box, &QDialog::finished, this, [this, box] {
+			if (DiscardPendingQuestion == box) {
+				DiscardPendingAsked.reset();
+			}
+		});
+		box->open();
+	}
+	auto review_tour_editor::discard_pending_question() const -> destructive_question* { return DiscardPendingQuestion.data(); }
 
 	void review_tour_editor::resizeEvent(QResizeEvent* aEvent)
 	{
@@ -5903,7 +6561,6 @@ namespace bpr::qt {
 		QWidget::changeEvent(aEvent);
 		if (aEvent->type() == QEvent::FontChange || aEvent->type() == QEvent::PaletteChange) {
 			Source->setFont(code_font_of(font()));
-			Related->setFont(code_font_of(font()));
 			if (Source != nullptr && Source->text().startsWith(QStringLiteral("<a "))) {
 				paint_source_link();
 			}
@@ -5922,7 +6579,9 @@ namespace bpr::qt {
 				more->setIcon(conversation_icon(conversation_glyph::more, palette()));
 			}
 			EditStop->setIcon(conversation_icon(conversation_glyph::edit, palette()));
-			restyle_remove_confirm();
+			for (auto* const remove : findChildren<QToolButton*>(QStringLiteral("tourStopCardRemove"))) {
+				remove->setIcon(conversation_icon(conversation_glyph::trash, palette()));
+			}
 			refresh_complete();
 			refresh_document_head();
 			for (auto* const edit : findChildren<QToolButton*>(QStringLiteral("tourStopCardEdit"))) {

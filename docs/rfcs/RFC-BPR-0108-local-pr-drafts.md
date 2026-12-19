@@ -98,7 +98,9 @@ uncommitted material. Publication rules belong to the publication RFC.
 Capture and compare immutable observations. Ongoing editor or agent activity
 cannot silently move the source underneath a note, evidence record or tour stop.
 Possible changes offer refresh; an accepted refresh creates a successor candidate
-and retains the previous one. Failed or unstable capture leaves the prior
+and retains the previous one. (A draft that is a pull request's worktree is
+followed without a press, and the window's Refresh is an accepted refresh:
+RFC-BPR-0114's report of 2026-12-18, [[BPR-2674]].) Failed or unstable capture leaves the prior
 candidate available. Preserve capture-quality, filter/LFS, symlink, sparse and
 missing-material qualifications from the established material contracts.
 
@@ -257,6 +259,56 @@ rest stands.
 AC08's mark clause reads: a local draft associated with a pull request
 appears once, as that pull request's row, marked Unpublished while it holds
 something not on GitHub, and the mark opens its preparation.
+
+### Owner amendment, 2026-12-18: on GitHub is never a local draft
+
+The owner, on a pull request of theirs opened on its worktree:
+
+> I have a PR that I'm the author of and yes I do have a workspace locally
+> but it is on GitHub already so I don't understand why it says local draft
+> in my title header And even if it was properly a local draft, I don't
+> understand why that's not a chip like draft is And it should probably just
+> say local at that point. But the bigger issue is my accept and read States
+> for each file and controls seem to be completely missing.
+
+[[BPR-2684]] builds it. The 2026-11-12 amendment's author state (one window
+on the author's own worktree, "a local draft, or a pull request opened by its
+author") stands; what the window calls each of the two, and what it keeps for
+each, changes as follows.
+
+- **Which it is.** Decided in the core (`core::window_subject_of`): a draft
+  associated with a pull request, or whose publication linked one, is that
+  pull request's worktree. Only a draft with no pull request is a local draft.
+- **The title row.** "The workbench identifies the workspace, source branch,
+  target and **Local draft** state" becomes: a local draft is named by its
+  title and wears a chip saying **Local** where a draft pull request wears
+  **Draft**, the same grey pill with a dashed ring; nothing trails the title.
+  A pull request's worktree is named as its pull request (repository, number,
+  title) and wears Draft only when GitHub says the pull request is an open
+  draft (`core::decide_title_identity`).
+- **The words Draft and Local ([[BPR-2691]], owner 2026-12-18).** A pull
+  request is called a draft only when GitHub says it is one. The worktree's
+  author case (`core::draft_author_case`) is a draft pull request when the
+  window read that pull request as an open draft or, unread, when its
+  publication from here linked a draft; otherwise it is the open pull request
+  being revised, and the Workflow drawer says "Revising my pull request #N",
+  "The pull request is on GitHub" and offers Publish update…. Where a
+  worktree opens is unchanged. X03 becomes: Home's In preparation rows say
+  **Local**, in the Local chip, only for a draft with no pull request; a draft
+  whose pull request is on GitHub (published from here, its association not
+  recorded) is named "Pull request #N" (`core::decide_preparation_row`).
+- **File progress.** A pull request's Seen, Read and Accepted marks and the
+  review bar's Seen, Read and Accept are the pull request's, and stay with it
+  in every mode: in Author on the pull request itself, and in its worktree,
+  where each file wears the pull request's own mark for that path and the bar
+  acts on the pull request's file at the path in front
+  (`core::decide_file_progress`). The track rests, saying why, until the pull
+  request is read, for a file not pushed yet, with a document in front, and
+  while the file's progress is being read. A local draft keeps no file
+  progress and shows no track: nothing is on GitHub to keep it against.
+  Compose review and the review's chip still step aside in Author.
+
+AC01's "Local draft state" is met by the chip.
 
 ### Owner amendment (2026-11-13): comments absorb notes
 

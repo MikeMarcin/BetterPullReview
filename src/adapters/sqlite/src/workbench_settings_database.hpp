@@ -120,7 +120,9 @@ namespace bpr::adapters::sqlite::detail {
 	/// Forty-five since RFC-BPR-0123 ([[BPR-2110]]): Draft replies' prompt.
 	/// Version 46 stores flow prompts by stable ID, separate from the
 	/// previous profile's writing overrides. [[BPR-2224]]
-	inline constexpr std::int64_t workbench_settings_schema_version = 46;
+	/// Forty-seven since [[BPR-2689]]: a pull request may open in Author
+	/// (`open_modality` 3), so its `CHECK` widens and the row is rebuilt.
+	inline constexpr std::int64_t workbench_settings_schema_version = 47;
 
 	enum class flow_table : std::uint8_t { profile,
 										   import_journal };

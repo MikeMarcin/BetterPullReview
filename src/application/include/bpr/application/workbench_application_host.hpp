@@ -182,6 +182,12 @@ namespace bpr::application {
 		/// accepted authority or an available comparison.
 		[[nodiscard]] auto preparation_window(std::size_t aWindow = core::prepared_comparison_window) const
 			-> std::vector<workbench_selected_diff_request>;
+		/// \brief [[BPR-2684]]. The request that would open the one file
+		/// presented at this path, wherever the cursor is: what
+		/// `preparation_window` holds for a file inside its window. None for
+		/// a path no file has, a binary file, or without an accepted
+		/// authority or an available comparison.
+		[[nodiscard]] auto preparation_request(std::string_view aPresentationPath) const -> std::optional<workbench_selected_diff_request>;
 		[[nodiscard]] auto outstanding_requests() const noexcept -> std::size_t;
 		[[nodiscard]] auto rejected_terminals() const noexcept -> std::size_t;
 		[[nodiscard]] auto last_rejection() const noexcept

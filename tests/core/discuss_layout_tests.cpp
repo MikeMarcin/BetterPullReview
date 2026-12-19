@@ -140,13 +140,18 @@ namespace {
 	/// Owner, 2026-12-09: "Looks like cmd+f is free here can probably use that."
 	void test_find_key()
 	{
-		expect(decide_find_key(false, true, false) == find_key_owner::discuss, "Command-F finds a thread in Discuss");
-		expect(decide_find_key(false, false, false) == find_key_owner::source, "and in the file elsewhere");
-		expect(decide_find_key(true, false, false) == find_key_owner::home && decide_find_key(true, true, false) == find_key_owner::home && decide_find_key(true, false, true) == find_key_owner::home,
+		expect(decide_find_key(false, true, false, false) == find_key_owner::discuss, "Command-F finds a thread in Discuss");
+		expect(decide_find_key(false, false, false, false) == find_key_owner::source, "and in the file elsewhere");
+		expect(decide_find_key(true, false, false, false) == find_key_owner::home && decide_find_key(true, true, false, false) == find_key_owner::home
+				   && decide_find_key(true, false, true, false) == find_key_owner::home && decide_find_key(true, false, false, true) == find_key_owner::home,
 			   "Home's filter while Home shows");
 		// [[BPR-2643]]. "I wish cmd+f find worked on this page."
-		expect(decide_find_key(false, false, true) == find_key_owner::report, "Command-F finds in Feedback's report while its page stands");
-		expect(decide_find_key(false, true, true) == find_key_owner::discuss, "Discuss keeps its own find");
+		expect(decide_find_key(false, false, true, false) == find_key_owner::report, "Command-F finds in Feedback's report while its page stands");
+		expect(decide_find_key(false, true, true, false) == find_key_owner::discuss, "Discuss keeps its own find");
+		// [[BPR-2672]]. "Doesn't have find and replace or just find in file."
+		expect(decide_find_key(false, false, false, true) == find_key_owner::editor, "Command-F finds in the file while Author's Edit view stands");
+		expect(decide_find_key(false, false, true, true) == find_key_owner::report, "a report in front covers the Edit view, so Find is the report's");
+		expect(decide_find_key(false, true, false, true) == find_key_owner::discuss, "and Discuss keeps its own");
 	}
 }
 

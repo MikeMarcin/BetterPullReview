@@ -134,7 +134,7 @@ namespace bpr::adapters::github::detail {
 		}
 		return staged_failure(failure::cancelled, { }, aOperation);
 	}
-	auto review_submission_session::observe_staged(application::staged_review_request aRequest, std::stop_token aStop) -> std::expected<application::staged_review_observation, staged_read_failure>
+	auto review_submission_session::observe_staged(application::staged_review_request aRequest, std::stop_token aStop, const bool aAnyCommit) -> std::expected<application::staged_review_observation, staged_read_failure>
 	{
 		application::staged_review_observation result;
 		std::size_t                            bytes = 0;
@@ -153,7 +153,7 @@ namespace bpr::adapters::github::detail {
 			if (bytes > maximum_review_mutation_list_response_bytes * application::maximum_staged_review_pages) {
 				return std::unexpected(staged_failure(failure::malformed_response, static_cast<std::uint16_t>(success->Response.Status), aRequest.Operation));
 			}
-			auto parsed = parse_staged_review_response(success->Response, aRequest);
+			auto parsed = parse_staged_review_response(success->Response, aRequest, aAnyCommit);
 			if (!parsed) {
 				return std::unexpected(staged_failure(success->Response.Status >= 300 ? read_status_failure(success->Response.Status) : failure::malformed_response, static_cast<std::uint16_t>(success->Response.Status), aRequest.Operation));
 			}
@@ -175,7 +175,7 @@ namespace bpr::adapters::github::detail {
 		}
 		return std::unexpected(staged_failure(failure::malformed_response, { }, aRequest.Operation));
 	}
-	auto review_submission_session::observe_staged_comments(const record& aRecord, const application::staged_review_entity& aReview, std::stop_token aStop, std::optional<std::vector<review_comment_collection_entry>>* aCollection) -> std::expected<staged_comments, staged_read_failure>
+	auto review_submission_session::observe_staged_comments(const record& aRecord, const application::staged_review_entity& aReview, std::stop_token aStop, std::optional<std::vector<review_comment_collection_entry>>* aCollection, const bool aWhereWritten) -> std::expected<staged_comments, staged_read_failure>
 	{
 		auto read      = request(aRecord, operation::list_reviews);
 		read.Operation = operation::list_comments;
@@ -199,7 +199,7 @@ namespace bpr::adapters::github::detail {
 			}
 			collection = std::move(*observed);
 		}
-		auto mine = staged_review_comments(*collection, read);
+		auto mine = staged_review_comments(*collection, read, aWhereWritten);
 		if (!mine) {
 			return std::unexpected(staged_failure(failure::malformed_response, { }, operation::list_comments));
 		}
@@ -246,7 +246,12 @@ namespace bpr::adapters::github::detail {
 			if (!needed) {
 				continue;
 			}
-			const auto observed = observe_staged_comments(aRecord, review, aStop, &collection);
+			// [[BPR-2676]]. A review published before, read where its comments
+			// were written. Read where a push left them, a moved or outdated
+			// comment was not a tour comment, and no published tour could be
+			// updated once its pull request had moved ("got an answer that
+			// could not be checked").
+			const auto observed = observe_staged_comments(aRecord, review, aStop, &collection, true);
 			if (!observed) {
 				return std::unexpected(observed.error());
 			}
@@ -771,7 +776,16 @@ namespace bpr::adapters::github::detail {
 				}
 				for (const auto& review : baseline->Reviews) {
 					if (review.State == application::staged_review_state::pending) {
-						return { state::conflict, { } };
+						// [[BPR-2676]]. Said for what it is, with where it is:
+						// a bare conflict read "The pending review, body, actor
+						// or head changed", which named nothing to do.
+						// [[BPR-2680]]. With what it holds, so the choice to
+						// submit or discard it says what is posted or lost.
+						auto found = application::staged_publication_result{ state::conflict, { } };
+						if (auto leftover = read_leftover(*aPlan.Submission.LiveBinding, baseline->Reviews, aStop)) {
+							found.Leftover = std::move(leftover->Review);
+						}
+						return found;
 					}
 					current.BaselineIds.push_back(review.Id.value());
 				}
@@ -915,6 +929,163 @@ namespace bpr::adapters::github::detail {
 			return { status(current), current };
 		} catch (...) {
 			return { state::outcome_unknown, { } };
+		}
+	}
+	auto review_submission_session::read_leftover(const application::review_submission_live_binding& aBinding, const std::vector<application::staged_review_entity>& aReviews, std::stop_token aStop) -> std::optional<leftover_reading>
+	{
+		const auto& who   = aBinding.ActingIdentity;
+		const auto  mine  = application::staged_review_actor{ who.DatabaseId, who.NodeId, who.Login };
+		const auto  found = std::ranges::find_if(aReviews, [&mine](const auto& aReview) { return aReview.State == application::staged_review_state::pending && aReview.Actor == mine; });
+		if (found == aReviews.end()) {
+			return std::nullopt;
+		}
+		auto result = leftover_reading{ .Entity = *found, .Review = { .Id = found->Id, .WebUrl = found->WebUrl, .Holds = { .Summary = found->Body.find_first_not_of(" \t\r\n") != std::string::npos } } };
+		// GitHub lists a pending review's comments only in the review's own
+		// list (MikeMarcin/BPR-Test#45), each at the commit it was written at,
+		// which need not be the expected head. Unread, they are not counted.
+		auto comments = observe_staged({ .Binding = aBinding, .Operation = operation::list_comments, .Review = found->Id }, aStop, true);
+		// A full page may not be all of them: a count that could be short is
+		// not said, and the question then speaks of everything in the review.
+		constexpr auto page = std::size_t{ 100U };
+		if (comments && comments->Comments.size() < page) {
+			std::ranges::sort(comments->Comments, { }, &application::staged_review_comment::Id);
+			result.Review.Holds.Comments = static_cast<std::uint32_t>(comments->Comments.size());
+			for (std::size_t i = 0U; i < std::min(comments->Comments.size(), core::maximum_leftover_review_excerpts); ++i) {
+				result.Review.Holds.Excerpts.push_back(core::leftover_review_excerpt(comments->Comments[i].Body));
+			}
+		}
+		return result;
+	}
+	auto review_submission_session::settle_leftover_review(const application::staged_review_plan& aPlan, const application::staged_leftover_review& aReview, const core::leftover_review_choice aChoice, std::stop_token aStop, std::function<bool()> aAuthorize) -> application::staged_leftover_result
+	{
+		using outcome = core::leftover_review_outcome;
+		std::scoped_lock lock{ Mutex };
+		auto             result = application::staged_leftover_result{ .Choice = aChoice, .Review = aReview };
+		const auto       unsent = [&result](const failure aFailure, const std::optional<std::uint16_t> aStatus = std::nullopt) {
+			result.Outcome    = aFailure == failure::cancelled ? outcome::stopped : outcome::unavailable;
+			result.Failure    = aFailure;
+			result.HttpStatus = aStatus;
+			return result;
+		};
+		try {
+			if (!aAuthorize || !application::valid(aPlan) || aPlan.ConversationReply || !aReview.Id.value()) {
+				return unsent(failure::undesignated_target);
+			}
+			ActiveTourTrace       = &aPlan;
+			const auto resetTrace = tour_trace_reset{ ActiveTourTrace };
+			if (!Lease || !Lease->active() || !valid(Configuration)) {
+				return unsent(failure::unavailable);
+			}
+			const auto& binding = *aPlan.Submission.LiveBinding;
+			if (!application::same_review_submission_identity(binding, { Configuration.Target, Configuration.ActingIdentity })) {
+				return unsent(failure::undesignated_target);
+			}
+			if (binding.Target != Configuration.Target) {
+				return unsent(failure::target_moved);
+			}
+			github_mutation_operation_scope scope{ Transport, aStop };
+			if (!scope.valid()) {
+				return unsent(scope.failure());
+			}
+			std::optional<staged_read_failure> identityProblem;
+			const auto                         identity = observe_exact(aStop, false, false, &identityProblem);
+			if (identityProblem) {
+				return unsent(identityProblem->Failure, identityProblem->HttpStatus);
+			}
+			if (!identity) {
+				return unsent(aStop.stop_requested() ? failure::cancelled : identity.error());
+			}
+			const auto list   = application::staged_review_request{ .Binding = binding, .Operation = operation::list_reviews };
+			const auto listed = observe_staged(list, aStop);
+			if (!listed) {
+				return unsent(listed.error().Failure, listed.error().HttpStatus);
+			}
+			const auto before = read_leftover(binding, listed->Reviews, aStop);
+			if (!before) {
+				// Sent or deleted elsewhere since it was found: out of the way.
+				result.Outcome = outcome::gone;
+				result.Review.reset();
+				return result;
+			}
+			if (before->Review != aReview) {
+				// Never submit or delete more, or other, than was chosen.
+				result.Outcome = outcome::changed;
+				result.Review  = before->Review;
+				return result;
+			}
+			if (aStop.stop_requested()) {
+				return unsent(failure::cancelled);
+			}
+			const auto submit  = aChoice == core::leftover_review_choice::submit;
+			auto       request = application::staged_review_request{ .Binding = binding, .Operation = submit ? operation::submit_comment : operation::discard_pending, .Review = aReview.Id };
+			if (submit) {
+				// Its own summary, as GitHub holds it: the submit changes no word.
+				request.Body = before->Entity.Body;
+			}
+			const auto wire = compile_staged_review_request(request);
+			if (!wire) {
+				return unsent(failure::unsupported);
+			}
+			auto used       = std::make_shared<std::atomic_bool>(false);
+			auto completion = github_mutation_wire_completion{ github_mutation_wire_error{ .Transmission = github_mutation_transmission::indeterminate } };
+			try {
+				completion = perform(*wire, aStop, [this, used, aStop, &aAuthorize] { return !used->exchange(true) && !aStop.stop_requested() && Lease->active() && aAuthorize(); });
+			} catch (...) { /* Settled by the read below. */
+			}
+			auto status  = std::uint16_t{ 0U };
+			auto notSent = false;
+			auto why     = std::optional<failure>{ };
+			if (const auto* answered = std::get_if<github_mutation_wire_success>(&completion)) {
+				const auto parsed = parse_staged_review_response(answered->Response, request);
+				if (parsed && parsed->Reviews.size() == 1U && parsed->Reviews.front().Id == aReview.Id
+					&& parsed->Reviews.front().State == (submit ? application::staged_review_state::commented : application::staged_review_state::pending)) {
+					result.Outcome = submit ? outcome::submitted : outcome::discarded;
+					result.Review.reset();
+					return result;
+				}
+				status = answered->Response.Status >= 100 && answered->Response.Status <= 599 ? static_cast<std::uint16_t>(answered->Response.Status) : std::uint16_t{ 0U };
+				why    = read_status_failure(answered->Response.Status);
+			} else if (const auto* error = std::get_if<github_mutation_wire_error>(&completion)) {
+				status  = error->HttpStatus;
+				notSent = error->Transmission == github_mutation_transmission::definitely_not_sent;
+				why     = error->Failure;
+			} else {
+				notSent = std::get<github_mutation_wire_cancelled>(completion).Transmission == github_mutation_transmission::definitely_not_sent;
+				why     = failure::cancelled;
+			}
+			if (notSent) {
+				return unsent(why.value_or(failure::unavailable), status ? std::optional{ status } : std::nullopt);
+			}
+			// The request may have left: what GitHub lists now says what it
+			// did. Read even after a stop, as a tour's own writes are.
+			result.Failure    = why;
+			result.HttpStatus = status ? std::optional{ status } : std::nullopt;
+			const auto after  = observe_staged(list, { });
+			if (!after) {
+				result.Outcome = outcome::unknown;
+				return result;
+			}
+			const auto now = std::ranges::find(after->Reviews, aReview.Id, &application::staged_review_entity::Id);
+			if (now == after->Reviews.end()) {
+				result.Outcome = submit ? outcome::gone : outcome::discarded;
+				result.Review.reset();
+				result.Failure.reset();
+				return result;
+			}
+			if (now->State != application::staged_review_state::pending) {
+				result.Outcome = submit ? outcome::submitted : outcome::gone;
+				result.Review.reset();
+				result.Failure.reset();
+				return result;
+			}
+			result.Outcome = status >= 400U && status < 500U ? outcome::refused : outcome::unavailable;
+			if (auto still = read_leftover(binding, after->Reviews, { })) {
+				result.Review = std::move(still->Review);
+			}
+			return result;
+		} catch (...) {
+			result.Outcome = outcome::unknown;
+			return result;
 		}
 	}
 	auto review_submission_session::save_conversation_reply(const application::staged_review_plan& aPlan) -> application::staged_publication_result

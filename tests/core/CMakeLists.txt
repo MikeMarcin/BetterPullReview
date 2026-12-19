@@ -1363,6 +1363,35 @@ bpr_enable_warnings(test_tour_stop_acceptance)
 bpr_add_network_isolated_test(NAME core_tour_stop_acceptance COMMAND test_tour_stop_acceptance)
 set_tests_properties(core_tour_stop_acceptance PROPERTIES PASS_REGULAR_EXPRESSION "tour-stop-acceptance:pass")
 
+# [[BPR-2676]]. A tour after its pull request moved: standings, the one
+# press, the author's choices and what blocks publication, in words.
+bpr_add_executable(test_tour_head_update tour_head_update_tests.cpp)
+target_link_libraries(test_tour_head_update PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_tour_head_update)
+bpr_enable_warnings(test_tour_head_update)
+bpr_add_network_isolated_test(NAME core_tour_head_update COMMAND test_tour_head_update)
+set_tests_properties(core_tour_head_update PROPERTIES PASS_REGULAR_EXPRESSION "tour-head-update:pass")
+
+# [[BPR-2680]]. A review left unsent on GitHub that keeps a tour from being
+# published: what the banner says to do and offers, what Discard asks first
+# and what follows each answer.
+bpr_add_executable(test_tour_leftover_review tour_leftover_review_tests.cpp)
+target_link_libraries(test_tour_leftover_review PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_tour_leftover_review)
+bpr_enable_warnings(test_tour_leftover_review)
+bpr_add_network_isolated_test(NAME core_tour_leftover_review COMMAND test_tour_leftover_review)
+set_tests_properties(core_tour_leftover_review PROPERTIES PASS_REGULAR_EXPRESSION "tour-leftover-review:pass")
+
+# [[BPR-2679]]. Fixing a moved tour by the agent or by hand: what the agent
+# is asked, the proposal its answer makes and the edit an Accept is, the
+# question a remove asks, and the words of picking a stop's new lines.
+bpr_add_executable(test_tour_fix_up tour_fix_up_tests.cpp)
+target_link_libraries(test_tour_fix_up PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_tour_fix_up)
+bpr_enable_warnings(test_tour_fix_up)
+bpr_add_network_isolated_test(NAME core_tour_fix_up COMMAND test_tour_fix_up)
+set_tests_properties(core_tour_fix_up PROPERTIES PASS_REGULAR_EXPRESSION "tour-fix-up:pass")
+
 bpr_add_executable(test_review_tour_markdown review_tour_markdown_tests.cpp)
 target_link_libraries(test_review_tour_markdown PRIVATE BetterPullReview::Core)
 bpr_enable_hardening(test_review_tour_markdown)
@@ -1634,6 +1663,14 @@ target_link_libraries(test_better_pull_review_suggestion_text_editing_tests PRIV
 bpr_enable_hardening(test_better_pull_review_suggestion_text_editing_tests)
 bpr_enable_warnings(test_better_pull_review_suggestion_text_editing_tests)
 bpr_add_network_isolated_test(NAME core_suggestion_text_editing COMMAND test_better_pull_review_suggestion_text_editing_tests)
+
+# [[BPR-2672]]. Find and replace in the text an editor holds.
+bpr_add_executable(test_text_find text_find_tests.cpp)
+target_link_libraries(test_text_find PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_text_find)
+bpr_enable_warnings(test_text_find)
+bpr_add_network_isolated_test(NAME core_text_find COMMAND test_text_find)
+set_tests_properties(core_text_find PROPERTIES PASS_REGULAR_EXPRESSION "text-find-tests:pass")
 
 # [[BPR-1163]]. Named comparison views, reviewer checkpoints, pinned tabs and revision chronologies.
 bpr_add_executable(test_better_pull_review_review_cycle_views_tests review_cycle_views_tests.cpp)
@@ -2184,6 +2221,22 @@ bpr_enable_hardening(test_better_pull_review_author_mode_core_tests)
 bpr_enable_warnings(test_better_pull_review_author_mode_core_tests)
 bpr_add_network_isolated_test(NAME core_author_mode COMMAND test_better_pull_review_author_mode_core_tests)
 set_tests_properties(core_author_mode PROPERTIES PASS_REGULAR_EXPRESSION "author-mode-tests:pass")
+# [[BPR-2674]], [[BPR-2677]]. Whether a draft's captured comparison follows its
+# worktree, and the one notice over Author's diff when it is not current.
+bpr_add_executable(test_better_pull_review_author_source_core_tests author_source_tests.cpp)
+target_link_libraries(test_better_pull_review_author_source_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_author_source_core_tests)
+bpr_enable_warnings(test_better_pull_review_author_source_core_tests)
+bpr_add_network_isolated_test(NAME core_author_source COMMAND test_better_pull_review_author_source_core_tests)
+set_tests_properties(core_author_source PROPERTIES PASS_REGULAR_EXPRESSION "author-source-tests:pass")
+# [[BPR-2673]]. Revealing a worktree file in the file manager: the words,
+# the offer, the path and each platform's launch arguments.
+bpr_add_executable(test_better_pull_review_file_manager_reveal_core_tests file_manager_reveal_tests.cpp)
+target_link_libraries(test_better_pull_review_file_manager_reveal_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_file_manager_reveal_core_tests)
+bpr_enable_warnings(test_better_pull_review_file_manager_reveal_core_tests)
+bpr_add_network_isolated_test(NAME core_file_manager_reveal COMMAND test_better_pull_review_file_manager_reveal_core_tests)
+set_tests_properties(core_file_manager_reveal PROPERTIES PASS_REGULAR_EXPRESSION "file-manager-reveal-tests:pass")
 # [[BPR-2460]]. Author's worktree for a pull request read from GitHub: the
 # row's offer, the verdict on a chosen checkout, and the set-up commands.
 bpr_add_executable(test_better_pull_review_author_worktree_core_tests author_worktree_tests.cpp)
@@ -2255,6 +2308,15 @@ bpr_enable_hardening(test_better_pull_review_feedback_fix_product_core_tests)
 bpr_enable_warnings(test_better_pull_review_feedback_fix_product_core_tests)
 bpr_add_network_isolated_test(NAME core_feedback_fix_product COMMAND test_better_pull_review_feedback_fix_product_core_tests)
 set_tests_properties(core_feedback_fix_product PROPERTIES PASS_REGULAR_EXPRESSION "feedback-fix-product-tests:pass")
+
+# [[BPR-2683]]. Whether Implement may be pressed, what a press does, and the
+# reason, the items in the way and the action when it may not be.
+bpr_add_executable(test_better_pull_review_feedback_implement_core_tests feedback_implement_tests.cpp)
+target_link_libraries(test_better_pull_review_feedback_implement_core_tests PRIVATE BetterPullReview::Core)
+bpr_enable_hardening(test_better_pull_review_feedback_implement_core_tests)
+bpr_enable_warnings(test_better_pull_review_feedback_implement_core_tests)
+bpr_add_network_isolated_test(NAME core_feedback_implement COMMAND test_better_pull_review_feedback_implement_core_tests)
+set_tests_properties(core_feedback_implement PROPERTIES PASS_REGULAR_EXPRESSION "feedback-implement-tests:pass")
 
 # [[BPR-2644]]. An Author document's tab (the tour's, Feedback's report) is
 # Author's: it leaves and comes back with the mode, where it stood.

@@ -36,6 +36,7 @@
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
 #include "bpr/core/feedback_fix_product.hpp"
+#include "bpr/core/feedback_implement.hpp"
 #include "bpr/core/feedback_items.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
@@ -166,8 +167,14 @@ namespace bpr::core {
 }
 
 namespace bpr::qt {
+	class author_source_notice_view;
+	class draft_state_chip;
+	class tour_line_pick_band;
 	class compose_review_sheet;
 	class report_page_find;
+	namespace detail {
+		class kept_scroll_place;
+	}
 	class replies_sheet;
 	class home_babysitting_section;
 	class prepared_answer_mark;
@@ -247,8 +254,15 @@ namespace bpr::qt {
 	using workbench_change_dispatch = std::function<void(core::navigate_diff_change_intent)>;
 
 	/// \brief Carries one already-decided receipt command out of presentation.
-	using workbench_receipt_dispatch      = std::function<void(core::file_receipt_command)>;
-	using workbench_review_draft_dispatch = std::function<void(core::review_draft_command)>;
+	using workbench_receipt_dispatch = std::function<void(core::file_receipt_command)>;
+	/// \brief [[BPR-2684]]. Asks the host for the review progress of the pull
+	/// request's file at this path: the file in front in its author's
+	/// worktree. The host answers by publishing that file's receipt, as it
+	/// publishes the selected file's; a path it has no file for is not answered.
+	/// An empty path says the worktree was left after an ask: the host
+	/// publishes the selected file's own receipt again.
+	using workbench_worktree_progress_dispatch = std::function<void(const std::string&)>;
+	using workbench_review_draft_dispatch      = std::function<void(core::review_draft_command)>;
 	/// [[BPR-0657]]. A card's Reply: the thread identity the next draft answers.
 	using workbench_review_reply_dispatch = std::function<void(const std::string&)>;
 	/// RFC-BPR-0127 ([[BPR-2158]]). A comment's state change asked from a
@@ -924,7 +938,10 @@ namespace bpr::qt {
 		void               set_change_dispatch(workbench_change_dispatch aChangeDispatch);
 		void               set_width_dispatch(workbench_drawer_width_dispatch aWidthDispatch);
 		void               set_receipt_dispatch(workbench_receipt_dispatch aReceiptDispatch);
-		void               set_review_draft_dispatch(
+		/// \brief [[BPR-2684]]. Where the window asks for a worktree file's
+		/// review progress (see `workbench_worktree_progress_dispatch`).
+		void set_worktree_progress_dispatch(workbench_worktree_progress_dispatch aDispatch);
+		void set_review_draft_dispatch(
 			workbench_review_draft_dispatch aDraftDispatch);
 		void set_review_submission_dispatch(review_submission_editor_dispatch aDispatch);
 		/// \brief [[BPR-1345]]. Where Start a review and Add review comment go:
@@ -1969,6 +1986,16 @@ namespace bpr::qt {
 		[[nodiscard]] auto feedback_without_agent_action() const noexcept -> QAction* { return FeedbackWithoutAgentAction; }
 		[[nodiscard]] auto feedback_iterate_button() const noexcept -> QPushButton* { return FeedbackIterateButton; }
 		[[nodiscard]] auto feedback_implement_button() const noexcept -> QPushButton* { return FeedbackImplementButton; }
+		/// \brief [[BPR-2683]]. Implement as the core decided it
+		/// (`core::decide_feedback_implement`), and the line that stands over
+		/// the foot's row whenever it may not be pressed: why and what to do,
+		/// the items in the way by name, and the one action that mends it
+		/// (go to the first of those items, or Fetch and Update). The owner,
+		/// 2026-12-18: "the implement button is disabled, not clickable. So
+		/// I'm stuck." A disabled Implement is never without that line.
+		[[nodiscard]] auto feedback_implement_shown() const noexcept -> const core::feedback_implement& { return FeedbackImplementShown; }
+		[[nodiscard]] auto feedback_implement_reason() const noexcept -> QLabel* { return FeedbackImplementWhy; }
+		[[nodiscard]] auto feedback_implement_reason_button() const noexcept -> QPushButton* { return FeedbackImplementGo; }
 		[[nodiscard]] auto feedback_stop_button() const noexcept -> QPushButton* { return FeedbackStopButton; }
 		[[nodiscard]] auto feedback_iterate_field() const noexcept -> QLineEdit* { return FeedbackIterateField; }
 		[[nodiscard]] auto feedback_iterate_about() const noexcept -> QLabel* { return FeedbackIterateAbout; }
@@ -2107,6 +2134,26 @@ namespace bpr::qt {
 		/// first (the Edit view's unsaved edits): true leaves now; false
 		/// stays, and the continuation runs once a chosen Save has written.
 		void set_leave_guard(std::function<bool(std::function<void()>)> aGuard);
+		/// \brief [[BPR-2674]]. What the window's Refresh does for a local
+		/// draft: its worktree and GitHub's branch are read again. While a
+		/// draft shows, Refresh is offered whether or not a pull request was
+		/// read from GitHub, and a press reaches this beside the pull
+		/// request's own refresh.
+		void set_local_refresh_dispatch(std::function<void()> aDispatch);
+		/// \brief [[BPR-2677]]. The notice over Author's diff, shown only
+		/// while the diff is not current, for courses.
+		[[nodiscard]] auto author_source_notice() const noexcept -> qt::author_source_notice_view* { return AuthorSource; }
+		/// \brief [[BPR-2679]]. The band that says a tour stop's lines are
+		/// being picked; null until the mode was first entered.
+		[[nodiscard]] auto tour_line_pick() const noexcept -> qt::tour_line_pick_band* { return TourLinePick; }
+		/// \brief [[BPR-2679]]. Where the code's selection is in the pull
+		/// request, as a place a tour stop can take; nothing when no line
+		/// that can take one is selected. The host knows; the window asks
+		/// while a stop's lines are picked.
+		void set_tour_line_pick_source(std::function<std::optional<core::tour_code_destination>()> aSelection);
+		/// \brief [[BPR-2679]]. The selection or the tab in front changed:
+		/// the picking band follows.
+		void refresh_tour_line_pick() { present_tour_line_pick(); }
 		/// \brief Asks the leave guard, when there is one: whether the window
 		/// may be left now; `aThen` leaves later, after a chosen Save.
 		[[nodiscard]] auto may_leave(std::function<void()> aThen = { }) -> bool;
@@ -3002,6 +3049,34 @@ namespace bpr::qt {
 		/// \brief [[BPR-2652]]. Offers Discuss in the switcher, or disables
 		/// its segment and key and says why; leaves a Discuss no longer offered.
 		void apply_discuss_offer();
+		/// \brief [[BPR-2684]]. How the title row names what the window
+		/// shows, as the core decides: a pull request on GitHub is never a
+		/// local draft, whatever worktree shows over it.
+		[[nodiscard]] auto title_identity() const -> core::title_identity;
+		/// \brief [[BPR-2684]]. The title row names the worktree's pull
+		/// request by the window's own read of it (`title_identity().Read`).
+		[[nodiscard]] auto titled_as_pull_request() const -> bool;
+		/// \brief [[BPR-2684]]. Whether per-file review progress is kept
+		/// where the window stands, as the core decides.
+		[[nodiscard]] auto progress_refusal() const -> core::progress_refusal;
+		/// \brief [[BPR-2684]]. The pull request's file at the path in front
+		/// in its author's worktree; none when it lists no such path.
+		[[nodiscard]] auto worktree_progress_file() const -> std::optional<core::workbench_file_id>;
+		/// \brief [[BPR-2684]]. Where the bar's Seen, Read and Accept stand
+		/// for the file in front, as the core decides.
+		[[nodiscard]] auto file_progress() const -> core::file_progress;
+		/// \brief [[BPR-2684]]. Shows or hides the bar's track, gives its
+		/// steps the receipt of the file in front or none, and asks the host
+		/// for a worktree file's receipt once per file.
+		void settle_file_progress();
+		/// \brief [[BPR-2684]]. Overview and Files for the draft shown: the
+		/// draft's own files, wearing the pull request's marks by path while
+		/// progress is kept.
+		void present_local_overview();
+		/// \brief [[BPR-2684]]. What follows the pull request the window has
+		/// read while a draft shows: its name in the title row, its files'
+		/// marks and the bar's track. Called when that read arrives or goes.
+		void apply_worktree_standing();
 		/// \brief [[BPR-2196]]. Author's left drawer, drawer tabs and bar, or the other modes'.
 		void apply_author_surface();
 		/// \brief [[BPR-2196]]. The case's handoff and checklist, from the core, to the parts.
@@ -3058,6 +3133,9 @@ namespace bpr::qt {
 		/// comparison. One place, so the three never disagree.
 		void               place_document_column();
 		[[nodiscard]] auto local_edit_shown() const -> bool;
+		/// \brief [[BPR-2672]]. Author's Edit view stands in the document
+		/// column: Edit is picked and no report or tour is in front of it.
+		[[nodiscard]] auto edit_view_in_front() const -> bool;
 		/// \brief The mode a local draft's code is read in when a person
 		/// asks for it now (`core::local_code_mode`).
 		[[nodiscard]] auto local_code_modality() const -> review_modality;
@@ -4096,6 +4174,12 @@ namespace bpr::qt {
 		report_page_find* FeedbackFind = nullptr;
 		void              present_feedback_undecided();
 		void              go_to_next_undecided();
+		/// [[BPR-2683]]. Scrolls the report to an item's card and puts the
+		/// keyboard on its disposition; false for an item with no card.
+		auto go_to_feedback_item(const std::string& aItem) -> bool;
+		/// [[BPR-2683]]. The item I am in, kept where it stands on the page
+		/// while the report's cards are rebuilt (`build_feedback_items`).
+		detail::kept_scroll_place* FeedbackPlace = nullptr;
 		/// \brief Who Find's key belongs to now (`core::decide_find_key`).
 		[[nodiscard]] auto find_key_owner() const -> core::find_key_owner;
 		/// [[BPR-2639]], [[BPR-2644]]. What the window keeps of an Author
@@ -4148,6 +4232,33 @@ namespace bpr::qt {
 		/// The centre's Edit page holder and the draft's notice row holder.
 		QWidget* LocalEditHolder   = nullptr;
 		QWidget* LocalNoticeHolder = nullptr;
+		/// [[BPR-2674]]. The window's Refresh for a local draft, and whether
+		/// the Refresh action is enabled for it alone (no pull request's
+		/// refresh is offered): the words it wore before are put back.
+		std::function<void()> LocalRefreshDispatch;
+		bool                  LocalRefreshLent = false;
+		QString               LocalRefreshToolTip;
+		QString               LocalRefreshStatusTip;
+		void                  apply_local_refresh_offer();
+		/// [[BPR-2677]]. The notice over Author's diff, shown only while
+		/// `core::decide_author_source` names one.
+		qt::author_source_notice_view* AuthorSource = nullptr;
+		/// [[BPR-2674]]. Whether the diff viewer shows the worktree's own
+		/// comparison (the file on disk on the right) rather than the draft's
+		/// captured one: `core::decide_author_diff`.
+		[[nodiscard]] auto local_disk_shown() const -> bool;
+		void               build_author_source();
+		void               present_author_source();
+		/// [[BPR-2679]]. The band over the code while a tour stop's new lines
+		/// are picked (`review_tour_editor::picking_lines`): which stop, what
+		/// to do, what is selected, Use these lines and Cancel, in
+		/// `core::plan_tour_line_pick`'s words. The host says where the
+		/// code's selection is in the pull request.
+		qt::tour_line_pick_band*                                    TourLinePick = nullptr;
+		std::function<std::optional<core::tour_code_destination>()> TourLinePickSource;
+		void                                                        build_tour_line_pick();
+		void                                                        present_tour_line_pick();
+		void                                                        use_tour_line_pick();
 		/// Home variant 1: the Open row, where Prepare Pull Request… stands.
 		QHBoxLayout*                                     HomePrepareSlot           = nullptr;
 		bool                                             LocalDraftShown           = false;
@@ -4358,6 +4469,9 @@ namespace bpr::qt {
 		bool                    FeedbackFixHostAvailable = false;
 		QString                 FeedbackFixHostWhy;
 		core::feedback_recovery FeedbackRecoveryShown;
+		/// [[BPR-2677]]. Fetch and Update is the recovery's step and can run in
+		/// this worktree, whether or not something else is running now.
+		bool FeedbackUpdatePossible = false;
 		/// Fetch and Update in the report's head, what its last press came
 		/// to, and the run's result above its changes.
 		QPushButton* FeedbackUpdateButton  = nullptr;
@@ -4449,11 +4563,17 @@ namespace bpr::qt {
 		void                                          redraft_feedback_replies(const std::vector<std::string>& aSelected);
 		std::vector<std::string>                      FeedbackReviewsAnswered;
 		// RFC-BPR-0145 ([[BPR-2571]]). The stages and their decisions.
-		QLabel*                  FeedbackStages             = nullptr;
-		QToolButton*             FeedbackAddressButton      = nullptr;
-		QAction*                 FeedbackWithoutAgentAction = nullptr;
-		QPushButton*             FeedbackIterateButton      = nullptr;
-		QPushButton*             FeedbackImplementButton    = nullptr;
+		QLabel*      FeedbackStages             = nullptr;
+		QToolButton* FeedbackAddressButton      = nullptr;
+		QAction*     FeedbackWithoutAgentAction = nullptr;
+		QPushButton* FeedbackIterateButton      = nullptr;
+		QPushButton* FeedbackImplementButton    = nullptr;
+		/// [[BPR-2683]]. Implement as decided, its reason line and the line's action.
+		core::feedback_implement FeedbackImplementShown;
+		QWidget*                 FeedbackImplementWhyRow = nullptr;
+		QLabel*                  FeedbackImplementWhy    = nullptr;
+		QPushButton*             FeedbackImplementGo     = nullptr;
+		void                     present_feedback_implement();
 		QPushButton*             FeedbackStopButton         = nullptr;
 		QWidget*                 FeedbackIterateRow         = nullptr;
 		QLineEdit*               FeedbackIterateField       = nullptr;
@@ -4525,7 +4645,7 @@ namespace bpr::qt {
 		/// [[BPR-1852]]. The accepted pull request is an open draft, as the
 		/// title row's chip shows it; its chip and the menu's draft-state action.
 		bool                                          IdentityDraft        = false;
-		QWidget*                                      StripDraftChip       = nullptr;
+		draft_state_chip*                             StripDraftChip       = nullptr;
 		QAction*                                      StripDraftChipAction = nullptr;
 		QAction*                                      DraftStateAction     = nullptr;
 		std::optional<core::draft_state_change>       DraftStateOffer;
@@ -4564,16 +4684,18 @@ namespace bpr::qt {
 		QColor                                    GoToLineRightFill;
 		QColor                                    GoToLineInk;
 		std::array<QAction*, 3>                   SourceFindActions{ };
-		std::array<QAction*, 3>                   SourceFilesActions{ };
-		source_search_panel*                      SearchPanel    = nullptr;
-		QTabWidget*                               FileSearchTabs = nullptr;
-		std::function<void(source_find_gesture)>  PrSearchDispatch;
-		bool                                      SearchWasCollapsed = false;
-		int                                       SearchPreviousTab  = 0;
-		void                                      update_source_find_actions();
-		std::optional<core::code_font_settings>   CodeZoom;
-		void                                      dispatch_code_zoom(core::code_zoom_step aStep);
-		void                                      apply_code_zoom();
+		/// [[BPR-2672]]. View > Find > Find and Replace: the Edit view's file.
+		QAction*                                 SourceReplaceAction = nullptr;
+		std::array<QAction*, 3>                  SourceFilesActions{ };
+		source_search_panel*                     SearchPanel    = nullptr;
+		QTabWidget*                              FileSearchTabs = nullptr;
+		std::function<void(source_find_gesture)> PrSearchDispatch;
+		bool                                     SearchWasCollapsed = false;
+		int                                      SearchPreviousTab  = 0;
+		void                                     update_source_find_actions();
+		std::optional<core::code_font_settings>  CodeZoom;
+		void                                     dispatch_code_zoom(core::code_zoom_step aStep);
+		void                                     apply_code_zoom();
 		/// The text zoom's sink, the accepted interface record, and the pill
 		/// that reports a step over the text it scaled.
 		std::function<void(core::zoom_step)>  TextZoomDispatch;
@@ -5352,19 +5474,41 @@ namespace bpr::qt {
 		std::optional<core::workbench_navigation_cursor>      Cursor;
 		std::optional<application::workbench_request_context> LastWorkbenchContext;
 		/// Visual scope during a same-session observation gap; never a selection.
-		std::optional<core::file_identity>                         RefreshConversationAnchor;
-		std::optional<application::workbench_request_context>      RefreshConversationContext;
-		QTimer*                                                    ConversationAnchorTimer = nullptr;
-		std::optional<application::workbench_host_failure>         Failure;
+		std::optional<core::file_identity>                    RefreshConversationAnchor;
+		std::optional<application::workbench_request_context> RefreshConversationContext;
+		QTimer*                                               ConversationAnchorTimer = nullptr;
+		std::optional<application::workbench_host_failure>    Failure;
+		/// [[BPR-2684]]. The receipt of the file in front: what the bar's
+		/// track, the receipt menu and Accept's key read. On a pull request's
+		/// own surface it is `HeldReceipt`; in its author's worktree it is
+		/// `HeldReceipt` only while that is the receipt of the pull request's
+		/// file at the path in front (`settle_file_progress`).
 		std::optional<application::file_receipt_action_projection> Receipt;
-		std::optional<application::receipt_failure_publication>    ReceiptFailure;
-		bool                                                       LedgerUnavailable          = false;
-		bool                                                       SavedLayoutUnavailable     = false;
-		bool                                                       AgentWorkspacesUnavailable = false;
-		QString                                                    AgentWorkspacesReason;
-		bool                                                       HasCommands           = false;
-		bool                                                       ApplyingLayout        = false;
-		bool                                                       ApplyingFileSelection = false;
+		/// [[BPR-2684]]. The receipt the host last published, whichever file
+		/// it is of.
+		std::optional<application::file_receipt_action_projection> HeldReceipt;
+		workbench_worktree_progress_dispatch                       WorktreeProgressDispatch;
+		/// [[BPR-2684]]. The worktree path whose receipt was last asked for.
+		std::optional<std::string> ProgressAskedFor;
+		/// [[BPR-2684]]. How often that path was asked for, and whether
+		/// another file's receipt has replaced the one asked for since.
+		int  ProgressAsks     = 0;
+		bool ProgressAskAgain = false;
+		/// [[BPR-2684]]. Whether this showing of the worktree asked for any:
+		/// leaving it then asks for the selected file's receipt back.
+		bool WorktreeProgressAsked = false;
+		/// [[BPR-2684]]. Why the track rests in a worktree; empty while live.
+		QString ProgressWhy;
+		/// [[BPR-2684]]. The identity the title row last showed for a draft.
+		core::title_identity                                    TitleIdentityApplied;
+		std::optional<application::receipt_failure_publication> ReceiptFailure;
+		bool                                                    LedgerUnavailable          = false;
+		bool                                                    SavedLayoutUnavailable     = false;
+		bool                                                    AgentWorkspacesUnavailable = false;
+		QString                                                 AgentWorkspacesReason;
+		bool                                                    HasCommands           = false;
+		bool                                                    ApplyingLayout        = false;
+		bool                                                    ApplyingFileSelection = false;
 		/// The draft's own rows are being applied; a pull request's are kept aside.
 		bool ApplyingLocalRows = false;
 		/// [[BPR-2180]]. The read lane's account of the first read, as published.

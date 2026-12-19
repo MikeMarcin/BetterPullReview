@@ -14,6 +14,7 @@
 #include "bpr/core/agent_grant.hpp"
 #include "bpr/core/agent_run_policy.hpp"
 #include "bpr/core/agent_steering.hpp"
+#include "bpr/core/author_mode.hpp"
 #include "bpr/core/babysitting.hpp"
 #include "bpr/core/feedback_evaluation_record.hpp"
 #include "bpr/core/feedback_items.hpp"
@@ -113,8 +114,11 @@ namespace bpr::application {
 		/// `OWNER/NAME`.
 		std::string  Repository;
 		std::string  Branch;
-		std::int64_t Updated                                        = 0;
-		auto         operator<=>(const local_draft_home_row&) const = default;
+		std::int64_t Updated = 0;
+		/// [[BPR-2691]]. What the row says the draft is: Local, or its pull
+		/// request on GitHub.
+		core::preparation_row Shown;
+		auto                  operator<=>(const local_draft_home_row&) const = default;
 	};
 	struct local_draft_mark
 	{
@@ -606,6 +610,13 @@ namespace bpr::application {
 		/// \brief Observes the worktree again and records a successor
 		/// candidate with the included files when anything differs.
 		void refresh();
+		/// \brief [[BPR-2674]]. The author's own Git read the worktree again
+		/// and found its branch at `aHead`. A head the latest capture is not
+		/// at is read here, once per head, and `core::decide_candidate_follow`
+		/// says what the read does: a pull request's worktree is captured as a
+		/// successor without a press, and anything else offers Refresh. Does
+		/// nothing while a question is with an agent; ask again when it ends.
+		void follow(const std::optional<core::git_commit_oid>& aHead);
 		/// \brief Shows an earlier or later candidate; it stays as captured.
 		void show_candidate(std::uint64_t aOrdinal);
 		void open_file(std::string aPath);

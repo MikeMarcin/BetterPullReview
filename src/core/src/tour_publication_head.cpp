@@ -2,6 +2,7 @@
 
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/review_tour_update.hpp"
+#include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 
 #include <algorithm>
@@ -82,8 +83,18 @@ namespace bpr::core {
 		head.Steps = 0U;
 		if (aDraft->Remote) {
 			head.Changes = tour_unpublished_changes(*aDraft);
-			head.State   = head.Changes == 0U ? state::published : state::published_changed;
-			head.Actions = head.Changes == 0U ? std::vector{ action::on_github } : std::vector{ action::update, action::on_github };
+			// [[BPR-2676]]. A published tour that has something to send, or
+			// whose pull request moved under stops the author must decide,
+			// says what keeps its update back and names the stops. Before, a
+			// moved tour read "Published" with only On GitHub, and the way to
+			// update it was nowhere. A tour with nothing to send and nothing
+			// to decide is Published, whatever else its stops lack.
+			const auto moved     = plan_tour_head_update(*aDraft);
+			const auto pending   = head.Changes != 0U || (moved.Moved && (moved.Deciding != 0U || moved.Following != 0U || moved.Uncompared != 0U));
+			head.Why             = pending ? decide_tour_publish_blockers(*aDraft).Summary : std::string{ };
+			head.PublishDisabled = !head.Why.empty();
+			head.State           = pending ? state::published_changed : state::published;
+			head.Actions         = pending ? std::vector{ action::update, action::on_github } : std::vector{ action::on_github };
 			return head;
 		}
 		head.Missing         = !aDraft->Conflicts.empty() || aDraft->RemoteStale ? tour_head_missing::conflict

@@ -13,11 +13,13 @@
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_workbench.hpp"
 #include "bpr/application/window_review_restoration_ports.hpp"
+#include "bpr/core/author_source.hpp"
 #include "bpr/core/local_changes.hpp"
 #include "bpr/core/local_draft.hpp"
 #include "bpr/core/local_draft_publication.hpp"
 #include "bpr/core/local_presentation.hpp"
 #include "bpr/qt/agent_feature.hpp"
+#include "bpr/qt/author_source_notice_view.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/document_tab_strip.hpp"
 #include "bpr/qt/files_tree.hpp"
@@ -306,12 +308,14 @@ namespace {
 		expect(window.current_modality() == qt::review_modality::author, "Author shows");
 
 		const auto said = visible_words(*parts->workflow_page());
-		expect(workflow->headline()->text() == QStringLiteral("Draft pull request #41"), "the headline names the pull request by number: " + workflow->headline()->text().toStdString());
+		// [[BPR-2691]]. Opened into its worktree from GitHub and not read: not
+		// guessed to be a draft.
+		expect(workflow->headline()->text() == QStringLiteral("Revising my pull request #41"), "the headline names the pull request by number: " + workflow->headline()->text().toStdString());
 		expect(workflow->row_text("branch").isEmpty() && workflow->row_text("create").isEmpty(), "an associated draft is offered no publish steps");
 		for (const auto* const refused : { "Not on GitHub", "Create draft pull request", "Check GitHub", "Check Again", "What is sent", "git push", "cannot create pull requests" }) {
 			expect(!said.contains(QString::fromLatin1(refused)), std::string{ "the Workflow drawer does not say \"" } + refused + "\": " + said.toStdString());
 		}
-		expect(said.contains(QStringLiteral("The draft pull request is on GitHub")) && said.contains(QStringLiteral("Your commits are on GitHub")),
+		expect(said.contains(QStringLiteral("The pull request is on GitHub")) && !said.contains(QStringLiteral("draft pull request")) && said.contains(QStringLiteral("Your commits are on GitHub")),
 			   "the checklist's on-GitHub row and the push row: " + said.toStdString());
 
 		// The corner of the Changes tab: no status line, Check Again or command.
@@ -1026,6 +1030,154 @@ namespace {
 		QApplication::processEvents();
 		expect(local_tabs().empty(), "the draft's file tab leaves with the draft");
 	}
+
+	/// [[BPR-2674]], [[BPR-2677]]. The owner, 2026-12-18: "I am currently
+	/// looking at the diff of a file and it doesn't match what's on GitHub. It
+	/// matches an earlier commit and refreshing doesn't seem to update what
+	/// I'm seeing in the app." [[BPR-2674]] stood a line over every diff that
+	/// named both sides by commit; the owner accepted what it flagged and
+	/// rejected the line ("This is garbage ux"). A diff that is current wears
+	/// nothing. One that is behind its branch, or whose branch lacks GitHub's
+	/// commits, wears one row between the tabs and the code: a sentence with
+	/// no commit in it, the commits as its tooltip, and one push button. In a
+	/// pull request's worktree Files shows the file on disk, and the window's
+	/// Refresh is the draft's own while one shows.
+	void the_diff_says_when_it_is_not_current()
+	{
+		auto window = qt::workbench_window{ };
+		window.resize(1600, 900);
+		window.show();
+		QApplication::processEvents();
+		auto refreshes = 0;
+		window.set_local_refresh_dispatch([&refreshes] { ++refreshes; });
+		auto* const refresh = window.findChild<QAction*>(QStringLiteral("refreshPullRequestAction"));
+		expect(refresh != nullptr, "the window has its Refresh action");
+		const auto before = refresh->isEnabled();
+
+		auto projected = draft_projection();
+		projected.Draft->Candidates.back().Changes.push_back({ .Path = "src/first.cpp" });
+		projected.File        = application::local_draft_file_view{ .Path = "src/first.cpp" };
+		projected.Head        = commit_oid('a');
+		auto local            = worktree_changes(core::local_push_state::up_to_date);
+		local.Status.Head     = commit_oid('a');
+		local.Hosted.Tip      = commit_oid('a');
+		local.Hosted.TipKnown = true;
+		window.show_local_draft(QStringLiteral("Search ranking"));
+		window.present_local_draft(projected);
+		window.present_local_changes(local);
+		window.choose_modality(qt::review_modality::author);
+		window.file_search_tabs()->setCurrentIndex(0);
+		QApplication::processEvents();
+
+		// Everything agrees: nothing stands over the diff.
+		auto* const notice = window.author_source_notice();
+		expect(notice != nullptr && window.document_column()->isAncestorOf(notice), "the notice belongs to the document column");
+		expect(notice->isHidden() && !notice->isVisibleTo(&window) && notice->text().isEmpty() && notice->offer_button()->isHidden(), "a diff that is current wears no notice: " + notice->text().toStdString());
+		expect(notice->source().View == core::author_source_view::captured && !notice->source().attention(), "and the core asked for none");
+		const auto codeTop = window.comparison_surface()->mapTo(&window, QPoint{ 0, 0 }).y();
+
+		// The window's Refresh is the draft's own, with no pull request read.
+		expect(refresh->isEnabled(), "Refresh is offered on a local draft");
+		refresh->trigger();
+		expect(refreshes == 1, "and reads the worktree: " + std::to_string(refreshes));
+
+		// A commit made since: the diff is behind, in one row, with Refresh.
+		local.Status.Head        = commit_oid('d');
+		local.Hosted.Tip         = commit_oid('d');
+		projected.Head           = commit_oid('d');
+		projected.RefreshOffered = true;
+		window.present_local_draft(projected);
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::capture_behind, "a diff behind its branch wears the notice");
+		expect(notice->text() == QStringLiteral("This diff is behind your branch.") && notice->words()->text() == notice->text() && notice->words()->font().bold(),
+			   "card C's headline, in bold: " + notice->text().toStdString());
+		expect(notice->line() == QStringLiteral("This diff shows your branch at aaaaaaa. It is now at ddddddd.") && notice->line_label()->text() == notice->line() && notice->line_label()->isVisibleTo(&window)
+				   && !notice->line_label()->font().bold() && notice->toolTip().isEmpty(),
+			   "card C's second line under it, on the face and not a tooltip: " + notice->line().toStdString());
+		expect(notice->line_label()->palette().color(QPalette::WindowText) != notice->words()->palette().color(QPalette::WindowText)
+				   && notice->line_label()->mapTo(notice, QPoint{ 0, 0 }).y() > notice->words()->mapTo(notice, QPoint{ 0, 0 }).y(),
+			   "in the secondary ink, below the headline");
+		expect(notice->accessibleDescription() == notice->text() + QLatin1Char{ ' ' } + notice->line(), "and read after the headline");
+		expect(!notice->mark()->pixmap().isNull() && notice->mark()->isVisibleTo(&window), "the warning mark stands before the words");
+		auto* const offer = notice->offer_button();
+		expect(offer->isVisibleTo(&window) && offer->text() == QStringLiteral("Refresh") && offer->isEnabled() && offer->isDefault() && !offer->isFlat(), "with Refresh as its one push button, the default");
+		expect(notice->findChildren<QAbstractButton*>().size() == 1, "and no other control");
+		// Between the tabs and the code, as wide as the code.
+		const auto top = notice->mapTo(&window, QPoint{ 0, 0 }).y();
+		expect(top >= window.document_tabs()->mapTo(&window, QPoint{ 0, 0 }).y() + window.document_tabs()->height()
+				   && top + notice->height() <= window.comparison_surface()->mapTo(&window, QPoint{ 0, 0 }).y() && notice->width() == window.comparison_surface()->width(),
+			   "the row stands between the document tabs and the code");
+		// The warning's ground, not the window's.
+		expect(notice->grab().toImage().pixelColor(3, 3) != window.palette().color(QPalette::Window), "on the warning's ground");
+		expect(notice->words()->wordWrap() && notice->words()->sizePolicy().hasHeightForWidth() && notice->words()->heightForWidth(60) > notice->words()->heightForWidth(600)
+				   && notice->line_label()->wordWrap() && notice->line_label()->heightForWidth(60) > notice->line_label()->heightForWidth(600),
+			   "both lines wrap in a narrow column, and the row grows with them");
+		whole_controls(*notice, "the diff notice");
+		offer->click();
+		expect(refreshes == 2, "which reads the worktree");
+
+		// While the read runs the button stays where it is, and waits.
+		projected.Busy = true;
+		window.present_local_draft(projected);
+		QApplication::processEvents();
+		expect(notice->isVisibleTo(&window) && offer->isVisibleTo(&window) && !offer->isEnabled(), "while a read runs the notice keeps its button, which cannot be pressed");
+		projected.Busy = false;
+		window.present_local_draft(projected);
+		QApplication::processEvents();
+		expect(offer->isEnabled(), "and can again once it ends");
+
+		// The Edit view shows the file on disk: nothing is said of the diff there.
+		window.review_view_picker()->segment(qt::review_view::edit)->click();
+		QApplication::processEvents();
+		expect(window.review_view_picker()->view() == qt::review_view::edit && notice->isHidden(), "over the Edit view a diff behind its branch is not said");
+		window.review_view_picker()->segment(qt::review_view::two_panes)->click();
+		QApplication::processEvents();
+		expect(notice->isVisibleTo(&window), "and is said again over the diff");
+
+		// An unpublished draft's Files keeps its capture even with the file read from disk.
+		auto disk       = application::local_changes_file{ .Comparison = core::local_comparison::whole_pull_request, .Path = "src/first.cpp" };
+		disk.LeftCommit = commit_oid('c');
+		local.File      = disk;
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(notice->source().View == core::author_source_view::captured, "a local draft's Files shows its capture");
+
+		// A pull request's worktree compares itself: the file on disk, and
+		// nothing to say of it.
+		projected.Draft->Association = core::local_draft_association{ .Host = "ghe.example.test", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		window.present_local_draft(projected);
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(notice->source().View == core::author_source_view::whole_pull_request && notice->source().OnDisk && !notice->source().attention(),
+			   "in a pull request's worktree Files shows the file on disk: " + std::string{ core::stable_name(notice->source().View) });
+		expect(notice->isHidden() && notice->text().isEmpty() && window.comparison_surface()->mapTo(&window, QPoint{ 0, 0 }).y() == codeTop,
+			   "and the notice is gone, the code back where it was: " + notice->text().toStdString());
+
+		// GitHub's head is ahead: said whatever is shown, and over Edit too.
+		local.Hosted.Tip      = commit_oid('e');
+		local.Hosted.TipKnown = true;
+		local.Hosted.Behind   = 3U;
+		window.present_local_changes(local);
+		QApplication::processEvents();
+		expect(notice->isVisibleTo(&window) && notice->source().Notice == core::author_source_notice::github_ahead && notice->text() == QStringLiteral("GitHub has commits your branch does not."),
+			   "GitHub ahead of the branch is said in card C's headline: " + notice->text().toStdString());
+		expect(notice->line() == QStringLiteral("Your branch is at ddddddd. GitHub's is at eeeeeee."), "its commits on the second line: " + notice->line().toStdString());
+		// No worktree host is composed here, so Fetch and Update cannot run:
+		// the notice offers nothing it could not do.
+		expect(offer->isHidden() && notice->source().Offer == core::author_source_offer::none, "where Fetch and Update cannot run the notice has no button");
+		window.review_view_picker()->segment(qt::review_view::edit)->click();
+		QApplication::processEvents();
+		expect(notice->isVisibleTo(&window), "GitHub ahead is said over the Edit view too");
+		window.review_view_picker()->segment(qt::review_view::two_panes)->click();
+		QApplication::processEvents();
+
+		// Leaving the draft gives Refresh back as it was.
+		window.leave_local_draft();
+		QApplication::processEvents();
+		expect(refresh->isEnabled() == before && notice->isHidden() && notice->text().isEmpty(), "outside a draft Refresh is the pull request's again, and the notice is gone");
+		std::cout << "source-notice:pass\n";
+	}
 } // namespace
 
 auto main(int argc, char** argv) -> int
@@ -1034,6 +1186,13 @@ auto main(int argc, char** argv) -> int
 	if (argc > 1 && std::string_view{ argv[1] } == "--publish-steps") {
 		// The publish steps alone, for a run in the platform's own style.
 		the_publish_steps_are_one_checklist();
+		std::cout << "local-draft-window:pass\n";
+		return EXIT_SUCCESS;
+	}
+	if (argc > 1 && std::string_view{ argv[1] } == "--source-notice") {
+		// [[BPR-2677]]. The notice alone, for a run in the platform's own
+		// style: its push button is the platform's.
+		the_diff_says_when_it_is_not_current();
 		std::cout << "local-draft-window:pass\n";
 		return EXIT_SUCCESS;
 	}
@@ -1048,6 +1207,7 @@ auto main(int argc, char** argv) -> int
 	fix_is_absent_without_its_dispatch();
 	the_update_row_is_in_author();
 	a_drafts_file_is_a_tab_and_author_keeps_files_and_search();
+	the_diff_says_when_it_is_not_current();
 	std::cout << "local-draft-window:pass\n";
 	return EXIT_SUCCESS;
 }

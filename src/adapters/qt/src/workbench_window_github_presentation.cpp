@@ -190,7 +190,13 @@ namespace bpr::qt {
 			if (!SessionPanel->apply_command(command)) {
 				apply_github_content_command(command);
 			}
+			// [[BPR-2674]]. The pull request's refresh was just said again:
+			// what a local draft was lent of it is settled anew below.
+			if (command.Id == core::github_command_id::refresh_pull_request) {
+				LocalRefreshLent = false;
+			}
 		}
+		apply_local_refresh_offer();
 		// [[BPR-0771]]. A command can change without a status: a card must not
 		// go on offering a Connect the core has just refused.
 		if (!aTransition.Commands.empty()) {
@@ -411,6 +417,8 @@ namespace bpr::qt {
 		}
 		// [[BPR-2652]]. A local draft's Discuss waits for this conversation.
 		apply_discuss_offer();
+		// [[BPR-2684]]. And a worktree's name, marks and track for this read.
+		apply_worktree_standing();
 		update_pull_request_queue_actions();
 		// [[BPR-0651]]. A pull request chosen from the repositories tree
 		// opens on its overview, as the design says it does.
@@ -1089,6 +1097,8 @@ namespace bpr::qt {
 		}
 		// [[BPR-2652]]. A local draft's Discuss had this conversation.
 		apply_discuss_offer();
+		// [[BPR-2684]]. And a worktree had its name, marks and track from it.
+		apply_worktree_standing();
 	}
 
 	void workbench_window::publish(

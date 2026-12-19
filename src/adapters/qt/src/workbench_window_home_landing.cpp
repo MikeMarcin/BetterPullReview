@@ -1,4 +1,5 @@
 #include "bpr/core/account_setup.hpp"
+#include "bpr/core/author_mode.hpp"
 #include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/file_progress_mark.hpp"
 #include "bpr/core/home_filter.hpp"
@@ -9,6 +10,7 @@
 #include "bpr/qt/dif_runtime.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/discuss_quick_filters_editor.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/feedback_label_settings.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -23,6 +25,7 @@
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/progress_mark.hpp"
 #include "bpr/qt/review_tour_editor.hpp"
+#include "bpr/qt/suggestion_editor.hpp"
 #include "bpr/qt/text_zoom.hpp"
 #include "bpr/qt/type_preview.hpp"
 #include "bpr/qt/workbench_window.hpp"
@@ -231,6 +234,9 @@ namespace bpr::qt {
 			return review_modality::review;
 		case application::review_open_modality::last_used:
 			return LastUsedModality.value_or(review_modality::overview);
+		case application::review_open_modality::author:
+			// [[BPR-2689]]. Overview until the pull request is known to be
+			// the viewer's; `set_pull_request_author_case` then enters Author.
 		case application::review_open_modality::overview:
 			break;
 		}
@@ -343,6 +349,8 @@ namespace bpr::qt {
 	{
 		if (Behaviour.MarkRead != application::review_mark_read_behaviour::when_fully_seen
 			|| (TourEditor != nullptr && TourEditor->isVisible())
+			// [[BPR-2684]]. A worktree's comparison is not the pull request's.
+			|| LocalDraftShown
 			|| !ReceiptDispatch || !Receipt.has_value() || ComparisonSurface == nullptr
 			|| ComparisonSurface->current_result() == nullptr) {
 			return;
@@ -815,13 +823,18 @@ namespace bpr::qt {
 		HomeDraftsList->clear();
 		const auto text = [](const std::string& aText) { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); };
 		for (const auto& row : DraftHome.InPreparation) {
-			// X03: the rows say Local draft; Draft alone is GitHub's.
-			auto* const item = new QListWidgetItem{ QStringLiteral("%1  —  %2, %3  ·  Local draft").arg(text(row.Title), text(row.Repository), text(row.Branch)), HomeDraftsList };
+			// X03, [[BPR-2691]]: only a draft with no pull request says Local,
+			// in its chip; one on GitHub is named as its pull request. The
+			// core says which (`decide_preparation_row`).
+			const auto& shown = row.Shown;
+			auto* const item  = new QListWidgetItem{ QStringLiteral("%1  —  %2, %3  ·  %4").arg(text(row.Title), text(row.Repository), text(row.Branch), text(shown.Description)), HomeDraftsList };
 			item->setData(Qt::UserRole + 10, text(row.Title));
 			item->setData(Qt::UserRole + 11, text(row.Repository));
 			item->setData(Qt::UserRole + 12, text(row.Branch));
 			item->setData(Qt::UserRole + 13, home_draft_age(row.Updated));
-			item->setToolTip(QStringLiteral("Local draft of %1 into %2").arg(text(row.Branch), text(row.Repository)));
+			item->setData(Qt::UserRole + 14, shown.Chip == core::title_chip::local);
+			item->setData(Qt::UserRole + 15, text(shown.Words));
+			item->setToolTip(QStringLiteral("%1: %2 into %3").arg(text(shown.Description), text(row.Branch), text(row.Repository)));
 			item->setSizeHint(QSize{ 0, 26 });
 		}
 		// One 26 px line each; past five the group scrolls rather than push Home down.
@@ -889,7 +902,7 @@ namespace bpr::qt {
 		if (HomeFilterAction == nullptr || SourceFindActions[0] == nullptr) {
 			return;
 		}
-		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown(), !aHome && FeedbackReportShown);
+		const auto owner = core::decide_find_key(aHome, !aHome && DiscussFindAction != nullptr && discuss_surface_shown(), !aHome && FeedbackReportShown, !aHome && edit_view_in_front());
 		for (auto* const action : { static_cast<QAction*>(HomeFilterAction), SourceFindActions[0], DiscussFindAction }) {
 			if (action != nullptr) {
 				action->setShortcuts({ });
@@ -904,7 +917,9 @@ namespace bpr::qt {
 			break;
 		// [[BPR-2643]]. View > Find is the report's while its page stands:
 		// the same action holds the key and finds in the page in front.
+		// [[BPR-2672]]. And the Edit view's file's while that view stands.
 		case core::find_key_owner::report:
+		case core::find_key_owner::editor:
 		case core::find_key_owner::source:
 			SourceFindActions[0]->setShortcuts(shortcut_keys(shortcut_command::find));
 			break;
@@ -914,7 +929,8 @@ namespace bpr::qt {
 	auto workbench_window::find_key_owner() const -> core::find_key_owner
 	{
 		const auto home = showing_home();
-		return core::decide_find_key(home, !home && DiscussFindAction != nullptr && discuss_surface_shown(), !home && FeedbackReportShown && FeedbackFind != nullptr);
+		return core::decide_find_key(home, !home && DiscussFindAction != nullptr && discuss_surface_shown(), !home && FeedbackReportShown && FeedbackFind != nullptr,
+									 !home && LocalDraft != nullptr && edit_view_in_front());
 	}
 
 	auto workbench_window::showing_home() const -> bool
@@ -1432,13 +1448,15 @@ namespace bpr::qt {
 		const auto margins = IdentityLabel->contentsMargins();
 		const auto room    = std::max(strip_identity_budget() - margins.left() - margins.right(), 0);
 		auto       text    = QString{ };
-		if (LocalDraftShown && !showing_home()) {
-			// [[BPR-1157]]. A local draft is named by its title and badged as
-			// local: no repository, number or account.
-			const auto badge = QStringLiteral("  ·  Local draft");
-			text             = metrics.elidedText(LocalPageTitle, Qt::ElideRight, std::max(room - metrics.horizontalAdvance(badge), identity_fragment_width)) + badge;
+		if (LocalDraftShown && !showing_home() && !titled_as_pull_request()) {
+			// [[BPR-1157]]. A local draft is named by its title.
+			// [[BPR-2684]]. That it is local is the chip beside it, which the
+			// core decides (`title_identity`), not words trailing the title;
+			// a pull request's worktree whose pull request the window has
+			// read is named below, exactly as that pull request is.
+			text = metrics.elidedText(LocalPageTitle, Qt::ElideRight, std::max(room, identity_fragment_width));
 			IdentityLabel->setText(text);
-			IdentityLabel->setToolTip(LocalPageTitle + badge);
+			IdentityLabel->setToolTip(LocalPageTitle);
 			return;
 		}
 		// [[BPR-1842]]. While nothing is accepted, the name GitHub's first
@@ -1499,13 +1517,13 @@ namespace bpr::qt {
 		}
 		const auto  margins = IdentityLabel->contentsMargins().left() + IdentityLabel->contentsMargins().right();
 		const auto& metrics = IdentityLabel->fontMetrics();
-		if (LocalDraftShown && !showing_home()) {
-			const auto badge = metrics.horizontalAdvance(QStringLiteral("  ·  Local draft"));
+		if (LocalDraftShown && !showing_home() && !titled_as_pull_request()) {
+			// [[BPR-2684]]. The title alone: the chip is its own item of the row.
 			const auto title = metrics.horizontalAdvance(LocalPageTitle);
 			return {
-				.Whole  = title + badge + margins,
-				.Shared = std::min(title, identity_title_share) + badge + margins,
-				.Titled = std::min(title, identity_title_minimum) + badge + margins,
+				.Whole  = title + margins,
+				.Shared = std::min(title, identity_title_share) + margins,
+				.Titled = std::min(title, identity_title_minimum) + margins,
 			};
 		}
 		const auto  loading = IdentityText.isEmpty() && LoadingIdentity.has_value();
@@ -1642,7 +1660,31 @@ namespace bpr::qt {
 		// [[BPR-2643]]. While Feedback's report stands, Find and its Next and
 		// Previous are the page's: there is always a page to find in, and a
 		// match to step to once its bar holds a query that found one.
-		if (find_key_owner() == core::find_key_owner::report) {
+		// [[BPR-2672]]. Find and Replace is the Edit view's alone: there it
+		// opens the file's Find with its replace row; anywhere else nothing
+		// can be replaced, and the item says so.
+		const auto owner = find_key_owner();
+		if (SourceReplaceAction != nullptr) {
+			const auto editable = owner == core::find_key_owner::editor && LocalDraft->edit_file_open() && !LocalDraft->editor()->read_only();
+			describe_action(SourceReplaceAction, editable && QApplication::activeModalWidget() == nullptr, tr("Find and replace in the file you are editing"),
+							owner == core::find_key_owner::editor ? tr("This file cannot be edited") : tr("Open a file in Author's Edit view to replace in it"));
+		}
+		// While the Edit view stands, Find and its Next and Previous are the
+		// file's: a match to step to once a query is held, shown or not.
+		if (owner == core::find_key_owner::editor) {
+			const auto* const find  = LocalDraft->edit_find();
+			const auto        found = core::project_source_find_commands({ .Reader   = true,
+																		   .Material = LocalDraft->edit_file_open(),
+																		   .Modal    = QApplication::activeModalWidget() != nullptr,
+																		   .Query    = find->has_query(),
+																		   .Hits     = !find->shown() || find->match_count() != 0U });
+			for (std::size_t index = 0; index < SourceFindActions.size(); ++index) {
+				describe_action(SourceFindActions[index], found[index], index == 0U ? tr("Find in the file you are editing") : tr("Go to the next or previous match in the file"),
+								index == 0U ? tr("Open a file in the Edit view to find in it") : tr("Find something in the file first"));
+			}
+			return;
+		}
+		if (owner == core::find_key_owner::report) {
 			const auto found = core::project_source_find_commands({ .Reader   = true,
 																	.Material = true,
 																	.Modal    = QApplication::activeModalWidget() != nullptr,

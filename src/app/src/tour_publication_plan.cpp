@@ -1,6 +1,7 @@
 #include "tour_publication_plan.hpp"
 #include "bpr/core/review_tour_destination.hpp"
 #include "bpr/core/review_tour_markdown.hpp"
+#include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_references.hpp"
 #include "review_comment_permalink.hpp"
 #include <algorithm>
@@ -177,8 +178,12 @@ namespace bpr::app {
 		const auto readiness = draft.Remote ? core::assess_tour_update(draft, decisions, compatibility, aQualified ? core::tour_operation_support::supported : core::tour_operation_support::unknown, aOptions.Mixed) : core::assess_tour_publication(draft, decisions, compatibility, aOptions.Mixed);
 		result.Readiness     = readiness;
 		if (readiness != core::tour_publication_readiness::single_review && readiness != core::tour_publication_readiness::compatibility_comments && readiness != core::tour_publication_readiness::mixed_comments) {
-			result.Status = readiness == core::tour_publication_readiness::incomplete ? "Complete every stop with an exact available source before publishing." : readiness == core::tour_publication_readiness::compatibility_choice ? "Repair incompatible destinations to keep one review, or explicitly choose a mixed tour. Compatibility comments remain an explicit last choice."
-																																																									  : "Publication is unavailable for these destinations. Move each stop to a line GitHub can comment on, or keep preparing locally.";
+			// [[BPR-2676]]. What keeps it back, by stop, in the core's words.
+			// Every cause read "Complete every stop with an exact available
+			// source before publishing.", which named no stop and nothing to do.
+			const auto blockers = core::decide_tour_publish_blockers(draft);
+			result.Status       = readiness == core::tour_publication_readiness::incomplete ? (blockers.Summary.empty() ? std::string{ "This tour cannot be published yet: a stop has no lines GitHub can take." } : blockers.Summary) : readiness == core::tour_publication_readiness::compatibility_choice ? "Repair incompatible destinations to keep one review, or explicitly choose a mixed tour. Compatibility comments remain an explicit last choice."
+																																																																											 : "Publication is unavailable for these destinations. Move each stop to a line GitHub can comment on, or keep preparing locally.";
 			return result;
 		}
 		// Filled member by member: GCC 15 at -O3 reads the nested designated

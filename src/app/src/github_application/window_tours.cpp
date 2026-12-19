@@ -643,6 +643,8 @@ namespace bpr::app {
 #if defined(BPR_AGENT_INTEGRATIONS)
 																	   // [[BPR-1931]]. Undo reset goes once the tour changes.
 																	   present_tour_reset();
+																	   // [[BPR-2679]]. A fix proposed for another head goes with it.
+																	   present_tour_fix();
 #endif
 																	   finish_pending_tour_start(projected);
 																	   carry_local_tour(projected);
@@ -2239,6 +2241,19 @@ namespace bpr::app {
 			}
 		}
 		static_cast<void>(core::answer_tour_ask(TourAgent, aRun, answer->Reply, proposal ? core::tally_of(*proposal) : core::tour_proposal_tally{ }));
+		// [[BPR-2679]]. New places for the stops a push moved: the core checks
+		// each against the tour and the pull request, and the tour's notice
+		// shows the proposal stop by stop. The pressed turn says so even when
+		// the agent placed none.
+		if (const auto* const asked = core::find_tour_run(TourAgent, aRun); draft && asked != nullptr && asked->Thread.Kind == core::tour_thread_kind::tour && (TourFixRun == std::optional{ aRun } || !answer->Moves.empty())) {
+			// A published stop's new lines are placed in a comparison this
+			// window made with the new head, as lines picked in the code are.
+			const auto compared = TourHost->compared_files();
+			auto       fix      = core::propose_tour_fix(TourSubmittedDraft.value_or(*draft), *draft, answer->Moves, tour_anchor_files(aResult), compared);
+			if (!fix.Stops.empty() || !fix.Unplaced.empty()) {
+				TourFix = std::move(fix);
+			}
+		}
 		if (!proposal) {
 			return;
 		}
@@ -2841,6 +2856,87 @@ namespace bpr::app {
 		present_tour_session();
 	}
 
+	/// [[BPR-2679]]. Fix with the agent, pressed in the moved notice. The core
+	/// says which stops are asked about and in what words; the turn is one of
+	/// the whole tour's chat, so its reply, its cost, Stop and a failure are
+	/// said there as every turn's are.
+	void github_application::implementation::request_tour_fix()
+	{
+		const auto draft = TourHost ? TourHost->presentation().Draft : nullptr;
+		if (!draft || local_tour_shown()) {
+			return;
+		}
+		const auto request = core::plan_tour_fix_request(*draft);
+		if (request.Stops.empty()) {
+			return;
+		}
+		const auto before = TourAgent.Runs.empty() ? core::tour_agent_run_id{ } : TourAgent.Runs.back().Id;
+		TourFix.reset();
+		TourFixRun.reset();
+		request_tour_ask(core::tour_thread{ }, std::nullopt, QString::fromStdString(request.Question), false);
+		// The turn it became: running, or refused with why in the chat.
+		if (!TourAgent.Runs.empty() && TourAgent.Runs.back().Id != before && TourAgent.Runs.back().Request == core::tour_agent_request::ask && TourAgent.Runs.back().Thread.Kind == core::tour_thread_kind::tour) {
+			TourFixRun = TourAgent.Runs.back().Id;
+		}
+		present_tour_fix();
+	}
+
+	/// [[BPR-2679]]. The tour's tab made the edit an Accept is (the core's
+	/// command, through the tour host); here the proposal learns of it.
+	void github_application::implementation::note_tour_fix_decided(const std::vector<core::tour_stop_id>& aStops, const core::tour_fix_decision aDecision)
+	{
+		if (!TourFix) {
+			return;
+		}
+		for (const auto stop : aStops) {
+			static_cast<void>(core::decide_tour_fix(*TourFix, stop, aDecision));
+		}
+		if (!core::waiting(*TourFix)) {
+			// Decided to its last stop: the notice's own rows say what is left.
+			TourFix.reset();
+			TourFixRun.reset();
+		}
+		present_tour_fix();
+	}
+
+	void github_application::implementation::present_tour_fix()
+	{
+		if (Window == nullptr || local_tour_shown()) {
+			return;
+		}
+		const auto draft = TourHost ? TourHost->presentation().Draft : nullptr;
+		// A proposal is for one head: a further push lets it go.
+		if (TourFix && (!draft || core::tour_current_head(*draft) != TourFix->Head)) {
+			TourFix.reset();
+		}
+		auto              shown = qt::tour_fix_view{ };
+		const auto        agent = writing_agent();
+		const auto* const run   = TourFixRun ? core::find_tour_run(TourAgent, *TourFixRun) : nullptr;
+		shown.Agent             = agent ? agent_display_name(*agent) : QString{ };
+		shown.Running           = run != nullptr && run->State == core::tour_agent_run_state::running;
+		shown.Proposal          = TourFix;
+		if (TourFix && WindowRead->accepted_snapshot()) {
+			// The code at each proposed place, at the head it is proposed
+			// for: the tab shows it in a box, a long stop by its first lines.
+			const auto& snapshot = *WindowRead->accepted_snapshot();
+			if (const auto* const profile = find_profile(snapshot.Profile); profile != nullptr) {
+				constexpr auto most  = std::uint32_t{ 40U };
+				const auto     scope = adapters::github::detail::tour_permalink_scope{ std::string{ profile->hostname() }, { snapshot.Repository.Owner, snapshot.Repository.Name } };
+				for (const auto& stop : TourFix->Stops) {
+					auto place     = stop.To;
+					place.LastLine = std::min(place.LastLine, place.FirstLine + most - 1U);
+					shown.Code.push_back(adapters::github::detail::compile_tour_permalink(scope, place).value_or(std::string{ }));
+				}
+			}
+		}
+		if (run != nullptr && !shown.Running && !TourFix) {
+			shown.Ended = run->State == core::tour_agent_run_state::cancelled ? QStringLiteral("Stopped. Nothing in the tour changed.")
+				: run->State == core::tour_agent_run_state::failed            ? QStringLiteral("The agent did not answer with new places. The tour's chat says why. Nothing in the tour changed.")
+																			  : QStringLiteral("The agent answered without new places. The tour's chat has its reply. Nothing in the tour changed.");
+		}
+		Window->tour_editor()->present_tour_fix(std::move(shown));
+	}
+
 	/// [[BPR-1900]]. Move to nearest change: the core moves the stop onto
 	/// the closest hunk of its file.
 	void github_application::implementation::relocate_tour_proposal(const std::size_t aIndex)
@@ -2943,6 +3039,7 @@ namespace bpr::app {
 			if (!local_tour_shown()) {
 				Window->tour_editor()->present_tour_session(shown, TourProposal);
 				Window->tour_editor()->present_draft_tour(TourDraftProgress);
+				present_tour_fix();
 			}
 			refresh_tour_host_idle();
 			present_tour_continuation();
@@ -3527,7 +3624,19 @@ namespace bpr::app {
 		const auto current   = EpochHost->context(authority);
 		if (!current || current->Comparison.Right.Commit != head) {
 #if defined(BPR_BUILD_TESTING)
-			trace_tour_material("check: head " + hex(head) + " epoch " + (current ? hex(current->Comparison.Right.Commit) : std::string{ "none" }));
+			{
+				const auto& state = EpochHost->state();
+				auto        why   = std::string{ };
+				if (!current) {
+					why = !state.Authority ? " (no authority)" : !state.AcceptedRevision                          ? " (no accepted revision)"
+						: !state.AcceptedComparison                                                               ? " (no accepted comparison)"
+						: authority.Snapshot != state.AcceptedRevision->Source.Snapshot                           ? " (another snapshot)"
+						: authority.PullRequestGeneration != state.AcceptedRevision->Source.PullRequestGeneration ? " (another pull request generation)"
+						: authority.IdentityGeneration != state.AcceptedRevision->Source.IdentityGeneration       ? " (another identity generation)"
+																												  : " (refused)";
+				}
+				trace_tour_material("check: head " + hex(head) + " epoch " + (current ? hex(current->Comparison.Right.Commit) : std::string{ "none" }) + why);
+			}
 #endif
 			return;
 		}
@@ -3884,6 +3993,13 @@ namespace bpr::app {
 				static_cast<void>(Profile->WindowBrowser->open(draft->Remote->WebUrl));
 			}
 			return;
+		case qt::tour_editor_action::open_pending_review:
+			// [[BPR-2676]]. The review that keeps the tour from being
+			// published, through the window's browser port.
+			if (TourPublication && !TourPublication->pending_review().empty() && Profile->WindowBrowser != nullptr) {
+				static_cast<void>(Profile->WindowBrowser->open(TourPublication->pending_review()));
+			}
+			return;
 		case qt::tour_editor_action::choose_connection:
 			// [[BPR-1992]]. A refusal's Use another connection.
 			Window->open_sign_in();
@@ -3892,6 +4008,10 @@ namespace bpr::app {
 		case qt::tour_editor_action::resume_publication:
 		case qt::tour_editor_action::reconcile_publication:
 		case qt::tour_editor_action::stop_publication:
+		// [[BPR-2680]]. The unsent review in the tour's way, submitted or
+		// discarded by the publication's own host.
+		case qt::tour_editor_action::submit_pending_review:
+		case qt::tour_editor_action::discard_pending_review:
 			if (TourPublication) {
 				TourPublication->dispatch(aAction);
 			}
@@ -3931,15 +4051,9 @@ namespace bpr::app {
 			// [[BPR-1914]] v002. The lines selected in the code, or the stop's own.
 			Window->tour_editor()->ask_about_code(selected_tour_source());
 			return;
-		case qt::tour_editor_action::navigate_related: {
-			const auto related = Window->tour_editor()->selected_related();
-			navigate_tour_source(related ? std::optional{ core::destination_of(*related) } : std::nullopt);
-			return;
-		}
 		case qt::tour_editor_action::add_stop:
 		case qt::tour_editor_action::insert_after:
-		case qt::tour_editor_action::retarget_stop:
-		case qt::tour_editor_action::add_related:   {
+		case qt::tour_editor_action::retarget_stop: {
 			const auto source = selected_tour_source();
 			const auto draft  = TourHost->presentation().Draft;
 			if (!draft) {
@@ -3952,19 +4066,16 @@ namespace bpr::app {
 				Window->statusBar()->showMessage(why, 8000);
 				return;
 			}
-			if (aAction == qt::tour_editor_action::add_related || aAction == qt::tour_editor_action::retarget_stop) {
+			if (aAction == qt::tour_editor_action::retarget_stop) {
+				// [[BPR-2679]]. Use these lines, from the band over the code.
 				const auto* selected = Window->tour_editor()->selected_stop();
 				if (!selected) {
 					return;
 				}
-				auto value = *selected;
-				if (aAction == qt::tour_editor_action::retarget_stop) {
-					value.Mapped         = *source;
-					value.Mapping        = core::tour_mapping::author_selected;
-					value.ReaffirmedHead = draft->ObservedHead.value_or(draft->Head);
-				} else {
-					value.Related.push_back(*source);
-				}
+				auto value           = *selected;
+				value.Mapped         = *source;
+				value.Mapping        = core::tour_mapping::author_selected;
+				value.ReaffirmedHead = draft->ObservedHead.value_or(draft->Head);
 				TourHost->dispatch({ .Draft = draft->Id, .Owner = draft->Owner, .ExpectedRevision = draft->Revision, .Kind = core::tour_command_kind::edit_stop, .Stop = value.Id, .Value = std::move(value) });
 				return;
 			}

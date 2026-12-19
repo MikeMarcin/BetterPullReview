@@ -78,7 +78,7 @@ namespace bpr::core {
 		resume,
 		/// The published tour on GitHub.
 		on_github,
-		/// Update on GitHub…: the publication section with the update's preview computed.
+		/// Publish update…: the publication section with the update's preview computed.
 		update,
 	};
 
@@ -92,9 +92,15 @@ namespace bpr::core {
 		std::size_t                   Steps    = 0U;
 		tour_head_missing             Missing  = tour_head_missing::nothing;
 		std::vector<tour_head_action> Actions;
-		/// Publish… is drawn but cannot be used (`not_publishable`).
-		bool PublishDisabled                            = false;
-		auto operator==(const tour_head&) const -> bool = default;
+		/// Publish… is drawn but cannot be used (`not_publishable`), or
+		/// ([[BPR-2676]]) the update of a published tour whose stops need the
+		/// author first.
+		bool PublishDisabled = false;
+		/// [[BPR-2676]]. What keeps a published tour's update from being
+		/// sent, naming its stops ("Stops 2 and 3 need a decision first.").
+		/// Empty when nothing does.
+		std::string Why;
+		auto        operator==(const tour_head&) const -> bool = default;
 	};
 
 	/// \brief Decides the head for the window's draft and its publication.

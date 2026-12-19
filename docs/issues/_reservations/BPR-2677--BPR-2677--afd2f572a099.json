@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2677"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Redesign Author's diff source line after owner rejection",
+  "created": "2026-12-18T11:07:28.110649+00:00",
+  "base": "b95a8171690b433ccf8c1edb534554b9b68acfaf"
+}

@@ -18,7 +18,9 @@
 #include "bpr/core/tour_authoring.hpp"
 #include "bpr/qt/author_description_editor.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/local_changes_panel.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
@@ -80,7 +82,14 @@ namespace bpr::qt {
 	auto workbench_window::author_case() const -> std::optional<core::author_case>
 	{
 		if (LocalDraftShown && LocalDraft != nullptr && LocalDraft->projection().Draft) {
-			return core::author_case_of({ .LocalDraft = true, .Linked = local_linked(*LocalDraft) });
+			// [[BPR-2691]]. A pull request's worktree is a draft only when
+			// GitHub says so (the window's read, or what the publication from
+			// here linked); the core decides, from the title row's facts.
+			const auto owner      = HasGithubPullRequest ? IdentityOwner.toStdString() : std::string{ };
+			const auto repository = HasGithubPullRequest ? IdentityRepository.toStdString() : std::string{ };
+			const auto number     = HasGithubPullRequest ? IdentityNumber.toULongLong() : 0U;
+			return core::draft_author_case(
+				{ .Draft = &*LocalDraft->projection().Draft, .ReadOwner = owner, .ReadRepository = repository, .ReadNumber = number, .ReadDraft = HasGithubPullRequest && IdentityDraft });
 		}
 		if (LocalDraftShown) {
 			return std::nullopt;
@@ -96,13 +105,15 @@ namespace bpr::qt {
 		}
 		PullRequestAuthorCase = aCase;
 		apply_author_offer();
-		// The first time a pull request is known to be the viewer's, it opens
-		// where the core says (a draft of theirs in Author), unless the
-		// window was left in another mode for it.
+		// [[BPR-2689]]. A pull request opens as Settings › Review says, the
+		// viewer's own included: loading one never switches to Author by
+		// itself. Only "A pull request opens in Author" does, the first time
+		// the pull request is known to be the viewer's (the window opened it
+		// on Overview until then), unless a mode was chosen while it loaded.
 		if (aCase && !LocalDraftShown && !key.isEmpty() && AuthorOpenedFor != key) {
-			AuthorOpenedFor = key;
-			const auto left = ModeLeftIn.find(key);
-			const auto mode = core::opening_mode(aCase, left == ModeLeftIn.end() ? std::nullopt : std::optional{ mode_of(left->second) }, mode_of(current_modality()));
+			AuthorOpenedFor    = key;
+			const auto setting = Behaviour.OpenModality == application::review_open_modality::author ? core::author_mode::author : mode_of(current_modality());
+			const auto mode    = core::pull_request_opening_mode(aCase, setting);
 			if (mode != mode_of(current_modality())) {
 				enter_opening_modality(modality_of(mode));
 				return;
@@ -314,7 +325,10 @@ namespace bpr::qt {
 	{
 		const auto key  = author_key();
 		const auto left = ModeLeftIn.find(key);
-		const auto mode = core::opening_mode(author_case(), left == ModeLeftIn.end() ? std::nullopt : std::optional{ mode_of(left->second) }, core::author_mode::overview);
+		// [[BPR-2691]] changed the words of a worktree's case, not where it
+		// opens: a draft shown here, on GitHub or not, opens as it did.
+		const auto opening = LocalDraft != nullptr && LocalDraft->projection().Draft ? core::author_case_of({ .LocalDraft = true, .Linked = local_linked(*LocalDraft) }) : author_case();
+		const auto mode    = core::opening_mode(opening, left == ModeLeftIn.end() ? std::nullopt : std::optional{ mode_of(left->second) }, core::author_mode::overview);
 		return modality_of(mode);
 	}
 
@@ -348,6 +362,11 @@ namespace bpr::qt {
 			&& ReviewViewPicker->view() == review_view::edit;
 	}
 
+	auto workbench_window::edit_view_in_front() const -> bool
+	{
+		return !ReportShown && !TourShown && LocalEditHolder != nullptr && local_edit_shown();
+	}
+
 	void workbench_window::place_document_column()
 	{
 		if (ComparisonSurface == nullptr) {
@@ -363,6 +382,20 @@ namespace bpr::qt {
 		if (ComparisonSurface->isVisibleTo(DocumentColumn) == (document || editing)) {
 			ComparisonSurface->setVisible(!document && !editing);
 		}
+		// [[BPR-2677]]. The notice over the code stands aside for a document.
+		present_author_source();
+		// [[BPR-2684]]. So does the track: a document is no file to mark.
+		if (LocalDraftShown) {
+			settle_file_progress();
+		}
+		// [[BPR-2679]]. The picking band stands over the code alone.
+		present_tour_line_pick();
+		// [[BPR-2672]]. The Edit view's Find closes with the view, and Find's
+		// actions follow the page in front.
+		if (!editing && LocalDraft != nullptr && LocalDraft->edit_find()->shown()) {
+			LocalDraft->edit_find()->close(false);
+		}
+		update_source_find_actions();
 	}
 
 	void workbench_window::open_local_draft_mode()
@@ -428,6 +461,135 @@ namespace bpr::qt {
 		if (refusal != core::discuss_refusal::none && Modality->current() == review_modality::discuss) {
 			choose_modality(review_modality::review);
 		}
+	}
+
+	auto workbench_window::title_identity() const -> core::title_identity
+	{
+		const auto draft = LocalDraftShown && LocalDraft != nullptr && LocalDraft->projection().Draft.has_value();
+		if (LocalDraftShown && !draft) {
+			// Shown and not presented yet: named by its own title, with no
+			// chip until the draft says whether it is on GitHub.
+			return { .Subject = core::window_subject::local_draft };
+		}
+		const auto owner      = HasGithubPullRequest ? IdentityOwner.toStdString() : std::string{ };
+		const auto repository = HasGithubPullRequest ? IdentityRepository.toStdString() : std::string{ };
+		const auto number     = HasGithubPullRequest ? IdentityNumber.toULongLong() : 0U;
+		return core::decide_title_identity(
+			{ .Draft = draft ? &*LocalDraft->projection().Draft : nullptr, .ReadOwner = owner, .ReadRepository = repository, .ReadNumber = number, .ReadDraft = HasGithubPullRequest && IdentityDraft });
+	}
+
+	auto workbench_window::titled_as_pull_request() const -> bool
+	{
+		if (!LocalDraftShown) {
+			return true;
+		}
+		const auto identity = title_identity();
+		return identity.Subject == core::window_subject::pull_request_worktree && identity.Read && !IdentityText.isEmpty();
+	}
+
+	auto workbench_window::progress_refusal() const -> core::progress_refusal
+	{
+		if (!LocalDraftShown) {
+			return core::progress_refusal::none;
+		}
+		if (LocalDraft == nullptr || !LocalDraft->projection().Draft) {
+			return core::progress_refusal::no_pull_request;
+		}
+		const auto owner      = HasGithubPullRequest ? IdentityOwner.toStdString() : std::string{ };
+		const auto repository = HasGithubPullRequest ? IdentityRepository.toStdString() : std::string{ };
+		const auto number     = HasGithubPullRequest ? IdentityNumber.toULongLong() : 0U;
+		return core::progress_refusal_of({ .Draft = &*LocalDraft->projection().Draft, .ReadOwner = owner, .ReadRepository = repository, .ReadNumber = number });
+	}
+
+	auto workbench_window::worktree_progress_file() const -> std::optional<core::workbench_file_id>
+	{
+		const auto path = local_file_path();
+		if (path.empty()) {
+			return std::nullopt;
+		}
+		// The pull request's own rows, kept whole behind the draft.
+		const auto found = std::ranges::find(PublishedFiles, path, &application::workbench_file_projection::Path);
+		return found == PublishedFiles.end() ? std::nullopt : std::optional{ found->File };
+	}
+
+	auto workbench_window::file_progress() const -> core::file_progress
+	{
+		if (!LocalDraftShown) {
+			return core::decide_file_progress({ });
+		}
+		const auto refusal = progress_refusal();
+		const auto file    = refusal == core::progress_refusal::none ? worktree_progress_file() : std::nullopt;
+		return core::decide_file_progress({ .Refusal   = refusal,
+											.Worktree  = true,
+											.Comparing = !ReportShown && !TourShown && !local_file_path().empty(),
+											.Listed    = file.has_value(),
+											.Held      = file.has_value() && HeldReceipt.has_value() && HeldReceipt->Receipt.File == *file });
+	}
+
+	void workbench_window::set_worktree_progress_dispatch(workbench_worktree_progress_dispatch aDispatch)
+	{
+		WorktreeProgressDispatch = std::move(aDispatch);
+		settle_file_progress();
+	}
+
+	void workbench_window::settle_file_progress()
+	{
+		const auto decided = file_progress();
+		// The track is the pull request's: in its bar on its own surface
+		// and in its author's worktree, and absent from a local draft's.
+		auto resized = false;
+		if (ReviewBar != nullptr) {
+			for (auto* const action : ReviewBar->actions()) {
+				const auto name = action->objectName();
+				if ((name == QLatin1String{ "reviewBarProgressGapAction" } || name == QLatin1String{ "workbenchProgressTrackAction" }) && action->isVisible() != decided.Shown) {
+					action->setVisible(decided.Shown);
+					resized = true;
+				}
+			}
+		}
+		if (resized) {
+			apply_review_bar_width();
+		}
+		// Its steps read the receipt of the file in front, never another's.
+		const auto  why    = QString::fromUtf8(decided.Why.data(), static_cast<qsizetype>(decided.Why.size()));
+		const auto& wanted = decided.Live ? HeldReceipt : std::optional<application::file_receipt_action_projection>{ };
+		if (Receipt != wanted || ProgressWhy != why) {
+			Receipt     = wanted;
+			ProgressWhy = why;
+			update_receipt_actions();
+		}
+		if (!LocalDraftShown) {
+			ProgressAskedFor.reset();
+			ProgressAsks     = 0;
+			ProgressAskAgain = false;
+			return;
+		}
+		// Asked once per file in front: the host answers by publishing its
+		// receipt. Asked again when another file's receipt replaced it, a
+		// bounded number of times, so two answers can never chase each other.
+		constexpr auto most = 4;
+		if (decided.Ask && WorktreeProgressDispatch) {
+			auto       path  = local_file_path();
+			const auto first = ProgressAskedFor != std::optional{ path };
+			if (first || (ProgressAskAgain && ProgressAsks < most)) {
+				ProgressAsks          = first ? 1 : ProgressAsks + 1;
+				ProgressAskAgain      = false;
+				ProgressAskedFor      = path;
+				WorktreeProgressAsked = true;
+				WorktreeProgressDispatch(path);
+			}
+		}
+	}
+
+	void workbench_window::apply_worktree_standing()
+	{
+		if (!LocalDraftShown) {
+			return;
+		}
+		update_strip_identity();
+		apply_strip_width();
+		present_local_overview();
+		settle_file_progress();
 	}
 
 	auto workbench_window::tour_writing_offered() const -> bool
@@ -910,18 +1072,24 @@ namespace bpr::qt {
 		const auto author    = authoring && LocalDraftShown && LocalDraft->author();
 		AuthorShown          = authoring;
 		// The bar's right end: the one handoff, in Author only. On a pull
-		// request the reviewer's own controls (progress, Compose review and
-		// its chip) step aside: the author does not review their own work.
-		if (LocalBarTrailingAction != nullptr) {
+		// request the review's own controls (Compose review and its chip)
+		// step aside: the author does not submit a review of their own work.
+		// [[BPR-2684]]. Seen, Read and Accept stay. The owner, 2026-12-18, of
+		// their own pull request: "my accept and read States for each file
+		// and controls seem to be completely missing." They are private
+		// progress through the files, the author's as much as a reviewer's
+		// (`settle_file_progress`).
+		// The handoff now shares the bar with the track, so the bar is fitted
+		// again whenever what it holds changes: its yields make the room.
+		auto refit = false;
+		if (LocalBarTrailingAction != nullptr && LocalBarTrailingAction->isVisible() != authoring) {
 			LocalBarTrailingAction->setVisible(authoring);
+			refit = true;
 		}
 		if (!LocalDraftShown && ReviewBar != nullptr) {
-			for (auto* const action : ReviewBar->actions()) {
-				const auto name     = action->objectName();
-				const auto reviewer = name == QLatin1String{ "reviewBarProgressGapAction" } || name == QLatin1String{ "workbenchProgressTrackAction" } || action == ComposeReviewAction;
-				if (reviewer && action->isVisible() == authoring) {
-					action->setVisible(!authoring);
-				}
+			if (ComposeReviewAction != nullptr && ComposeReviewAction->isVisible() == authoring) {
+				ComposeReviewAction->setVisible(!authoring);
+				refit = true;
 			}
 			if (ReviewChipAction != nullptr && authoring) {
 				ReviewChipAction->setVisible(false);
@@ -930,6 +1098,9 @@ namespace bpr::qt {
 			}
 			// [[BPR-2503]]. The review bar's Seen is the reviewer's too.
 			present_review_seen();
+		}
+		if (refit) {
+			apply_review_bar_width();
 		}
 		// The left drawer's tabs, as the core decides them ([[BPR-2642]]):
 		// Author has Files and Search beside This update. The owner,
@@ -1004,5 +1175,9 @@ namespace bpr::qt {
 			OverviewPage->status_drawer()->set_status_tabs_shown(!unlinked);
 		}
 		present_author_mode();
+		// [[BPR-2677]]. And the notice over Author's code.
+		present_author_source();
+		// [[BPR-2684]]. And the bar's Seen, Read and Accept.
+		settle_file_progress();
 	}
 } // namespace bpr::qt

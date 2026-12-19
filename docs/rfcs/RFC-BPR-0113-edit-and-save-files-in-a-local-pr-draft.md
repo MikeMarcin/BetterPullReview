@@ -155,6 +155,70 @@ the authoring pack does not build it twice.
 
 The owner accepted [RFC-BPR-0127](RFC-BPR-0127-comments-absorb-notes.md) on 2026-11-13: one comment is Local, Draft or Published, private notes become Local comments (marked with a computer icon, "Only on this computer"), and the Notes tab goes. For this RFC: owner answer Q8: the draft's notes read Local comments; record and storage unchanged. Every other obligation here stands; no acceptance criterion is rewritten, and the change is built and verified under RFC-BPR-0127.
 
+### Owner amendment, 2026-12-18: line numbers, Find, and Find and Replace
+
+The owner, of the Edit view as built:
+
+> In Author mode, edit file on disk doesn't have line numbers. Doesn't have
+> find and replace or just find in file.
+
+Added requirements; everything not named here stands, and no acceptance
+criterion is rewritten. Built and verified under
+[[BPR-2672]].
+
+- **Line numbers.** The Edit view's gutter numbers every line as a review
+  pane's does: the code font, the theme's gutter ground and line-number ink,
+  the panes' measure. It keeps the comparison's marks of the amendment of
+  2026-11-12 at its trailing edge.
+- **Find in the file.** Command-F (Ctrl+F) opens the pane's Find bar over the
+  file while the Edit view stands: a count such as "3 of 12", every match
+  marked, the one in front selected, Next and Previous (Command-G and
+  Shift-Command-G, F3 and Shift+F3, Return and Shift+Return) wrapping, Match
+  Case and Whole Word, Escape to close. Matching is literal.
+- **Find and Replace.** Option-Command-F (Ctrl+H on Windows and Linux), or
+  the chevron on the bar, adds a replacement with **Replace** and **Replace
+  All**. A replacement is an edit like any other: one step of the editor's
+  undo, unsaved until Save (AC01, AC02 and AC05 apply to it unchanged), and
+  not offered for a file that cannot be edited.
+- **Whose key.** The window's Find commands are the file's only while the
+  Edit view is in front; over the comparison, a report or a tour, and in
+  every other mode, they are what they were.
+- **Syntax colours follow edits** ([[BPR-2675]]; the owner, accepting the
+  replace look: "any change to the file seems to break syntax highlighting
+  for changed lines"). A line typed in, replaced or undone keeps its colours
+  at once, carried across the edit, and once typing pauses the text as
+  edited is classified again by the same host and definitions as the panes;
+  an answer for text no longer shown is dropped. Find's marks and the
+  comparison's marks stand beside the colours.
+
+### Owner amendment (2026-12-18): reveal a local file in the file manager
+
+The owner, 2026-12-18 ([[BPR-2673]]):
+
+> In Author mode, I expect to be able to reveal in Finder to browse to the
+> file when working with a local workspace. Or the equivalent on Windows like
+> Show in Explorer, and whatever they call it on Ubuntu.
+
+In author state, wherever the window shows a file of the author's worktree
+(the Files tree's menu, This update's lists, the file's document tab), and
+where it shows the worktree folder (the branch menu), a menu item shows it in
+the platform's file manager: **Reveal in Finder** on macOS and **Show in
+Explorer** on Windows, each with the item selected, and **Show in File
+Manager** on Linux, through `org.freedesktop.FileManager1.ShowItems` when the
+desktop answers it and otherwise by opening the folder that holds it. A
+deleted file is not offered it, and a failure says why in the status bar.
+
+The core decides the offer, the path (the bound worktree's root plus the
+file's relative path, never a path the window holds) and each platform's
+launch arguments. The application host observes the item through the
+read-only workspace source, so a link anywhere on the way is refused rather
+than followed, and only then hands the launch to a narrow file manager port.
+Composition runs it: one program with no shell, its standard handles alone
+inherited, under a bound, killed and reaped through the shared process
+supervision; the Linux fallback uses the desktop's own handler. Nothing is
+written. Every other obligation here stands; no acceptance criterion is
+rewritten, and the change is built and verified under [[BPR-2673]].
+
 ## Acceptance criteria
 
 - **AC01:** In a local draft, Edit on a listed file opens the whole file in the existing code editor with several carets, box selection, virtual space and undo, and a saved edit is on disk byte for byte as edited, including CRLF and LF endings, tabs and a missing final newline, with the file's mode unchanged and nothing staged or committed.

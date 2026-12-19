@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit_probe.hpp"
 #include "bpr/application/document_tabs_projection.hpp"
 #include "bpr/application/local_changes_host.hpp"
 #include "bpr/application/local_draft_change_host.hpp"
@@ -818,7 +819,13 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		return_from_home(s, pushedBefore, aCase);
 		expect(github.Calls.empty() && github.head() == pushedBefore, "the decision opens without publishing");
 		capture(window, result ? QStringLiteral("feedback-raised-result") : QStringLiteral("feedback-raised-proposal"));
-		if (aLook.empty() || aArgc == 8) {
+		if (aLook.empty()) {
+			return EXIT_SUCCESS;
+		}
+		// [[BPR-2688]]. The look quits as the application does; a check
+		// presses Quit's key from every field of the page.
+		e2e::let_the_look_quit_and_check(window, window, aArgc == 8, [&s] { settle(s.Lanes); });
+		if (aArgc == 8) {
 			return EXIT_SUCCESS;
 		}
 		auto pump = QTimer{ };
@@ -882,6 +889,7 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		capture(window, QStringLiteral("feedback-behind"));
 		// The looks: held where the owner judges it, with the same real run.
 		const auto hold = [&] {
+			e2e::let_the_look_quit_and_check(window, window, aArgc == 8, [&s] { settle(s.Lanes); });
 			if (aArgc == 8) {
 				return EXIT_SUCCESS;
 			}
@@ -936,17 +944,19 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 		expect(read_file(worktree / "MAIN.md") == "from main\n" && trimmed(git->output(worktree, { "rev-list", "--count", ahead + "..HEAD" }, scratch)) == "0", "a fast-forward to GitHub's commit, with no commit of its own");
 		expect(!update->isVisibleTo(&window) && changes->update_button()->isHidden() && !changes->banner()->text().contains(QStringLiteral("has commits this branch does not")),
 			   "nothing is left to recover");
-		// The branch moved, so the draft's candidate is behind the worktree:
-		// the standing rule asks for a Refresh before a run, and says so.
+		// [[BPR-2674]]. The branch moved, so the draft's candidate was
+		// behind the worktree. A pull request's worktree is followed: the
+		// read that ends the update captures the new head with no Refresh
+		// pressed, and Implement is offered again by itself.
+		const auto capturesBefore = s.draft().Candidates.size();
 		tests::wait_for_state(
 			[&] {
 				settle(s.Lanes);
-				return window.local_draft()->refresh_button()->isEnabled();
+				const auto* const latest = core::latest_candidate(s.draft());
+				return latest != nullptr && core::canonical_hex(latest->Head).view() == ahead && !window.local_draft()->projection().RefreshOffered;
 			},
-			"the draft offers Refresh after the update");
-		expect(!window.feedback_implement_button()->isEnabled() && window.feedback_implement_button()->toolTip().startsWith(QStringLiteral("Refresh first")),
-			   "Implement says the draft must be refreshed first: " + window.feedback_implement_button()->toolTip().toStdString());
-		window.local_draft()->refresh_button()->click();
+			"the draft follows the updated branch without a press");
+		expect(s.draft().Candidates.size() >= capturesBefore && !window.local_draft()->refresh_button()->isEnabled(), "nothing is left for Refresh to capture");
 		tests::wait_for_state(
 			[&] {
 				settle(s.Lanes);
@@ -1143,8 +1153,10 @@ static auto course(int aArgc, char** aArgv, const interruption aCase, const std:
 				settle(s.Lanes);
 				expect(kept.HeldBack.size() == 2U && github.Calls.empty(), "holding a second reply changes only the draft");
 			}
+			e2e::let_the_look_quit_and_check(window, window, true, [&s] { settle(s.Lanes); });
 			return EXIT_SUCCESS;
 		}
+		e2e::let_the_look_quit(window);
 		auto pump = QTimer{ };
 		QObject::connect(&pump, &QTimer::timeout, &window, [&s] { s.Lanes.drain(); });
 		pump.start(16);

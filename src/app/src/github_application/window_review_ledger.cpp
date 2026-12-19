@@ -802,8 +802,13 @@ namespace bpr::app {
 
 	auto github_application::implementation::babysat_carry_reason(const application::workbench_selected_diff_publication& aPublication) const -> std::optional<core::uninteresting_reason>
 	{
+		return babysat_carry_reason(aPublication.Key.Filter.has_value(), aPublication.Request.File.CurrentPath.generic_string());
+	}
+
+	auto github_application::implementation::babysat_carry_reason(const bool aFiltered, const std::string& aPath) const -> std::optional<core::uninteresting_reason>
+	{
 		// A commit filter's diff is another comparison: its receipt is its own.
-		if (Profile->Babysitting == nullptr || aPublication.Key.Filter || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
+		if (Profile->Babysitting == nullptr || aFiltered || !LastAcceptedHandoff || !WindowRead || !WindowRead->accepted_snapshot()) {
 			return std::nullopt;
 		}
 		const auto& snapshot = *WindowRead->accepted_snapshot();
@@ -811,7 +816,7 @@ namespace bpr::app {
 			return std::nullopt;
 		}
 		const auto observed = queue_observation_for(*LastAcceptedHandoff, snapshot);
-		return core::babysat_carry_reason(Profile->Babysitting->state(), observed.Ref, core::canonical_hex(LastAcceptedHandoff->Head).view(), aPublication.Request.File.CurrentPath.generic_string());
+		return core::babysat_carry_reason(Profile->Babysitting->state(), observed.Ref, core::canonical_hex(LastAcceptedHandoff->Head).view(), aPath);
 	}
 
 	void github_application::implementation::note_babysat_returning(const bool aReviewed, const std::string& aSeenHead)
@@ -1328,6 +1333,16 @@ namespace bpr::app {
 					SelectedDiffPublication->Request.File.File }) {
 			return;
 		}
+		observe_selected_receipt(true);
+	}
+
+	void github_application::implementation::observe_selected_receipt(const bool aPresented)
+	{
+		if (Closing || ReviewLedgerHost == nullptr || !SelectedDiffPublication.has_value() || WorkbenchHost == nullptr
+			|| WorkbenchHost->generation() != SelectedDiffPublication->Request.Context.Generation
+			|| WorkbenchHost->selected() != std::optional{ SelectedDiffPublication->Request.File.File }) {
+			return;
+		}
 		{
 			const auto lock = std::scoped_lock{ ReviewLedgerStateMutex };
 			if (!ReviewLedgerAuthority.has_value()
@@ -1353,8 +1368,8 @@ namespace bpr::app {
 				.Material      = material,
 				.Uninteresting = babysat_carry_reason(*SelectedDiffPublication),
 			},
-			ledger_answer([this, presented = *SelectedDiffPublication](const std::expected<core::file_receipt, application::ledger_store_failure>& aReceipt) {
-				if (aReceipt) {
+			ledger_answer([this, aPresented, presented = *SelectedDiffPublication](const std::expected<core::file_receipt, application::ledger_store_failure>& aReceipt) {
+				if (aReceipt && aPresented) {
 					mark_presented_file_seen(presented, *aReceipt);
 				}
 				if (SelectedSemanticSelection.has_value()) {
@@ -1363,6 +1378,116 @@ namespace bpr::app {
 			}));
 		if (SelectedSemanticSelection.has_value()) {
 			present_review_draft(*SelectedSemanticSelection);
+		}
+	}
+
+	void github_application::implementation::retry_worktree_progress()
+	{
+		// The pull request's comparison becoming available asks again
+		// (`start_preparation`). This is for what announces nothing: a
+		// comparison withheld for a moment, an authority that moved, blobs
+		// still being read. Later each time, and a bounded number of times.
+		constexpr auto most = 9U;
+		if (Closing || Window == nullptr || !WorktreeProgressWanted || WorktreeProgressRetries >= most) {
+			return;
+		}
+		const auto delay = 250 << WorktreeProgressRetries;
+		++WorktreeProgressRetries;
+		QTimer::singleShot(delay, Window.get(), [this, weak = std::weak_ptr<const int>{ WindowLifetime }, generation = WorktreeProgressGeneration] {
+			if (!weak.expired() && !Closing && generation == WorktreeProgressGeneration && WorktreeProgressWanted) {
+				observe_worktree_progress(std::string{ *WorktreeProgressWanted }, true);
+			}
+		});
+	}
+
+	void github_application::implementation::observe_worktree_progress(const std::string& aPath, const bool aAgain)
+	{
+		// One read at a time: this ask, or the worktree left, supersedes it.
+		WorktreeProgressStop.request_stop();
+		WorktreeProgressStop = std::stop_source{ };
+		++WorktreeProgressGeneration;
+		// Kept until it is answered: asked before the pull request's
+		// comparison or ledger is available, it is asked again when
+		// preparation next looks at the window (`start_preparation`) and,
+		// failing that, shortly (`retry_worktree_progress`).
+		WorktreeProgressWanted = aPath.empty() ? std::optional<std::string>{ } : std::optional{ aPath };
+		if (!aAgain) {
+			WorktreeProgressRetries = 0U;
+		}
+		if (Closing || ReviewLedgerHost == nullptr || WorkbenchHost == nullptr || EpochHost == nullptr) {
+			retry_worktree_progress();
+			return;
+		}
+		if (aPath.empty()) {
+			// The worktree is left: the selected file's own receipt again,
+			// by the material its comparison on screen already has.
+			if (SelectedDiffPublication && DiffHost != nullptr && DiffHost->state().Current.has_value() && DiffHost->state().Current->Key == SelectedDiffPublication->Key) {
+				observe_selected_receipt(false);
+			}
+			return;
+		}
+		// The pull request's own file at that path, in the comparison the
+		// window serves now: the request that would open it.
+		const auto found = WorkbenchHost->preparation_request(aPath);
+		// RFC-BPR-0089 M3. A split file's receipts are its diffs', not one.
+		if (found && found->Filter) {
+			WorktreeProgressWanted.reset();
+			return;
+		}
+		auto ledger = false;
+		{
+			const auto lock = std::scoped_lock{ ReviewLedgerStateMutex };
+			ledger          = found && ReviewLedgerAuthority.has_value() && *ReviewLedgerAuthority == found->WorkbenchAuthority;
+		}
+		if (!ledger) {
+			retry_worktree_progress();
+			return;
+		}
+		WorktreeProgressWanted.reset();
+		const auto  generation = WorktreeProgressGeneration;
+		auto* const epoch      = EpochHost.get();
+		PreparationsInFlight.fetch_add(1U, std::memory_order_acq_rel);
+		try {
+			PrepareEffects.post([this, epoch, generation, request = *found, stop = WorktreeProgressStop.get_token()] {
+				auto resolved = application::epoch_prepared_comparisons{ };
+				try {
+					resolved = epoch->prepare(std::vector{ request }, stop);
+				} catch (...) {
+					resolved = { };
+				}
+				try {
+					DecisionLane.post([this, generation, request, prepared = std::move(resolved)]() mutable {
+						if (!Closing && generation == WorktreeProgressGeneration && ReviewLedgerHost != nullptr) {
+							auto authority = false;
+							{
+								const auto lock = std::scoped_lock{ ReviewLedgerStateMutex };
+								authority       = ReviewLedgerAuthority.has_value() && *ReviewLedgerAuthority == request.WorkbenchAuthority;
+							}
+							const auto key      = prepared.Observations.empty() ? std::nullopt : application::selected_diff_key(prepared.Observations.front());
+							const auto material = key ? core::file_material(*key) : core::file_material_id{ };
+							if (authority && key && !key->Filter && material.valid()) {
+								// [[BPR-1331]]. The file's material, exactly as
+								// opening it on the pull request would observe.
+								ReviewLedgerHost->observe_material(core::file_material_observation{
+									.File          = request.File.File,
+									.Material      = material,
+									.Uninteresting = babysat_carry_reason(false, request.File.CurrentPath.generic_string()),
+								});
+							} else {
+								// Not resolved this time: wanted still.
+								WorktreeProgressWanted = request.File.PresentationPath;
+								retry_worktree_progress();
+							}
+						}
+						// Last: once this reaches zero the closing window may be destroyed.
+						PreparationsInFlight.fetch_sub(1U, std::memory_order_acq_rel);
+					});
+				} catch (...) {
+					PreparationsInFlight.fetch_sub(1U, std::memory_order_acq_rel);
+				}
+			});
+		} catch (...) {
+			PreparationsInFlight.fetch_sub(1U, std::memory_order_acq_rel);
 		}
 	}
 }

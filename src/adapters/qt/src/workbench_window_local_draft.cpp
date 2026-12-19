@@ -10,6 +10,7 @@
 #include "bpr/core/local_presentation.hpp"
 #include "bpr/qt/code_sample_painter.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/files_tree.hpp"
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/local_draft_parts.hpp"
@@ -67,7 +68,12 @@ namespace bpr::qt {
 		}
 
 		/// The Overview the pull request would have, from the draft alone.
-		auto draft_overview(const application::local_draft_workbench_projection& aView) -> application::pull_request_overview_projection
+		/// [[BPR-2684]]. With \p aPullRequest, the overview of the pull request
+		/// this worktree is of: each file wears that pull request's own Seen,
+		/// Read and Accepted mark, joined by path. A file it does not list
+		/// (not pushed yet) wears none.
+		auto draft_overview(const application::local_draft_workbench_projection& aView, const application::pull_request_overview_projection* const aPullRequest)
+			-> application::pull_request_overview_projection
 		{
 			auto overview = application::pull_request_overview_projection{ };
 			if (!aView.Draft) {
@@ -93,6 +99,12 @@ namespace bpr::qt {
 						.Name      = slash == std::string::npos ? change.Path : change.Path.substr(slash + 1U),
 						.Operation = operation_of(change.Change),
 					});
+					if (aPullRequest != nullptr) {
+						if (const auto own = std::ranges::find(aPullRequest->Files, change.Path, &application::overview_file_row::Path); own != aPullRequest->Files.end()) {
+							overview.Files.back().Read = own->Read;
+							overview.Files.back().Mark = own->Mark;
+						}
+					}
 				}
 			}
 			return overview;
@@ -138,6 +150,7 @@ namespace bpr::qt {
 		// conversation is read, as the core decides.
 		apply_discuss_offer();
 		update_home_landing();
+		TitleIdentityApplied = title_identity();
 		update_strip_identity();
 		apply_strip_width();
 		apply_local_draft_surface();
@@ -185,6 +198,18 @@ namespace bpr::qt {
 		}
 		LocalDraftShown   = false;
 		LocalChangesShown = false;
+		// [[BPR-2684]]. A receipt asked for a worktree's file is not the
+		// selected file's: the track rests until the host says that one's.
+		if (!(Cursor && Cursor->File && HeldReceipt && HeldReceipt->Receipt.File == *Cursor->File)) {
+			HeldReceipt.reset();
+		}
+		ProgressAskedFor.reset();
+		ProgressAsks     = 0;
+		ProgressAskAgain = false;
+		if (std::exchange(WorktreeProgressAsked, false) && WorktreeProgressDispatch) {
+			WorktreeProgressDispatch({ });
+		}
+		TitleIdentityApplied = { };
 		LocalHiddenDrawers.reset();
 		FeedbackEvaluationWanted.reset();
 		FeedbackTabWanted = false;
@@ -268,13 +293,12 @@ namespace bpr::qt {
 			ApplyingLocalRows = false;
 		}
 		// Overview: the pull request this draft would be.
-		if (OverviewPage != nullptr) {
-			auto overview = draft_overview(aProjection);
-			if (!PresentedOverview || *PresentedOverview != overview) {
-				ApplyingLocalRows = true;
-				publish(overview);
-				ApplyingLocalRows = false;
-			}
+		present_local_overview();
+		// [[BPR-2684]]. The title row names what the draft now says it is.
+		if (const auto identity = title_identity(); identity != TitleIdentityApplied) {
+			TitleIdentityApplied = identity;
+			update_strip_identity();
+			apply_strip_width();
 		}
 		// The file selected is the one the draft shows.
 		if (FilesTree != nullptr && aProjection.File && !LocalChangesShown) {
@@ -290,6 +314,22 @@ namespace bpr::qt {
 		// RFC-BPR-0122. Address feedback opened this draft: on Feedback.
 		present_author_feedback();
 		open_feedback_tab();
+	}
+
+	void workbench_window::present_local_overview()
+	{
+		if (OverviewPage == nullptr || LocalDraft == nullptr || !LocalDraftShown) {
+			return;
+		}
+		// [[BPR-2684]]. The pull request's marks, while its progress is kept
+		// here: the overview it published waits behind the draft.
+		const auto* const pullRequest = progress_refusal() == core::progress_refusal::none && OverviewBehindDraft ? &*OverviewBehindDraft : nullptr;
+		auto              overview    = draft_overview(LocalDraft->projection(), pullRequest);
+		if (!PresentedOverview || *PresentedOverview != overview) {
+			ApplyingLocalRows = true;
+			publish(overview);
+			ApplyingLocalRows = false;
+		}
 	}
 
 	void workbench_window::present_local_changes(const application::local_changes_projection& aProjection)
@@ -318,6 +358,8 @@ namespace bpr::qt {
 		if (const auto document = LocalDraft->edit_document(); LocalSyntaxDispatch && !document.empty() && document != previousEdit) {
 			LocalSyntaxDispatch(LocalDraft->edit_path(), document);
 		}
+		// [[BPR-2672]]. Find is the file's once the Edit view holds one.
+		update_source_find_actions();
 	}
 
 	void workbench_window::apply_local_comparison()
@@ -332,6 +374,8 @@ namespace bpr::qt {
 		// until a person asks for code, or the draft shows another file.
 		if (!LocalTabClosedFor.empty()) {
 			if (local_file_path() == LocalTabClosedFor) {
+				present_author_source();
+				settle_file_progress();
 				return;
 			}
 			LocalTabClosedFor.clear();
@@ -339,12 +383,19 @@ namespace bpr::qt {
 		// [[BPR-2215]]. While This update has no file of its own (as when the
 		// author's Git cannot run), the viewer shows the draft's proposed
 		// diff, not nothing.
-		if (LocalChangesShown && local.File) {
+		// [[BPR-2674]]. Files, in a pull request's worktree, shows the same
+		// file against its merge base with the file on disk: the core says
+		// which comparison is in front.
+		if (local_disk_shown()) {
 			present_local_comparison(local.File->Presented);
 		} else {
 			present_local_comparison(draft.File ? draft.File->Presented : nullptr);
 		}
 		sync_local_file_tab();
+		// [[BPR-2677]]. The notice over the diff is decided for the comparison now in front.
+		present_author_source();
+		// [[BPR-2684]]. And the bar's Seen, Read and Accept for its file.
+		settle_file_progress();
 	}
 
 	auto workbench_window::local_file_path() const -> std::string
@@ -598,10 +649,11 @@ namespace bpr::qt {
 		// The trailing slot is Author's handoff: apply_author_surface shows it.
 		if (ReviewBar != nullptr) {
 			for (auto* const action : ReviewBar->actions()) {
-				const auto name    = action->objectName();
-				const auto pullish = name == QLatin1String{ "reviewBarUpdatesAction" } || name == QLatin1String{ "reviewBarProgressGapAction" }
-					|| name == QLatin1String{ "reviewBarComparingAction" } || name == QLatin1String{ "reviewBarComparisonDividerAction" }
-					|| name == QLatin1String{ "workbenchProgressTrackAction" } || action == ComposeReviewAction || action == CommentAction || action == HeaderSourceAction;
+				const auto name = action->objectName();
+				// [[BPR-2684]]. Not the progress track: the core decides it
+				// (`settle_file_progress`). A pull request's worktree keeps it.
+				const auto pullish = name == QLatin1String{ "reviewBarUpdatesAction" } || name == QLatin1String{ "reviewBarComparingAction" }
+					|| name == QLatin1String{ "reviewBarComparisonDividerAction" } || action == ComposeReviewAction || action == CommentAction || action == HeaderSourceAction;
 				if (pullish) {
 					action->setVisible(!local);
 				}
@@ -693,6 +745,10 @@ namespace bpr::qt {
 		apply_drawer_layout();
 		apply_author_offer();
 		apply_author_surface();
+		// [[BPR-2684]]. The bar's Seen, Read and Accept, as the core decides.
+		settle_file_progress();
+		// [[BPR-2674]]. Refresh is the draft's while one shows.
+		apply_local_refresh_offer();
 	}
 }
 
@@ -705,6 +761,12 @@ namespace bpr::qt {
 				update_status_text();
 			}
 		};
+		// [[BPR-2675]]. The Edit view's edited text is coloured by the same host.
+		LocalDraft->set_edit_syntax_dispatch([this](const std::string& aPath, const std::string& aDocument) {
+			if (LocalDraftShown && LocalSyntaxDispatch) {
+				LocalSyntaxDispatch(aPath, aDocument);
+			}
+		});
 		// The review bar: the candidate and branch lead it, the publishing
 		// steps stand where Compose review does.
 		if (ReviewBar != nullptr) {
@@ -753,6 +815,9 @@ namespace bpr::qt {
 			// covered the strip, so the file edited had no tab, and it
 			// covered a report whose tab was in front.
 			LocalEditHolder = LocalDraft->edit_page();
+			// [[BPR-2672]]. Find's actions follow the file's Find as it opens,
+			// closes and finds.
+			LocalDraft->edit_find()->set_changed([this] { update_source_find_actions(); });
 			if (DocumentColumn != nullptr && DocumentColumn->layout() != nullptr) {
 				static_cast<QVBoxLayout*>(DocumentColumn->layout())->addWidget(LocalEditHolder, 1);
 			} else {
@@ -773,6 +838,14 @@ namespace bpr::qt {
 			[this]() -> std::optional<local_draft_lines> {
 				if (LocalChangesShown || !LocalShown || ComparisonSurface == nullptr || !ComparisonSurface->current_result()) {
 					return std::nullopt;
+				}
+				// [[BPR-2674]]. A file shown from the disk names the draft's
+				// lines only while it holds what the draft captured.
+				if (local_disk_shown()) {
+					const auto& captured = LocalDraft->projection().File;
+					if (!captured || !captured->Presented || !captured->Presented->Right || !LocalShown->Right || *captured->Presented->Right != *LocalShown->Right) {
+						return std::nullopt;
+					}
 				}
 				auto first = std::optional<std::uint32_t>{ };
 				auto last  = std::optional<std::uint32_t>{ };
@@ -819,6 +892,8 @@ namespace bpr::qt {
 				LocalReveal = local_reveal{ .Path = aPath, .First = aFirst, .Last = std::max(aFirst, aLast) };
 				apply_local_reveal();
 			});
+		// [[BPR-2677]]. The notice over Author's code.
+		build_author_source();
 	}
 
 	void workbench_window::apply_local_reveal()

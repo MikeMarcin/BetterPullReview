@@ -68,6 +68,7 @@
 #include "bpr/core/address_feedback.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_fix.hpp"
+#include "bpr/core/feedback_implement.hpp"
 #include "bpr/core/feedback_replies.hpp"
 #include "bpr/core/feedback_report.hpp"
 #include "bpr/core/feedback_result.hpp"
@@ -95,6 +96,8 @@
 #include "bpr/qt/tour_side_chat.hpp"
 #include "bpr/qt/workbench_window.hpp"
 #include "feedback_parts.hpp"
+#include "held_editor.hpp"
+#include "kept_scroll_place.hpp"
 #include "report_page_find.hpp"
 #include "workbench_window_support.hpp"
 #include "wrapping_row.hpp"
@@ -112,6 +115,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -480,6 +484,44 @@ namespace bpr::qt {
 		FeedbackItemsNote->setForegroundRole(QPalette::PlaceholderText);
 		FeedbackItemsNote->setFont(smaller_font(FeedbackItemsNote->font()));
 		deciding->addWidget(FeedbackItemsNote);
+		// [[BPR-2683]]. Why Implement may not be pressed, said over the row it
+		// ends, with what to do and the one action that mends it. The owner,
+		// 2026-12-18: "the implement button is disabled, not clickable. So I'm
+		// stuck." It wears the attention amber an item wears while it waits
+		// for the author: on this page that colour is what waits for me.
+		{
+			auto* const why = new feedback_parts::note{ feedback_parts::note_look::attention, foot };
+			why->setObjectName(QStringLiteral("workbenchFeedbackImplementWhyRow"));
+			auto* const line = new QHBoxLayout{ why };
+			line->setContentsMargins(0, 0, 0, 0);
+			line->setSpacing(10);
+			FeedbackImplementWhy = new QLabel{ why };
+			FeedbackImplementWhy->setObjectName(QStringLiteral("workbenchFeedbackImplementWhy"));
+			FeedbackImplementWhy->setTextFormat(Qt::PlainText);
+			FeedbackImplementWhy->setWordWrap(true);
+			FeedbackImplementWhy->setTextInteractionFlags(Qt::TextSelectableByMouse);
+			FeedbackImplementWhy->setAccessibleName(tr("Why Implement is not available"));
+			line->addWidget(FeedbackImplementWhy, 1);
+			FeedbackImplementGo = new quiet_push_button{ why };
+			FeedbackImplementGo->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+			FeedbackImplementGo->setObjectName(QStringLiteral("workbenchFeedbackImplementGo"));
+			connect(FeedbackImplementGo, &QPushButton::clicked, this, [this] {
+				switch (FeedbackImplementShown.Action) {
+				case core::feedback_implement_action::none: break;
+				case core::feedback_implement_action::show_items:
+					// Next undecided goes on from the item gone to here.
+					if (!FeedbackImplementShown.Blocking.empty() && go_to_feedback_item(FeedbackImplementShown.Blocking.front())) {
+						FeedbackUndecidedAt = FeedbackImplementShown.Blocking.front();
+					}
+					break;
+				case core::feedback_implement_action::fetch_and_update: update_feedback_worktree(); break;
+				}
+			});
+			line->addWidget(FeedbackImplementGo, 0, Qt::AlignTop);
+			deciding->addWidget(why);
+			why->hide();
+			FeedbackImplementWhyRow = why;
+		}
 		auto* const tools = new QWidget{ foot };
 		tools->setObjectName(QStringLiteral("workbenchFeedbackTools"));
 		auto* const row = new detail::wrapping_row{ tools, 6, 6 };
@@ -1004,17 +1046,30 @@ namespace bpr::qt {
 		if (!step.Item) {
 			return;
 		}
+		if (!go_to_feedback_item(*step.Item)) {
+			return;
+		}
+		FeedbackUndecidedAt = *step.Item;
+		if (step.Wrapped && statusBar() != nullptr) {
+			statusBar()->showMessage(tr("Back at the first undecided item."), 4000);
+		}
+	}
+
+	auto workbench_window::go_to_feedback_item(const std::string& aItem) -> bool
+	{
+		if (FeedbackItems == nullptr || AuthorFeedbackPage == nullptr) {
+			return false;
+		}
 		QWidget* card = nullptr;
 		for (auto* const candidate : FeedbackItems->findChildren<QFrame*>(QStringLiteral("workbenchFeedbackItem"), Qt::FindDirectChildrenOnly)) {
-			if (candidate->property("bprFeedbackItem").toString().toStdString() == *step.Item) {
+			if (candidate->property("bprFeedbackItem").toString().toStdString() == aItem) {
 				card = candidate;
 				break;
 			}
 		}
 		if (card == nullptr) {
-			return;
+			return false;
 		}
-		FeedbackUndecidedAt = *step.Item;
 		// The card's top near the list's top, so the item reads from its
 		// start; a card near the end goes as far up as the list scrolls.
 		if (auto* const scroll = AuthorFeedbackPage->findChild<QScrollArea*>(QStringLiteral("workbenchFeedbackScroll")); scroll != nullptr && scroll->widget() != nullptr) {
@@ -1029,9 +1084,7 @@ namespace bpr::qt {
 		} else {
 			card->setFocus(Qt::ShortcutFocusReason);
 		}
-		if (step.Wrapped && statusBar() != nullptr) {
-			statusBar()->showMessage(tr("Back at the first undecided item."), 4000);
-		}
+		return true;
 	}
 
 	auto workbench_window::feedback_find_bar() const -> source_find_bar* { return FeedbackFind == nullptr ? nullptr : FeedbackFind->bar(); }
@@ -1688,7 +1741,15 @@ namespace bpr::qt {
 		/// waiting for the author. Taken, it loses its box and stands beside
 		/// a rule; one only the author can answer is in the attention amber.
 		/// A code reference in the reason or plan opens its lines.
-		void add_proposal(QVBoxLayout& aColumn, QWidget& aCard, const core::feedback_item_evaluation& aState, const QString& aAgent, const bool aAcceptable,
+		/// [[BPR-2683]]. Return in the answer's field keeps the answer, as
+		/// Return sends Iterate…'s field on the same page: both are one line,
+		/// so there is no line to break and Shift+Return keeps it too. The
+		/// page stays where it was read and the keyboard stays in the field
+		/// (`build_feedback_items` carries both across the rebuild a kept
+		/// answer causes). Under a kept answer one quiet line says it is kept
+		/// and, while the item has no disposition (`aDecided`), that Implement
+		/// passes over the item until it has one.
+		void add_proposal(QVBoxLayout& aColumn, QWidget& aCard, const core::feedback_item_evaluation& aState, const QString& aAgent, const bool aAcceptable, const bool aDecided,
 						  std::function<void()> aAccept, std::function<void(std::string)> aAnswer, const core::local_draft_candidate* const aCandidate, const open_lines& aOpen)
 		{
 			if (aState.State == core::feedback_evaluation_state::not_asked) {
@@ -1755,7 +1816,9 @@ namespace bpr::qt {
 				auto* const answer = new QLineEdit{ QString::fromStdString(aState.Answer), block };
 				answer->setObjectName(QStringLiteral("workbenchFeedbackAnswer"));
 				answer->setAccessibleName(workbench_window::tr("Your answer"));
-				answer->setPlaceholderText(workbench_window::tr("Answer in a sentence, or leave it open"));
+				answer->setPlaceholderText(workbench_window::tr("Answer in a sentence and press Return, or leave it open"));
+				answer->setToolTip(workbench_window::tr("Return keeps your answer with your draft. The agent reads it when it fixes this item or drafts its reply. Nothing is sent to GitHub."));
+				answer->setAccessibleDescription(answer->toolTip());
 				answer->setMaxLength(static_cast<int>(core::maximum_feedback_answer_bytes / 4U));
 				QObject::connect(answer, &QLineEdit::editingFinished, block, [answer, was = aState.Answer, give = std::move(aAnswer)] {
 					if (const auto text = answer->text().trimmed().toStdString(); text != was) {
@@ -1763,6 +1826,11 @@ namespace bpr::qt {
 					}
 				});
 				lines->addWidget(answer);
+				if (!aState.Answer.empty()) {
+					lines->addWidget(quiet_label(aDecided ? workbench_window::tr("Answer kept. The agent reads it when it fixes this item or drafts its reply.")
+														  : workbench_window::tr("Answer kept. This item still has no disposition: choose one in its top right corner, and Implement acts on it."),
+												 block, QStringLiteral("workbenchFeedbackAnswerKept")));
+				}
 			}
 			if (!aState.Current) {
 				lines->addWidget(quiet_label(workbench_window::tr("Someone commented since this was proposed."), block, QStringLiteral("workbenchFeedbackProposalStale")));
@@ -2119,20 +2187,8 @@ namespace bpr::qt {
 		FeedbackImplementButton->setVisible(proposal);
 		// RFC-BPR-0145 AC04 ([[BPR-2109]]). The proposal as shown, accepted,
 		// then one fix run over the items to fix. No question between.
-		const auto fixes     = core::feedback_fix_candidates(core::with_proposals_accepted(FeedbackEvaluationShown, FeedbackShown));
-		const auto implement = LocalDraft->feedback_fix_offered() && FeedbackFixAvailable && !projection.Asking;
-		FeedbackImplementButton->setEnabled(implement && (!fixes.empty() || !core::accept_all_candidates(FeedbackEvaluationShown, FeedbackShown).empty()));
-		FeedbackImplementButton->setToolTip(!LocalDraft->feedback_fix_offered() ? tr("Implementing needs your own Git and an agent. Decide and fix each item yourself.")
-												: !FeedbackFixAvailable         ? FeedbackFixWhy
-												: fixes.empty()                 ? tr("Take every proposal as shown. Nothing is proposed to fix.")
-												: fixes.size() == 1U            ? tr("Take every proposal as shown and have the agent fix the 1 item to fix in your worktree. It makes no commit and sends nothing.")
-																				: tr("Take every proposal as shown and have the agent fix the %1 items to fix in your worktree. It makes no commit and sends nothing.")
-																					  .arg(fixes.size()));
-		if (!fixes.empty()) {
-			wear_agent_accent(*FeedbackImplementButton, palette());
-		} else {
-			wear_ordinary_roles(*FeedbackImplementButton);
-		}
+		// [[BPR-2683]]. Whether it may be pressed is the core's, with its reason.
+		present_feedback_implement();
 		present_feedback_response();
 		if (!iterating && FeedbackIterateRow->isVisible()) {
 			FeedbackIterateRow->hide();
@@ -2144,6 +2200,65 @@ namespace bpr::qt {
 														  : tr("About the %1 selected items. Return sends it.").arg(selected));
 		// [[BPR-2653]]. Workflow's Feedback row follows the stage.
 		present_author_mode();
+	}
+
+	void workbench_window::present_feedback_implement()
+	{
+		if (FeedbackImplementButton == nullptr || FeedbackImplementWhyRow == nullptr || LocalDraft == nullptr) {
+			return;
+		}
+		// [[BPR-2683]]. The core decides Implement from the items, the
+		// evaluation and what the host says of a run; this only shows it.
+		FeedbackImplementShown = core::decide_feedback_implement(FeedbackShown, FeedbackEvaluationShown, feedback_answered(),
+																 { .Asking       = LocalDraft->projection().Asking,
+																   .RepliesReady = LocalDraft->feedback_replies_offered() && LocalDraft->feedback_agent_ready(),
+																   .FixOffered   = LocalDraft->feedback_fix_offered(),
+																   .RunAvailable = FeedbackFixHostAvailable,
+																   .RunWhy       = FeedbackFixHostWhy.toStdString(),
+																   .Recovery     = FeedbackRecoveryShown });
+		const auto& decided    = FeedbackImplementShown;
+		const auto  why        = QString::fromStdString(decided.Why);
+		FeedbackImplementButton->setEnabled(decided.enabled());
+		FeedbackImplementButton->setToolTip(decided.enabled() ? QString::fromStdString(core::feedback_implement_press_words(decided)) : why);
+		FeedbackImplementButton->setAccessibleDescription(FeedbackImplementButton->toolTip());
+		// A press that starts the agent wears its accent.
+		if (!decided.Fixes.empty() || !decided.Replies.empty()) {
+			wear_agent_accent(*FeedbackImplementButton, palette());
+		} else {
+			wear_ordinary_roles(*FeedbackImplementButton);
+		}
+		// Never a disabled Implement with no reason beside it: the line stands
+		// whenever the button does and may not be pressed.
+		const auto held = !FeedbackImplementButton->isHidden() && !decided.enabled();
+		auto       said = why;
+		if (held && !decided.Blocking.empty()) {
+			// The items in the way, by name: the first three, then how many more.
+			constexpr auto named = std::size_t{ 3U };
+			auto           names = QStringList{ };
+			for (std::size_t index = 0U; index < decided.Blocking.size() && index < named; ++index) {
+				names.append(feedback_item_words(decided.Blocking[index]));
+			}
+			const auto more = decided.Blocking.size() > named ? static_cast<int>(decided.Blocking.size() - named) : 0;
+			said += QStringLiteral(" ") + (more == 0 ? tr("Undecided: %1.").arg(names.join(QStringLiteral("; "))) : tr("Undecided: %1 and %2 more.").arg(names.join(QStringLiteral("; "))).arg(more));
+		}
+		// A long path may break; a login is not parted from its @.
+		FeedbackImplementWhy->setText(author_worktree_wrappable(said).replace(QStringLiteral("@\u200B"), QStringLiteral("@")));
+		auto ink = palette();
+		ink.setColor(QPalette::WindowText, agent_card::warning_ink(palette()));
+		FeedbackImplementWhy->setPalette(ink);
+		// The line's one action: the way to the items, or the report's own
+		// Fetch and Update where that is the recovery and can run here.
+		const auto action  = decided.Action;
+		const auto offered = action == core::feedback_implement_action::show_items || (action == core::feedback_implement_action::fetch_and_update && FeedbackUpdatePossible);
+		FeedbackImplementGo->setText(QString::fromStdString(core::feedback_implement_action_words(decided)));
+		FeedbackImplementGo->setVisible(held && offered);
+		FeedbackImplementGo->setEnabled(action != core::feedback_implement_action::fetch_and_update || FeedbackRecoveryShown.Offered);
+		FeedbackImplementGo->setToolTip(action == core::feedback_implement_action::show_items
+											? tr("Scroll to the first item with no disposition and put the keyboard on its disposition.")
+											: action == core::feedback_implement_action::fetch_and_update ? FeedbackUpdateButton->toolTip()
+																										  : QString{ });
+		FeedbackImplementGo->setAccessibleDescription(FeedbackImplementGo->toolTip());
+		FeedbackImplementWhyRow->setVisible(held);
 	}
 
 	void workbench_window::press_address_feedback(const bool aWithoutAgent)
@@ -2211,6 +2326,91 @@ namespace bpr::qt {
 	void workbench_window::build_feedback_items(const core::feedback_list& aList)
 	{
 		auto* const column = static_cast<QVBoxLayout*>(FeedbackItems->layout());
+		// [[BPR-2683]], RFC-BPR-0136. What I hold on the page goes across the
+		// rebuild: where the item I am in stands, which of its controls has
+		// the keyboard, and an answer being typed (its words, cursor and
+		// selection). The owner, 2026-12-18, of Return in an answer's field:
+		// "it scrolled me back to the top which was annoying". The field that
+		// had the keyboard was deleted with its card, the keyboard went on to
+		// the next control in the window, and the list scrolled to show it.
+		auto* const scroll   = AuthorFeedbackPage != nullptr ? AuthorFeedbackPage->findChild<QScrollArea*>(QStringLiteral("workbenchFeedbackScroll")) : nullptr;
+		auto        heldItem = QString{ };
+		auto        heldName = QString{ };
+		auto        heldLine = std::optional<detail::held_line>{ };
+		if (auto* const focused = QApplication::focusWidget(); focused != nullptr && FeedbackItems->isAncestorOf(focused)) {
+			for (const auto* above = focused; above != nullptr && above != FeedbackItems; above = above->parentWidget()) {
+				if (above->objectName() == QStringLiteral("workbenchFeedbackItem")) {
+					heldItem = above->property("bprFeedbackItem").toString();
+					break;
+				}
+			}
+			heldName = focused->objectName();
+			heldLine = detail::hold_line(qobject_cast<QLineEdit*>(focused));
+			// An answer being typed is not committed by the rebuild: its field
+			// goes quiet before it loses the keyboard. And the keyboard leaves
+			// here, so hiding the card does not hand it to another control.
+			const auto quiet = QSignalBlocker{ focused };
+			focused->clearFocus();
+		}
+		for (auto* const editor : FeedbackItems->findChildren<QLineEdit*>(QStringLiteral("workbenchFeedbackAnswer"))) {
+			editor->blockSignals(true);
+		}
+		// The place is an item's, not a number: the card I am in stays where
+		// it stood on the page, though a card above it comes back taller or
+		// shorter and the rebuilt cards take several turns to lay out. With
+		// the keyboard in no item the bar is left alone, as before.
+		if (scroll != nullptr && FeedbackPlace == nullptr) {
+			FeedbackPlace = new detail::kept_scroll_place{ *scroll, *FeedbackItems, [this](const QString& aItem) -> QWidget* {
+															  for (auto* const card : feedback_cards(*FeedbackItems)) {
+																  if (card->property("bprFeedbackItem").toString() == aItem) {
+																	  return card;
+																  }
+															  }
+															  return nullptr;
+														  } };
+		}
+		if (FeedbackPlace != nullptr) {
+			if (heldItem.isEmpty()) {
+				FeedbackPlace->drop();
+			} else {
+				FeedbackPlace->hold(heldItem);
+			}
+		}
+		const auto restore = [this, heldItem, heldName, heldLine] {
+			QWidget* target = nullptr;
+			if (!heldItem.isEmpty() && !heldName.isEmpty()) {
+				for (auto* const card : feedback_cards(*FeedbackItems)) {
+					if (card->property("bprFeedbackItem").toString() == heldItem) {
+						target = card->findChild<QWidget*>(heldName);
+						break;
+					}
+				}
+			}
+			if (target == nullptr) {
+				return;
+			}
+			auto* const line = qobject_cast<QLineEdit*>(target);
+			if (line != nullptr && heldLine) {
+				detail::restore_line(*line, *heldLine);
+			} else {
+				target->setFocus(Qt::OtherFocusReason);
+			}
+			// Once the rebuilt card is shown: the keyboard is given again if
+			// it did not stay with a control that was not shown yet.
+			QTimer::singleShot(0, target, [target, line, heldLine] {
+				if (!target->isVisible() || target->hasFocus() || QApplication::focusWidget() != nullptr) {
+					return;
+				}
+				target->setFocus(Qt::OtherFocusReason);
+				if (line != nullptr && heldLine) {
+					if (heldLine->Anchor != heldLine->Cursor) {
+						line->setSelection(heldLine->Anchor, heldLine->Cursor - heldLine->Anchor);
+					} else {
+						line->setCursorPosition(heldLine->Cursor);
+					}
+				}
+			});
+		};
 		while (auto* const item = column->takeAt(0)) {
 			if (auto* const widget = item->widget(); widget != nullptr) {
 				// Out of the page now (a gesture of its own may still be on
@@ -2488,7 +2688,7 @@ namespace bpr::qt {
 				const auto state = core::evaluation_of(FeedbackEvaluationShown, item);
 				const auto agent = QString::fromStdString(FeedbackEvaluationShown && !FeedbackEvaluationShown->AgentName.empty() ? FeedbackEvaluationShown->AgentName : std::string{ "The agent" });
 				add_proposal(
-					*lines, *card, state, agent, state.Proposal && core::disposition_of(state.Proposal->Verdict).has_value(),
+					*lines, *card, state, agent, state.Proposal && core::disposition_of(state.Proposal->Verdict).has_value(), item.Disposition.has_value(),
 					[this, id = item.Id] {
 						if (LocalDraft != nullptr) {
 							static_cast<void>(LocalDraft->accept_feedback(FeedbackShown, { id }));
@@ -2658,6 +2858,7 @@ namespace bpr::qt {
 		column->addStretch(1);
 		show_feedback_rules(*FeedbackItems);
 		present_feedback_fix_controls();
+		restore();
 	}
 
 	// --- RFC-BPR-0123 ([[BPR-2109]]): Fix accepted items and Check the fix ----------------
@@ -2828,6 +3029,8 @@ namespace bpr::qt {
 		FeedbackFixAvailable = FeedbackFixHostAvailable && !FeedbackRecoveryShown.BlocksRun;
 		FeedbackFixWhy       = FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : FeedbackFixHostWhy;
 		const auto step      = FeedbackRecoveryShown.Step == core::feedback_recovery_step::fetch_and_update && possible;
+		// [[BPR-2677]]. The notice over the diff keeps the same press while something runs.
+		FeedbackUpdatePossible = step;
 		FeedbackUpdateButton->setVisible(step || (updating && FeedbackUpdatePressed));
 		FeedbackUpdateButton->setEnabled(FeedbackRecoveryShown.Offered);
 		FeedbackUpdateButton->setText(updating ? tr("Fetching and updating…") : tr("Fetch and Update"));
@@ -2856,6 +3059,8 @@ namespace bpr::qt {
 		if (ChangeSessionChat != nullptr) {
 			ChangeSessionChat->set_standing(FeedbackRecoveryShown.BlocksRun ? QString::fromStdString(core::feedback_recovery_words(FeedbackRecoveryShown)) : QString{ });
 		}
+		// [[BPR-2677]]. The notice over Author's diff offers the same press.
+		present_author_source();
 	}
 
 	void workbench_window::update_feedback_worktree()
@@ -3038,7 +3243,10 @@ namespace bpr::qt {
 
 	void workbench_window::implement_feedback()
 	{
-		if (LocalDraft == nullptr || !FeedbackSource || !LocalDraft->projection().Draft || !FeedbackFixAvailable || LocalDraft->projection().Asking || application::running(FeedbackFixShown)) {
+		// [[BPR-2683]]. Only what the core decided may be pressed: a press that
+		// only drafts replies needs no fix run.
+		present_feedback_implement();
+		if (LocalDraft == nullptr || !FeedbackSource || !LocalDraft->projection().Draft || !FeedbackImplementShown.enabled() || LocalDraft->projection().Asking || application::running(FeedbackFixShown)) {
 			return;
 		}
 		// The proposal as it stands: what was proposed becomes the

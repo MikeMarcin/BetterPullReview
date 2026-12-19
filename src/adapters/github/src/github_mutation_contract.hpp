@@ -501,8 +501,14 @@ namespace bpr::adapters::github::detail {
 	[[nodiscard]] auto compile_staged_review_request(const application::staged_review_request& aRequest)
 		-> review_mutation_request_result;
 	/// \brief Validates authority, returned IDs/URLs, raw bodies and exact bounded pagination.
+	///
+	/// [[BPR-2680]]. `aAnyCommit` reads one review's comment list
+	/// (`list_comments`) whatever commit each comment was written at: a
+	/// review the account left pending may be older than the expected head.
+	/// Such comments are counted and quoted, never adopted or edited.
 	[[nodiscard]] auto parse_staged_review_response(const review_mutation_wire_response&      aResponse,
-													const application::staged_review_request& aExpected)
+													const application::staged_review_request& aExpected,
+													bool                                      aAnyCommit = false)
 		-> review_mutation_parse_result<application::staged_review_observation>;
 
 	/// \brief [[BPR-2263]]. Why `compile_review_submission_request` refuses
@@ -1027,7 +1033,15 @@ namespace bpr::adapters::github::detail {
 	/// `aCollection`, as a tour's comments, each held to what a tour line
 	/// comment is: mine, on the expected head, on a line, not a reply, at its
 	/// own pull request URL and web anchor.
-	[[nodiscard]] auto staged_review_comments(const std::vector<review_comment_collection_entry>& aCollection, const application::staged_review_request& aExpected)
+	///
+	/// [[BPR-2676]]. `aWhereWritten` reads the comments of a review published
+	/// before, each where it was written: `original_commit_id`,
+	/// `original_line` and `original_start_line`, at whatever commit that
+	/// was. After a push GitHub moves such a comment to the new head and
+	/// shifts its line, or leaves it outdated with no `line` (BPR-1538);
+	/// where it was written never changes, and is what a published tour
+	/// stop recorded.
+	[[nodiscard]] auto staged_review_comments(const std::vector<review_comment_collection_entry>& aCollection, const application::staged_review_request& aExpected, bool aWhereWritten = false)
 		-> review_mutation_parse_result<std::vector<application::staged_review_comment>>;
 
 	/// \brief Rejects incomplete pagination and retains every baseline review ID.

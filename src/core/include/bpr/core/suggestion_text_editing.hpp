@@ -264,8 +264,22 @@ namespace bpr::core {
 	struct redo_edit
 	{
 	};
+	/// \brief [[BPR-2672]]. Find and replace: every range of the text becomes
+	/// `Text`, as one step of undo.
+	/// \details `Ranges` are byte offsets of the text, ascending and apart,
+	/// each ending at or before the text's end and none splitting a CRLF;
+	/// ranges that are not change nothing. A line break in `Text` becomes the
+	/// ending of the line its range starts on. One caret is left: the primary
+	/// one, moved with the text before it, or after the replacement of a range
+	/// it stood in. With editable lines, a range that reaches a fixed byte
+	/// refuses the whole edit (`suggestion_edit_refusal::fixed_text`).
+	struct replace_ranges
+	{
+		std::vector<byte_span> Ranges;
+		std::string            Text;
+	};
 	using suggestion_edit = std::variant<move_carets, extend_box, place_caret, add_caret, select_word_at, select_line_at, drag_selection, insert_text, insert_line_break, paste_text,
-										 delete_backward, delete_forward, select_all, collapse_carets, undo_edit, redo_edit>;
+										 delete_backward, delete_forward, select_all, collapse_carets, undo_edit, redo_edit, replace_ranges>;
 
 	/// \brief Whether an edit can change the text, as opposed to only the carets.
 	[[nodiscard]] auto changes_text(const suggestion_edit& aEdit) noexcept -> bool;

@@ -37,7 +37,7 @@
 /// \brief RFC-BPR-0108 ([[BPR-2021]]) through the real workbench window and
 /// the real local-draft composition, on real Git repositories: Home's
 /// Prepare Pull Request… signed out to the proposed diff with source, target
-/// and Local draft identity, without changing the checkout; In preparation;
+/// and the Local chip's identity, without changing the checkout; In preparation;
 /// including a working file and refreshing; a note; a restart; the harness
 /// handoff resuming the same draft; no Review Cycles entry; a prepared
 /// pull request's mark; discard. Renders are written for the owner's look.
@@ -220,7 +220,11 @@ try {
 		expect(view.Draft && view.Outcome == application::local_draft_open_outcome::created, "AC01: a new local draft");
 		draftId = view.Draft->Id;
 		expect(page->identity()->text() == QStringLiteral("feature/search-results into acme/engine main"), "AC01: source and target identity");
-		expect(identity_text(window).contains(QStringLiteral("Local draft")), "AC01: the title row badges it Local draft");
+		// [[BPR-2684]]. The badge is the chip beside the title, saying Local,
+		// where a draft pull request's Draft stands; no words trail the title.
+		expect(!identity_text(window).contains(QStringLiteral("Local")) && window.strip_draft_shown() && qobject_cast<QLabel*>(window.strip_draft_chip()) != nullptr
+				   && qobject_cast<QLabel*>(window.strip_draft_chip())->text() == QStringLiteral("Local"),
+			   "AC01: the title row badges it with the chip Local");
 		expect(page->candidates()->toolTip().contains(QStringLiteral("from merge base")), "AC01: the exact base is disclosed");
 		expect(file_rows(window) == QStringList{ QStringLiteral("src/engine.cpp"), QStringLiteral("src/search.cpp") }, "AC01: only the branch's changes, in the Files drawer; main's later change is not shown");
 		expect(shown_text(window).contains(QStringLiteral("\treturn 1;")) && shown_text(window).contains(QStringLiteral("\treturn search() + 1;")),
@@ -235,8 +239,8 @@ try {
 		page->close_button()->click();
 		settle(s.Lanes);
 		expect(window.showing_home() && window.home_drafts_list()->isVisible() && window.home_drafts_list()->count() == 1
-				   && window.home_drafts_list()->item(0)->text().endsWith(QStringLiteral("Local draft")),
-			   "AC06, X03: In preparation lists the draft as Local draft");
+				   && window.home_drafts_list()->item(0)->text().endsWith(QStringLiteral("Local draft, not on GitHub")),
+			   "AC06, X03, [[BPR-2691]]: In preparation lists the draft as a local draft, in the Local chip");
 		capture(window, QStringLiteral("local-draft-home-in-preparation"));
 		emit window.home_drafts_list()->itemDoubleClicked(window.home_drafts_list()->item(0));
 		settle(s.Lanes);

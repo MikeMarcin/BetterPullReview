@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2686"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Pick new lines in a stop's edit menu",
+  "created": "2026-12-18T20:10:19.075339+00:00",
+  "base": "b25f87fb72c141a11873a1400b1b28c719f4c90c"
+}

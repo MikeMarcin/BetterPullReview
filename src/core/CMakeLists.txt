@@ -80,6 +80,7 @@ add_library(
         src/review_cycle_publication.cpp
         src/git_objects.cpp
         src/suggestion_text_editing.cpp
+        src/text_find.cpp
         src/git_config.cpp
         src/review_cycle_git.cpp
         src/review_cycle_ignore.cpp
@@ -155,7 +156,10 @@ add_library(
         src/workflow_configuration.cpp
         src/workflow_action.cpp
         src/author_mode.cpp
+        src/author_source.cpp
         src/author_worktree.cpp
+        # [[BPR-2673]]. Revealing a worktree file in the file manager.
+        src/file_manager_reveal.cpp
         src/address_feedback.cpp
         src/feedback_evaluation.cpp
         src/feedback_fix.cpp
@@ -166,6 +170,8 @@ add_library(
         src/feedback_report.cpp
         src/change_session_chat.cpp
         src/feedback_fix_product.cpp
+        # [[BPR-2683]]. Whether Implement may be pressed, and why not.
+        src/feedback_implement.cpp
         src/author_tab.cpp
         src/feedback_items.cpp
         src/babysat_status.cpp
@@ -212,6 +218,9 @@ add_library(
         src/drawer_tabs.cpp
         src/review_open_tabs.cpp
         src/tour_publication_head.cpp
+        src/tour_fix_up.cpp
+        src/tour_head_update.cpp
+        src/tour_leftover_review.cpp
         src/tour_stop_acceptance.cpp
         src/tour_agent_session.cpp
         src/skill_delivery.cpp

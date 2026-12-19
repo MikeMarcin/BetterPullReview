@@ -85,10 +85,12 @@ namespace {
 
 	struct provider_state
 	{
-		bool                                                        InEffect      = false;
-		bool                                                        MisboundFacts = false;
-		std::optional<application::review_mutation_failure>         FactoryFailure;
-		std::size_t                                                 Created = 0U, Destroyed = 0U, Submitted = 0U, Reconciled = 0U, Tours = 0U;
+		bool                                                InEffect      = false;
+		bool                                                MisboundFacts = false;
+		std::optional<application::review_mutation_failure> FactoryFailure;
+		std::size_t                                         Created = 0U, Destroyed = 0U, Submitted = 0U, Reconciled = 0U, Tours = 0U, Settled = 0U;
+		/// [[BPR-2680]]. Answer a leftover choice as the other choice.
+		bool                                                        MisanswerLeftover = false;
 		std::vector<application::review_submission_request>         Pending;
 		std::function<void(application::review_submission_result&)> Answer;
 		/// [[BPR-1345]]. What each key's lookup answers.
@@ -119,6 +121,14 @@ namespace {
 				++result->Revision;
 			}
 			return result;
+		}
+		auto settle_leftover_review(const application::staged_review_plan&, const application::staged_leftover_review& aReview, const core::leftover_review_choice aChoice, std::stop_token, std::function<bool()> aAuthorize) -> application::staged_leftover_result override
+		{
+			expect(State->InEffect, "the leftover review's write stays on the effect lane");
+			++State->Settled;
+			expect(aReview.Id == application::review_database_id{ 99U } && aAuthorize && aAuthorize(), "the provider is given the review and a live authorizer");
+			const auto discard = aChoice == core::leftover_review_choice::discard;
+			return { .Choice = State->MisanswerLeftover ? (discard ? core::leftover_review_choice::submit : core::leftover_review_choice::discard) : aChoice, .Outcome = discard ? core::leftover_review_outcome::discarded : core::leftover_review_outcome::submitted };
 		}
 		auto publish_tour(const application::staged_review_plan& aPlan, std::stop_token, application::staged_child_authorizer aAuthorize) -> application::staged_publication_result override
 		{
@@ -468,6 +478,39 @@ namespace {
 			const auto& refused = std::get<application::staged_publication_result>(f.Projection.Terminals.back().Outcome);
 			expect(refused.Failure == failure && !refused.Record && f.State->Tours == 1U, "factory reason reaches tour terminal before provider dispatch");
 		}
+		f.State->FactoryFailure.reset();
+		// [[BPR-2680]]. Submitting or discarding the account's own unsent
+		// review is its own granted, serialized operation with one terminal.
+		using choice        = core::leftover_review_choice;
+		using outcome       = core::leftover_review_outcome;
+		const auto leftover = application::staged_leftover_review{ .Id = application::review_database_id{ 99U }, .WebUrl = "https://github.com/octo-org/review-repository/pull/17#pullrequestreview-99", .Holds = { .Comments = 2U } };
+		expect(!f.Host.settle_leftover_review(plan, leftover, choice::discard, { }), "no grant, no deletion");
+		expect(!f.Host.settle_leftover_review(plan, leftover, choice::discard, f.grant(input)), "a summary's authority does not discard a review");
+		auto nameless = leftover;
+		nameless.Id   = application::review_database_id{ };
+		expect(!f.Host.settle_leftover_review(plan, nameless, choice::discard, application::make_review_submission_testing_grant(f.Session, f.Generation, plan)), "a review that is not identified is not touched");
+		expect(!f.Host.settle_leftover_review(changed, leftover, choice::discard, application::make_review_submission_testing_grant(f.Session, f.Generation, plan)), "a grant for another plan does not discard");
+		auto once = application::make_review_submission_testing_grant(f.Session, f.Generation, plan);
+		expect(f.Host.settle_leftover_review(plan, leftover, choice::discard, once).has_value() && f.State->Settled == 0U, "Discard is queued, with nothing written inline");
+		f.drain();
+		const auto* discarded = std::get_if<application::staged_leftover_result>(&f.Projection.Terminals.back().Outcome);
+		expect(f.State->Settled == 1U && discarded != nullptr && discarded->Choice == choice::discard && discarded->Outcome == outcome::discarded, "it reaches one terminal that says what was done");
+		expect(!f.Host.settle_leftover_review(plan, leftover, choice::submit, once), "the grant is spent: the publication that follows needs its own");
+		expect(f.Host.settle_leftover_review(plan, leftover, choice::submit, application::make_review_submission_testing_grant(f.Session, f.Generation, plan)).has_value(), "Submit is admitted the same way");
+		f.drain();
+		const auto* submitted = std::get_if<application::staged_leftover_result>(&f.Projection.Terminals.back().Outcome);
+		expect(f.State->Settled == 2U && submitted != nullptr && submitted->Choice == choice::submit && submitted->Outcome == outcome::submitted, "and says it was submitted");
+		const auto stoppedFirst = f.Host.settle_leftover_review(plan, leftover, choice::discard, application::make_review_submission_testing_grant(f.Session, f.Generation, plan));
+		expect(stoppedFirst.has_value(), "a third choice is admitted");
+		f.Host.cancel(*stoppedFirst);
+		f.drain();
+		const auto* unsent = std::get_if<application::staged_leftover_result>(&f.Projection.Terminals.back().Outcome);
+		expect(f.State->Settled == 2U && unsent != nullptr && unsent->Outcome == outcome::stopped && unsent->Choice == choice::discard, "Stop before the effect deletes nothing and says so");
+		f.State->MisanswerLeftover = true;
+		expect(f.Host.settle_leftover_review(plan, leftover, choice::discard, application::make_review_submission_testing_grant(f.Session, f.Generation, plan)).has_value(), "a fourth choice is admitted");
+		f.drain();
+		const auto* wrong = std::get_if<application::staged_leftover_result>(&f.Projection.Terminals.back().Outcome);
+		expect(wrong != nullptr && wrong->Choice == choice::discard && wrong->Outcome == outcome::unknown, "an answer about the other choice is not believed");
 	}
 
 	void test_exact_authority_and_async_delivery()

@@ -3,7 +3,10 @@
 #include "bpr/core/agent_context_supplement.hpp"
 #include "bpr/core/hex.hpp"
 #include "bpr/core/sha256.hpp"
+#include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
+
+#include <algorithm>
 
 namespace bpr::application {
 	namespace {
@@ -40,13 +43,19 @@ namespace bpr::application {
 		auto stops(const core::review_tour& aDraft, const tour_agent_context& aContext) -> value
 		{
 			auto result = value::array{ };
+			// [[BPR-2676]]. Where each stop stands after a push, as the tour's
+			// tab says it, so the agent can be asked what to do about a stop
+			// the push changed or removed.
+			const auto update = core::plan_tour_head_update(aDraft);
 			for (const auto& stop : aDraft.Stops) {
 				const auto state   = core::project_tour_stop_status(aDraft, stop, aContext.Attention);
 				auto       related = value::array{ };
 				for (const auto& range : stop.Related) {
 					related.push_back(value{ value::object{ { "range", source(range) }, { "evidence", text("retained_confirmed_range") }, { "mapping", text("unknown_no_related_mapping_observation") }, { "source_reasons", value{ value::array{ text("related_mapping_unknown") } } } } });
 				}
-				auto actions = value::array{ };
+				// The plan lists the stops that are not current.
+				const auto standing = std::ranges::find(update.Stops, stop.Id, &core::tour_stop_update::Stop);
+				auto       actions  = value::array{ };
 				for (const auto& action : state.AvailableActions) {
 					actions.push_back(text(action));
 				}
@@ -54,7 +63,10 @@ namespace bpr::application {
 					{ "id", number(stop.Id.value()) }, { "number", number(result.size() + 1U) }, { "title", text(stop.Title) }, { "explanation", text(stop.Body) }, { "original_confirmed", source(stop.Original) }, { "mapped", source(stop.Mapped) }, { "suggested_destination", destination(stop.Destination) }, { "publication_source", destination(core::publication_source(stop)) }, { "related", value{ std::move(related) } }, { "mapping", text(core::tour_mapping_name(stop.Mapping)) }, { "confirmed_lines", value{ state.ConfirmedLines } }, { "source_attention", value{ state.SourceAttention } }, { "source_reasons", reasons(state.SourceReasons) }, { "confirmation_head", value{ } }, { "confirmation_head_evidence", text("not_recorded_separately_from_range_commit") }, { "preparation", text(preparation(stop.Preparation)) }, { "generated", value{ stop.Suggestion.has_value() } }, { "visited", stop.Suggestion ? value{ stop.Suggestion->Visited } : value{ } }, { "explanation_reaffirmed_head", oid(stop.ReaffirmedHead) }, { "explanation_current", value{ state.ExplanationCurrent } }, { "ready_eligible", value{ state.ReadyEligible } }, { "ready_blockers", reasons(state.ReadyReasons) }, { "publication_blockers", reasons(state.PublicationReasons) }, { "available_actions", value{ std::move(actions) } },
 					// [[BPR-2014]]. The author's acceptance, which no agent can give.
 					{ "acceptance", text(core::stable_name(core::decide_tour_stop_acceptance(aDraft, stop).State)) },
-					{ "acceptance_reason", text(core::stable_name(core::decide_tour_stop_acceptance(aDraft, stop).Reason)) } } });
+					{ "acceptance_reason", text(core::stable_name(core::decide_tour_stop_acceptance(aDraft, stop).Reason)) },
+					{ "after_push", !update.Moved ? value{ } : standing != update.Stops.end() ? text(core::stable_name(standing->Standing))
+																							  : text(core::stable_name(core::tour_stop_standing::current)) },
+					{ "after_push_place", update.Moved && standing != update.Stops.end() ? text(core::tour_stop_move_words(*standing)) : value{ } } } });
 			}
 			return value{ std::move(result) };
 		}
@@ -125,12 +137,12 @@ namespace bpr::application {
 			   "The latest bpr.tour-context.v2 snapshot is authoritative over earlier replies. Stable IDs identify stops; display numbers apply only to this submitted snapshot. "
 			   "Proposals are suggestions until the author accepts each part. Pending, accepted, discarded, superseded and refused outcomes are distinct; unknown outcomes remain unknown. "
 			   "Reading code, accepting prose or a suggested destination never confirms source lines. Source confirmation is separate from preparation Ready and publication eligibility. "
-			   "To confirm a proposed destination: Show in code, select exact lines, edit the stop, then Use selected lines. A confirmed author-selected replacement alone needs no attention warning. "
+			   "To confirm a proposed destination: edit the stop, choose Pick new lines, select exact lines in the code, then Use these lines. A confirmed author-selected replacement alone needs no attention warning. "
 			   "Text or order edits preserve confirmed bindings; new stops, split pieces and retargeting use their actual evidence. Only the author can confirm lines or mark a stop Ready with Ready, next. "
 			   "Missing prose, an unvisited generated stop and revised prose needing Ready do not themselves unconfirm lines. "
 			   "After head movement name the pinned revision you read and the observed head; never claim an old workspace is current. Head changed opens the Still accurate? question; Confirm reaffirms the explanation, separately from choosing lines. "
 			   "Explain Source needs attention and Lines not confirmed using each stop's reason codes, including ambiguous, missing or unavailable evidence; say what is unknown. "
-			   "Available actions report current observations; Show in code and Edit stop lead to line selection before Use selected lines can act. "
+			   "Available actions report current observations; Edit stop and Pick new lines lead to line selection before Use these lines can act. "
 			   "Publication is a separate author operation: Preview publication then Publish tour; Ready is not permission to publish. Ownership, conflicts, read-only mode and unqualified destinations can block it. "
 			   "Never set human confirmation or Ready flags, apply edits yourself, or publish. Return only structured proposals through the requested answer schema. "
 			   "This complete bootstrap accompanies each explicit request because runtime compaction or reconnect cannot establish retained framing. Refreshes submit no inference. "

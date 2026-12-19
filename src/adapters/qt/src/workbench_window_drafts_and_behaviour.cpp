@@ -1298,7 +1298,9 @@ namespace bpr::qt {
 					 QStringLiteral("openModality"),
 					 { { QStringLiteral("Overview"), QStringLiteral("openModalityOverview") },
 					   { QStringLiteral("Review"), QStringLiteral("openModalityReview") },
-					   { QStringLiteral("Last used"), QStringLiteral("openModalityLastUsed") } } },
+					   { QStringLiteral("Last used"), QStringLiteral("openModalityLastUsed") },
+					   // [[BPR-2689]]. Author, for the viewer's own pull request.
+					   { QStringLiteral("Author"), QStringLiteral("openModalityAuthor") } } },
 				// [[BPR-1295]]. Row 1, "Continue review enters", went with
 				// Read: Start and Continue review both enter Review.
 				row{ 3U,

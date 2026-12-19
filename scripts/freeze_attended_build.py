@@ -68,7 +68,7 @@ Usage:
     freeze_attended_build.py freeze --live --name NAME [--commit REV --not-head-because REASON] [--title TEXT] [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--wait SECONDS] [--jobs N]
     freeze_attended_build.py freeze --name NAME --fixture FIXTURE (--open-file PATH | --open-pull-request)
-        [--also-overview "FIXTURE [ARG ...]"]... [--also-feedback-response] [--also-branch-history] [--also-prepared-answers] [--also-prompt-check] [--also-prompt-versions]
+        [--also-overview "FIXTURE [ARG ...]"]... [--also-feedback-response] [--also-branch-history] [--also-author-source] [--also-feedback-implement] [--also-prepared-answers] [--also-prompt-check] [--also-prompt-versions]
         [--commit REV --not-head-because REASON] [--title TEXT] [--next-push [--prepared LINE]] [--require RELPATH]... [--parent DIR]
         [--argument ARG]... [--target TARGET]... [--generate COMMAND]...
         [--ready LINE] [--wait SECONDS] [--jobs N]
@@ -1048,7 +1048,8 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
     course = "update_from_target_desktop" if history else "feedback_response_desktop"
     if preparation and preparation not in ("prompt", "versions"):
         course = {"preparation": "check_failure", "feedback": "feedback_evaluation_desktop", "reviewed": "babysat_preparation",
-                  "proposal": "feedback_evaluation_desktop", "result": "feedback_result_desktop"}[preparation]
+                  "proposal": "feedback_evaluation_desktop", "result": "feedback_result_desktop",
+                  "source": "author_source_desktop", "implement": "feedback_implement_desktop"}[preparation]
     suffix = "Release/" if plan.build == WINDOWS_BUILD else ""
     extension = ".exe" if suffix else ""
     program = f"{plan.build}/tests/end_to_end/{suffix}{course}_public_path{extension}"
@@ -1075,6 +1076,12 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
     if preparation == "prompt":
         return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
                 "argument": "--prompt-check", "opens": "on the import preview with two changes and five refusals"}
+    if preparation == "source":
+        # [[BPR-2674]], [[BPR-2677]]. Author on a changed file, with the
+        # notice over its diff when it is not current. The course starts no
+        # agent.
+        return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
+                "argument": "--look", "opens": "in Author on a changed file, with the notice over its diff when it is not current"}
     return {"program": program, "agent": agent, "git": str(Path(git_path).absolute()), "images": images,
             "argument": "--attended-preparation" if preparation in ("preparation", "feedback", "reviewed") else "--attended-history" if history else "--attended-response",
             "opens": "on the reviewed pull request" if preparation == "reviewed" else "on the prepared answer" if preparation == "preparation" else "on the branch history report" if history else "in Author on Feedback"}
@@ -1083,9 +1090,9 @@ def desktop_images(source: Path, plan: Layout, *, history: bool, preparation: st
 def freeze(options: argparse.Namespace) -> int:
     if options.live:
         if options.fixture or options.open_file or options.open_pull_request or options.next_push or options.require \
-                or options.generate or options.ready or options.also_overview or options.also_feedback_response or options.also_branch_history or options.also_prepared_answers or options.also_prompt_check or options.also_prompt_versions:
+                or options.generate or options.ready or options.also_overview or options.also_feedback_response or options.also_branch_history or options.also_author_source or options.also_feedback_implement or options.also_prepared_answers or options.also_prompt_check or options.also_prompt_versions:
             return fail("--live freezes no fixture: it takes no --fixture, --open-file, --open-pull-request, "
-                        "--next-push, --require, --generate, --also-overview, --also-feedback-response, --also-branch-history, --also-prepared-answers, --also-prompt-check, --also-prompt-versions or --ready")
+                        "--next-push, --require, --generate, --also-overview, --also-feedback-response, --also-branch-history, --also-author-source, --also-feedback-implement, --also-prepared-answers, --also-prompt-check, --also-prompt-versions or --ready")
         return freeze_live(options)
     if not options.fixture or not (options.open_file or options.open_pull_request):
         return fail("a fixture look needs --fixture and one of --open-file or --open-pull-request")
@@ -1154,6 +1161,11 @@ def freeze(options: argparse.Namespace) -> int:
         if plan.build == WINDOWS_BUILD:
             return fail("the branch history course runs the fixture agent's Git on macOS and Linux")
         targets.append("test_update_from_target_desktop_public_path")
+    if options.also_author_source:
+        targets.append("test_author_source_desktop_public_path")
+    if options.also_feedback_implement:
+        # [[BPR-2683]]. The Feedback report's Implement, with the fixture agent.
+        targets.extend(["test_feedback_implement_desktop_public_path", "bpr_fixture_agent"])
     failure = configure_and_build(plan, root, source, targets)
     if failure:
         return fail(failure)
@@ -1187,6 +1199,8 @@ def freeze(options: argparse.Namespace) -> int:
         ("proposal", options.also_feedback_response, ("iterated",)),
         ("result", options.also_feedback_response, ("iterated",)),
         ("history", options.also_branch_history, ("merge_target", "squash", "rebase", "grant", "changes")),
+        ("source", options.also_author_source, ("current", "behind", "github-ahead")),
+        ("implement", options.also_feedback_implement, ("answer", "answered", "undecided")),
         ("prompt", options.also_prompt_check, ("check",)),
         ("versions", options.also_prompt_versions, ("flow", "labels")),
         ("preparation", options.also_prepared_answers, ("check",)),
@@ -1197,7 +1211,7 @@ def freeze(options: argparse.Namespace) -> int:
             continue
         try:
             courses[key] = desktop_images(source, plan, history=key == "history",
-                                          preparation=key if key in ("versions", "prompt", "preparation", "feedback", "reviewed", "proposal", "result") else "")
+                                          preparation=key if key in ("versions", "prompt", "preparation", "feedback", "reviewed", "proposal", "result", "source", "implement") else "")
         except ValueError as error:
             return fail(str(error))
         for step in steps:
@@ -1216,7 +1230,8 @@ def freeze(options: argparse.Namespace) -> int:
         **record, "fixture": options.fixture, "open_file": options.open_file,
         "required": required, "next_push": options.next_push, "executable_sha256": digest,
         "additional_overviews": overviews, "feedback_response": courses.get("response"),
-        "branch_history": courses.get("history"),
+        "branch_history": courses.get("history"), "author_source": courses.get("source"),
+        "feedback_implement": courses.get("implement"),
         "feedback_proposal": courses.get("proposal"), "feedback_result": courses.get("result"),
         "prompt_check": courses.get("prompt"), "prompt_versions": courses.get("versions"),
         "prepared_check": courses.get("preparation"),
@@ -1385,6 +1400,10 @@ def main() -> int:
                         help="build and check the prepared check and Feedback looks with the fixture agent")
     frozen.add_argument("--also-branch-history", action="store_true",
                         help="build and check the three branch history reports on disposable local repositories")
+    frozen.add_argument("--also-author-source", action="store_true",
+                        help="build and check Author's diff and its notice: current (no notice), behind its branch, and GitHub ahead")
+    frozen.add_argument("--also-feedback-implement", action="store_true",
+                        help="build and check the Feedback report's Implement: an answer's box, every item answered and decided, and nothing decided")
     frozen.add_argument("--also-feedback-response", action="store_true",
                         help="build and check the proposal, result, raised decisions, replies and publication against local Git")
     frozen.add_argument("--also-overview", action="append", default=[], metavar="FIXTURE [ARG ...]",

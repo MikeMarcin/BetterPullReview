@@ -1,10 +1,13 @@
 #include "bpr/qt/local_draft_parts.hpp"
 
+#include "bpr/core/address_feedback.hpp"
+#include "bpr/core/author_source.hpp"
 #include "bpr/core/local_draft_self_review.hpp"
 #include "bpr/core/terminal_text.hpp"
 #include "bpr/qt/agent_feature.hpp"
 
 #include "bpr/qt/disclosure_button.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/local_draft_workflow_area.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
 #include "bpr/qt/suggestion_editor.hpp"
@@ -256,6 +259,10 @@ namespace bpr::qt {
 
 		LocalChanges = new local_changes_panel{ Owner };
 		LocalChanges->hide();
+		// [[BPR-2673]]. A listed file's, or folder's, menu offers the reveal.
+		LocalChanges->set_menu_extension([this](QMenu& aMenu, const std::string& aPath, const bool aDeleted) {
+			static_cast<void>(add_reveal_action(aMenu, aPath, QStringLiteral("localChangesReveal"), aDeleted));
+		});
 
 		// The Edit view's page: the file's name, Save, and the editor.
 		EditPage = new QWidget{ Owner };
@@ -292,6 +299,27 @@ namespace bpr::qt {
 		Editor->setObjectName(QStringLiteral("localDraftEditor"));
 		Editor->setAccessibleName(QStringLiteral("File editor"));
 		edit->addWidget(Editor, 1);
+		// [[BPR-2672]]. The owner, 2026-12-18: "edit file on disk doesn't
+		// have line numbers. Doesn't have find and replace or just find in
+		// file." Numbered as the review panes number theirs, in the theme's
+		// gutter colours once a theme is adopted; Find and its replace row
+		// float over the text as the pane's Find does.
+		Editor->set_line_numbers({ }, { });
+		EditFind = new editor_find{ *Editor, *EditPage, QStringLiteral("file") };
+		// [[BPR-2675]]. The owner, 2026-12-18: "any change to the file seems
+		// to break syntax highlighting for changed lines." The editor carries
+		// a line's colours across an edit at once; once typing pauses, the
+		// edited text is classified again, through the host, and adopted only
+		// while it is still the text shown.
+		EditSyntaxPause = new QTimer{ this };
+		EditSyntaxPause->setObjectName(QStringLiteral("localDraftEditSyntaxPause"));
+		EditSyntaxPause->setSingleShot(true);
+		EditSyntaxPause->setInterval(edit_syntax_pause_ms);
+		connect(EditSyntaxPause, &QTimer::timeout, this, [this] {
+			if (EditSyntaxDispatch && !EditPath.empty() && !Editor->read_only()) {
+				EditSyntaxDispatch(EditPath, Editor->text());
+			}
+		});
 		EditPage->hide();
 
 		// The Notes tab's page. RFC-BPR-0127 ([[BPR-2161]]): its notes are
@@ -628,11 +656,18 @@ namespace bpr::qt {
 
 	void local_draft_parts::adopt_edit_syntax(const std::string& aDocument, application::shared_token_spans aSpans)
 	{
-		if (!aSpans || EditDirty || edit_document() != aDocument) {
+		// [[BPR-2675]]. Before, only the text read from disk was coloured, so
+		// a line edited stayed plain until it was saved.
+		if (!aSpans || EditPath.empty() || Editor->text() != aDocument) {
 			return;
 		}
-		const auto classified = classify_text_lines(std::span{ EditRead }, std::move(aSpans));
+		const auto classified = classify_text_lines(std::span{ reinterpret_cast<const std::uint8_t*>(aDocument.data()), aDocument.size() }, std::move(aSpans));
 		Editor->set_syntax(suggestion_syntax_lines(classified, aDocument, SyntaxColors));
+	}
+
+	void local_draft_parts::set_edit_syntax_dispatch(std::function<void(const std::string&, const std::string&)> aDispatch)
+	{
+		EditSyntaxDispatch = std::move(aDispatch);
 	}
 
 	void local_draft_parts::adopt_appearance(const appearance_profile& aProfile)
@@ -640,6 +675,8 @@ namespace bpr::qt {
 		SyntaxColors = code_role_colors_of(aProfile.palette());
 		Editor->set_contrast_variant(aProfile.variant());
 		Editor->set_code_font(aProfile.code_font());
+		Editor->set_line_numbers(aProfile.color(core::appearance_role::code_gutter_background), aProfile.color(core::appearance_role::code_line_number_text));
+		EditFind->adopt_appearance(aProfile);
 	}
 
 	void local_draft_parts::set_discard_question(std::function<bool()> aQuestion)
@@ -725,6 +762,40 @@ namespace bpr::qt {
 		if (chosen && !chosen->trimmed().isEmpty() && chosen->trimmed() != current) {
 			Dispatch.Rename(utf8(chosen->trimmed()));
 		}
+	}
+
+	auto local_draft_parts::add_reveal_action(QMenu& aMenu, const std::string& aPath, const QString& aObjectName, const bool aDeleted) -> QAction*
+	{
+		const auto bound = LocalProjection.Active && !LocalProjection.Subject.Worktree.empty();
+		if (!Dispatch.Reveal || !core::reveal_offered(bound, aPath, aDeleted)) {
+			return nullptr;
+		}
+		auto* const action = aMenu.addAction(text_of(core::reveal_action_text(Dispatch.FileManager)));
+		action->setObjectName(aObjectName);
+		action->setStatusTip(aPath.empty() ? QStringLiteral("Show the worktree folder in the file manager.") : QStringLiteral("Show %1 in the file manager.").arg(text_of(aPath)));
+		connect(action, &QAction::triggered, this, [this, aPath] {
+			if (Dispatch.Reveal) {
+				Dispatch.Reveal(aPath);
+			}
+		});
+		return action;
+	}
+
+	auto local_draft_parts::reveal_outcome_text(const application::file_reveal_outcome& aOutcome, const core::file_manager aManager) -> QString
+	{
+		const auto what = aOutcome.Path.empty() ? QStringLiteral("the worktree folder") : text_of(aOutcome.Path);
+		if (aOutcome.Revealed) {
+			return { };
+		}
+		if (aOutcome.OpenedFolder) {
+			return QStringLiteral("Opened the folder that holds %1: the file manager does not select files here.").arg(what);
+		}
+		const auto verb   = aManager == core::file_manager::finder ? QStringLiteral("reveal") : QStringLiteral("show");
+		auto       reason = text_of(core::reveal_refusal_text(aOutcome.Refusal.value_or(core::reveal_refusal::launch_failed)));
+		if (!aOutcome.Detail.empty()) {
+			reason += QStringLiteral(" %1").arg(text_of(core::plain_terminal_text(aOutcome.Detail)));
+		}
+		return QStringLiteral("Could not %1 %2: %3").arg(verb, what, reason);
 	}
 
 	void local_draft_parts::ask_discard()
@@ -837,8 +908,10 @@ namespace bpr::qt {
 		if (target == nullptr) {
 			return title;
 		}
-		if (Projection.Draft && Projection.Draft->Association) {
-			return QStringLiteral("%1  #%2 %3").arg(repository_text(target->Target.Repository)).arg(Projection.Draft->Association->Number).arg(title);
+		// [[BPR-2684]]. A draft on GitHub is named as its pull request, by the
+		// number of its association or of the publication that linked it.
+		if (const auto number = Projection.Draft ? core::draft_pull_request_number(*Projection.Draft) : std::uint64_t{ 0U }; number != 0U) {
+			return QStringLiteral("%1  #%2 %3").arg(repository_text(target->Target.Repository)).arg(number).arg(title);
 		}
 		return QStringLiteral("%1  %2").arg(repository_text(target->Target.Repository), title);
 	}
@@ -936,7 +1009,10 @@ namespace bpr::qt {
 		case application::local_draft_recovery::store: break;
 		}
 		if (view.Store) {
-			if (view.Store->Failure == application::local_draft_store_failure::full) {
+			if (view.Store->Failure == application::local_draft_store_failure::full && view.Store->Limit == core::maximum_local_draft_candidates) {
+				// [[BPR-2674]]. This draft's own captures, not the profile's drafts.
+				lines << QStringLiteral("This draft already keeps %1 captures, the most it holds, so the worktree was not captured again. Nothing was removed.").arg(view.Store->Used);
+			} else if (view.Store->Failure == application::local_draft_store_failure::full) {
 				lines << QStringLiteral("Local drafts are full (%1 of %2). Discard one to make room; nothing was removed.").arg(view.Store->Used).arg(view.Store->Limit);
 			} else if (view.Store->Failure != application::local_draft_store_failure::stale) {
 				lines << QStringLiteral("Local drafts could not be saved on this computer.");
@@ -1118,6 +1194,8 @@ namespace bpr::qt {
 			menu->clear();
 			auto* const where = menu->addAction(text_of(local.Subject.Worktree));
 			where->setEnabled(false);
+			// [[BPR-2673]]. The worktree folder, shown in the file manager.
+			static_cast<void>(add_reveal_action(*menu, { }, QStringLiteral("localDraftRevealWorktree")));
 			menu->addSeparator();
 			auto* const push = menu->addAction(QStringLiteral("Push"), this, [this] { LocalChanges->push_button()->click(); });
 			push->setEnabled(local.Push.Offered);
@@ -1232,6 +1310,7 @@ namespace bpr::qt {
 				Editor->set_text({ });
 			}
 			Editor->set_read_only(true);
+			EditFind->refresh_availability();
 			return;
 		}
 		if (EditPath != file->Path || (!EditDirty && EditRead != file->Disk)) {
@@ -1242,6 +1321,7 @@ namespace bpr::qt {
 			Editor->set_read_only(false);
 			Editor->set_text(std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() });
 			Editor->Changed = [this] {
+				EditSyntaxPause->start();
 				const auto text = Editor->text();
 				EditDirty       = std::string_view{ reinterpret_cast<const char*>(EditRead.data()), EditRead.size() } != text;
 				present_edit();
@@ -1281,6 +1361,7 @@ namespace bpr::qt {
 			}
 			return std::nullopt;
 		});
+		EditFind->refresh_availability();
 	}
 
 	auto local_draft_parts::status_text(const int aFile, const int aFiles) const -> QString
@@ -1310,7 +1391,25 @@ namespace bpr::qt {
 				counts << QStringLiteral("%1 to push").arg(ahead);
 			}
 			const auto ink = Owner->palette().color(QPalette::Window).lightness() < 128 ? QStringLiteral("#d29922") : QStringLiteral("#9a6700");
-			text += counts.isEmpty() ? QStringLiteral("&nbsp;&nbsp;<span>Up to date</span>") : QStringLiteral("&nbsp;&nbsp;<span style=\"color:%1\">%2</span>").arg(ink, counts.join(QStringLiteral(", ")));
+			// [[BPR-2674]]. "Up to date" is not said under a notice that says
+			// the diff is behind its branch or the branch behind GitHub.
+			auto captured = std::optional<core::git_commit_oid>{ };
+			if (Projection.Draft) {
+				if (const auto shown = std::ranges::find(Projection.Draft->Candidates, Projection.Shown, &core::local_draft_candidate::Ordinal); shown != Projection.Draft->Candidates.end()) {
+					captured = shown->Head;
+				}
+			}
+			const auto standing = core::decide_author_standing({ .Uncommitted = uncommitted,
+																 .ToPush      = ahead,
+																 .Captured    = captured,
+																 .Head        = LocalProjection.Status.Head,
+																 .Differs     = Projection.RefreshOffered,
+																 .Hosted      = core::feedback_head_of(LocalProjection.Status, LocalProjection.Hosted).State });
+			if (standing == core::author_standing::counts) {
+				text += QStringLiteral("&nbsp;&nbsp;<span style=\"color:%1\">%2</span>").arg(ink, counts.join(QStringLiteral(", ")));
+			} else if (standing == core::author_standing::up_to_date) {
+				text += QStringLiteral("&nbsp;&nbsp;<span>Up to date</span>");
+			}
 		} else if (Projection.Draft && !Projection.RefreshOffered) {
 			text += QStringLiteral("&nbsp;&nbsp;<span>Worktree unchanged</span>");
 		}
@@ -1355,6 +1454,8 @@ namespace bpr::qt {
 	auto local_draft_parts::use_target_button() const noexcept -> QPushButton* { return UseTarget; }
 	auto local_draft_parts::rebind_button() const noexcept -> QPushButton* { return Rebind; }
 	auto local_draft_parts::editor() const noexcept -> suggestion_editor* { return Editor; }
+	auto local_draft_parts::edit_find() const noexcept -> editor_find* { return EditFind; }
+	auto local_draft_parts::edit_file_open() const noexcept -> bool { return !EditPath.empty() && LocalProjection.Active && LocalProjection.File.has_value() && !LocalProjection.File->EditRefusal; }
 	auto local_draft_parts::save_button() const noexcept -> QPushButton* { return Save; }
 	auto local_draft_parts::create_button() const noexcept -> QPushButton* { return Create; }
 	auto local_draft_parts::branch_button() const noexcept -> QToolButton* { return Branch; }

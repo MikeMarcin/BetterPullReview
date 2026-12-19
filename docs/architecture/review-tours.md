@@ -105,8 +105,7 @@ edited as the overview's description is: the pencil hides, the title is a
 wrapping editor that stays whole, nothing else sits on the title row but the
 chat toggle, and **Cancel** (Esc, the text as the editor opened
 on it) and **Save** (Command/Control+Return, the default) sit at the card's
-foot, after Show in code and the trash (**Remove stop**), which asks "Remove this stop?" under the row (Shift-click removes at once, and the trash turns red while Shift is held). **Use selected lines** is a quiet link offered only while the stop is
-written. The card's trash and every stop's menu remove that stop; Undo brings
+foot, after Show in code and the trash (**Remove stop**), which asks before it removes, at the trash itself, and names Undo, which brings the stop back; a Shift-click removes at once, and the trash is red while Shift is held on it ([[BPR-2676]], [[BPR-2679]]: in the tour's tab every stop has its trash at rest, on its card; [[BPR-2690]]: at the right end of its row, after Accept or the choices a moved pull request left it, so the trashes stand in one column). While a stop is written its controls are one row: Cancel and Accept, with Enhance, **More** and the trash at its end, three icons of one size and one look (owner, 2026-12-18: "the trashcan belongs in that right group", "so all 3 match style"); **Pick new lines** is in More's menu alone, on every stop, moved or not ([[BPR-2686]], [[BPR-2687]]). When Enhance or Generate comment fails, its failure notice is the last thing above that row, under the explanation and over the control that failed, and the card grows for it and closes up when it is dismissed ([[BPR-2693]]). The linked-code tools (Link selected lines, Unlink, the Linked code list) and **Use selected lines** with its Alt+Shift+U key are gone (owner, 2026-12-18: the pair was "pretty useless", and of the link options "I dont know how to use or what these link options would even do"). A stop's `Related` ranges stay in the model: merging stops keeps the merged stop's lines there so a split restores them, an agent's outline may name related places, and the agent's context lists them; nothing in the window shows or edits them. The card's trash and every stop's menu remove that stop; Undo brings
 it back. Readiness reads from the ring: a green tick for Ready, an amber
 number for Editing, a warning on the ring for Needs attention, a dashed ring
 for Suggested. Until RFC-BPR-0133 an **Expand** button opened a tour page in
@@ -154,7 +153,7 @@ publication and recovery below are unchanged.
   row (the title, the publication's action, **Close tour**), the line of
   state, the head card (Draft Tour's row and the agent's bar), then every
   stop as a card. Since the owner's 2026-12-08 "I don't even see how to
-  publish a tour anymore", the head's action (Publish…, Update on GitHub…,
+  publish a tour anymore", the head's action (Publish…, Publish update…,
   Resume, Details) stands on the title row just before Close tour
   (`tour_head_bar::set_actions_only`), not under Draft Tour in the head card;
   the line under the title says where the tour stands, so the row has no
@@ -845,6 +844,131 @@ history. A repeated equal observation retains the last differing observation;
 successful publication clears that difference list. A clean profile states
 “No prior local tour version.” Changed-stop navigation uses the existing outline
 and does not create viewed-file receipts, approval, acceptance or resolution.
+
+### After the pull request moves ([[BPR-2676]])
+
+The core owns one decision for a tour whose pull request moved,
+`plan_tour_head_update` (`bpr/core/tour_head_update.hpp`): each stop is
+current, follows (unpublished, the same code at these or other lines), changed,
+gone or not compared yet, with where it was, where its code is now and the
+choices it has. `prepare_tour_follow_head` is one undoable `restore` that moves
+every following stop onto its lines at the new head with its acceptance;
+`prepare_tour_keep_here` puts a changed stop on the lines the comparison found
+and accepts it there, which for a published stop is the explicit retarget
+above. `decide_tour_publish_blockers` names every stop that keeps the tour from
+being published, in a sentence, and the first to go to; the head
+(`decide_tour_head`), the publication section's status and its Go to stop N all
+read it. The words (`tour_head_update_title`, `tour_stop_move_words` and the
+rest) are the core's; Qt lays them out as the notice over the stops and as each
+stop's group of actions. When a push brings the notice, the tab is scrolled to
+it once (`reveal_moved_notice`), in the tab's next showing if it was behind a
+file; the open stop does not take the view back while that happens.
+
+The host compares accepted code with a new head when the window's epoch
+presentation is published (`check_tour_material`), with no file on screen. It
+did so only when a selected file's comparison was published, so a tour in its
+own tab stayed "not compared yet" and its update was refused as incomplete.
+
+An update's verification reads the comments of a review published before where
+they were written (`observe_staged_comments(…, aWhereWritten)`,
+`original_commit_id`, `original_line`, `original_start_line`): a push moves a
+comment to the new head or leaves it outdated with no line, and neither is the
+source the published stop recorded. A review pending under the same account is
+reported by the first read, before any write (`staged_publication_result::
+Leftover`); what the author can do about it is the next section.
+`published_tour` keeps a stop accepted across the "Replaces [original
+discussion]" note the application itself appends.
+
+### A review left pending ([[BPR-2680]])
+
+GitHub keeps one pending review per person on a pull request, and a tour's new
+stops are a review, so a review the author started and never sent keeps the
+tour from being published. The application never adopts it, and submits or
+deletes it only when the author says so.
+
+- **Core** (`bpr/core/tour_leftover_review.hpp`) decides and words everything.
+  `leftover_review` is what the review holds: its comment count (unknown when
+  the comments could not be read), whether it has a summary, and the first
+  lines of up to three comments. `decide_leftover_review` gives the banner:
+  a title that is the remedy, why, what each choice does, what stands on
+  GitHub, and the offers (Submit is not offered for an empty review, which
+  GitHub refuses). `plan_leftover_discard_question` words the question
+  Discard asks, with what is lost. `decide_leftover_outcome` says whether the
+  publication goes on after an attempt and what the status line reads;
+  `leftover_review_working` words the waiting panel.
+- **Application.** `review_submission_port::settle_leftover_review` is the one
+  effect; `review_submission_application_host::settle_leftover_review` runs it
+  as a serialized operation of its own, admitted for the plan whose Publish
+  met the review and consuming a publication grant, with one terminal
+  (`staged_leftover_result`). The grant is asked again at the write.
+- **GitHub adapter.** `review_submission_session::execute_tour` reports the
+  pending review with what it holds (`read_leftover`: the review list, then
+  the review's own comments, held to their author and review but not to the
+  expected head, since they were written at whatever head the author saw).
+  `settle_leftover_review` reads again, refuses a review that is no longer
+  the one shown (`changed`), and sends one request of the closed staged
+  catalog: `submit_comment` with the review's own summary (an empty body is
+  compiled for this operation alone; GitHub takes it for a review that holds
+  a comment) or `discard_pending`. No journal row is written: the review's
+  own state on GitHub is the record, and an answer that was lost is settled
+  by listing the reviews again.
+- **Composition.** `review_tour_publication_workflow` keeps the leftover
+  review, the attempt that last failed and the choice under way; on a
+  terminal it asks the core and, when the previewed plan is still the
+  tour's, sends that same plan with a new grant (`send_publication`). Stop
+  pressed while the review is dealt with holds the tour back even when it
+  came too late for the review (`leftover_publication::stopped`): the status
+  line says what happened to the review and asks for a new preview.
+- **Qt.** The banner shows the core's lines and one button for each offer,
+  wrapping in a narrow tab. Discard opens `destructive_question`
+  (`tourDiscardPendingConfirmation`, Cancel under the keyboard); a banner
+  that changes under an open question closes it. While the host works the
+  section is the waiting panel (`tour_publication_phase::clearing`) with
+  Stop. A banner that arrives is scrolled into view.
+
+### Fixed by the agent or by hand ([[BPR-2679]])
+
+`bpr/core/tour_fix_up.hpp` owns what the notice adds for the stops a push left
+to the author.
+
+**Fix with the agent.** `plan_tour_fix_request` lists the changed and gone
+stops that are the author's to move and words the question; the application
+host sends it as a turn of the whole tour's chat (`request_tour_fix`), so its
+reply, its cost, Stop and a failure are that chat's. A whole-tour answer
+(`bpr.tour-revise.v2`) may carry `move_stops`, decoded into
+`tour_ask_answer::Moves`. `propose_tour_fix` checks each move against the tour
+the agent was shown, the tour now and the pull request's head files, and makes
+a `tour_fix_proposal`: a `tour_stop_fix` for each stop it can place, and an
+unplaced stop with its reason for each it cannot. The proposal is the window's
+transient state, for one head; a further push lets it go. Qt shows it on the
+notice's rows (old place, proposed place, the code there, the explanation
+before and after, Accept and Discard, and Accept all).
+`prepare_tour_fix_accept` is one `restore` for any number of stops; the tab
+dispatches it and then tells the window which stops were decided.
+
+A stop takes a proposed place as `Mapped` with `author_selected`, exactly as
+Use these lines leaves it, so `needs_tour_destination` holds and a published
+stop is published again there. A `tour_source_range` names a comparison, and
+the core never makes one up: the range is built on a `tour_fix_ground`, a file
+some comparison has as its after side at the current head. `tour_fix_grounds`
+reads the ones the tour's own stops hold; `review_tour_host::compared_files`
+adds those the window observed (`observe_comparison`), in memory. An
+unpublished stop with no ground takes the place as its `Destination`; a
+published one is `not_compared` and keeps its choices.
+
+**The trash.** `decide_tour_remove` says whether a press asks (a Shift-click
+does not) and `plan_tour_remove_question` words the question; Qt opens it as a
+menu at the control pressed, Keep active; under a trash, which ends its row, the menu's right edge is on the trash's. `tour_remove_hint` words the trash's
+tooltip, and Qt draws it red while Shift is held with the pointer or the
+keyboard on it.
+
+**Picking new lines.** `review_tour_editor::picking_lines` names the stop Pick
+new lines is choosing lines for; the window shows `tour_line_pick_band` over
+the code while it does, with `plan_tour_line_pick`'s words and the host's
+answer to what the selection is as a place in the pull request
+(`set_tour_line_pick_source`). Use retargets the stop as the code's menu does
+and ends the pick, which saves and accepts the stop; Cancel ends it with the
+stop as it was. Either works with the tour's tab not yet back in front.
 
 The complete fixture manual lifecycle and the separately pending operator course
 are recorded in the [tour verification ledger](../verification/RFC-BPR-0039-0043.md)

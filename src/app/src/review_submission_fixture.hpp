@@ -27,8 +27,19 @@ namespace bpr::app::detail {
 		std::vector<application::staged_review_entity>      PreviousReviews;
 		std::vector<application::staged_review_comment>     PreviousComments;
 		std::vector<std::string>                            StagedWritePaths;
-		std::vector<application::staged_review_comment>     StagedComments, CompatibilityComments;
-		std::optional<std::string>                          StagedDescription;
+		/// [[BPR-2676]]. What a push did to a published comment, as GitHub
+		/// answers it in the pull request's collection (BPR-1538): moved to
+		/// the new head and shifted by this many lines, or left outdated,
+		/// with `line` and `start_line` null and `commit_id` the head it was
+		/// written at. Where it was written stays on `original_*` either way.
+		struct pushed_comment
+		{
+			bool         Outdated = false;
+			std::int32_t Shift    = 0;
+		};
+		std::map<std::uint64_t, pushed_comment>         PushedComments;
+		std::vector<application::staged_review_comment> StagedComments, CompatibilityComments;
+		std::optional<std::string>                      StagedDescription;
 		/// Synthetic read-only check collections for composed Overview courses.
 		std::optional<std::string> CheckRuns, CommitStatuses;
 		std::optional<std::string> MergeAssessment, ReviewRequests, BranchRules, BranchProtection, ReviewHistory, ConversationComments;
@@ -46,6 +57,17 @@ namespace bpr::app::detail {
 		std::size_t StagedBaselineReads = 0U, StagedFaultAtRead = 0U;
 		bool        StagedMalformedBaseline = false, StagedLargeBaseline = false;
 		bool        StagedFileQualified = false, StagedQualified = true, StagedConflict = false, StagedRejectDescription = false, StagedBlockNext = false, StagedBlocked = false;
+		/// [[BPR-2680]]. The review `StagedConflict` lists as the account's
+		/// own, left pending before the tour (review 99): its summary and
+		/// its comments, oldest first. GitHub takes its submit as a comment
+		/// review and its deletion (MikeMarcin/BPR-Test#271); once submitted
+		/// it is listed as any review is. `RefuseLeftover` answers the next
+		/// of either with 422 and changes nothing. Neither counts among the
+		/// tour's own `StagedWrites`.
+		std::string              LeftoverSummary;
+		std::vector<std::string> LeftoverComments  = { "nit: this name hides what it counts", "Why is the limit 8 here?" };
+		bool                     LeftoverSubmitted = false, RefuseLeftover = false;
+		std::size_t              LeftoverSubmits = 0U, LeftoverDiscards = 0U;
 		/// [[BPR-2628]]. Hold the next account read of a tour's identity
 		/// check, as `StagedBlockNext` holds a write, until `StagedBlocked`
 		/// is cleared; and how many holds have begun, write or read.

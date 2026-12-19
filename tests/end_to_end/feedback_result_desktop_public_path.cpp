@@ -4,6 +4,7 @@
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
 #include "../workspace_contract/workspace_fixture.hpp"
+#include "attended_look_quit_probe.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/core/feedback_evaluation.hpp"
 #include "bpr/core/feedback_replies.hpp"
@@ -508,9 +509,16 @@ try {
 	// attended sample takes the exact same fixture route as this test.
 	if (aArgc >= 7 && std::string_view{ aArgv[5] } == "--attended-response" && std::string_view{ aArgv[6] } == "iterated") {
 		expect(QApplication::activeModalWidget() == nullptr && feedback->isVisible(), "the iterated page is open");
+		const auto check = aArgc == 8 && std::string_view{ aArgv[7] } == "--check";
+		if (aArgc != 7 && !check) {
+			return EXIT_FAILURE;
+		}
+		// [[BPR-2688]]. The look quits as the application does; a check
+		// presses Quit's key from every field of the report.
+		e2e::let_the_look_quit_and_check(window, *feedback, check, [&s] { settle(s.Lanes); });
 		std::cout << "ATTENDED_RESULT_iterated" << std::endl;
-		if (aArgc != 7) {
-			return aArgc == 8 && std::string_view{ aArgv[7] } == "--check" ? EXIT_SUCCESS : EXIT_FAILURE;
+		if (check) {
+			return EXIT_SUCCESS;
 		}
 		auto pump = QTimer{ };
 		QObject::connect(&pump, &QTimer::timeout, &app, [&s] { s.Lanes.drain(); });

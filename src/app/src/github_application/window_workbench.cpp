@@ -285,6 +285,12 @@ namespace bpr::app {
 			Window->publish(history);
 		}
 		refresh_agent_authority();
+		// [[BPR-2676]]. The epoch holds a new head once it has accepted the
+		// read that named it, and says so here. The accepted code of a tour's
+		// stops is compared with that head now, with no file's comparison on
+		// screen: before, a tour read in its own tab stayed "not compared
+		// yet" until a file was opened, and could not be published.
+		check_tour_material();
 		const auto* comparison = aUpdate.Transition.has_value()
 				&& aUpdate.Transition->Comparison.has_value()
 			? &*aUpdate.Transition->Comparison
@@ -710,6 +716,11 @@ namespace bpr::app {
 			return;
 		}
 #endif
+		// [[BPR-2684]]. A worktree file's progress asked before the comparison
+		// was available is asked again now that one may be.
+		if (WorktreeProgressWanted) {
+			observe_worktree_progress(std::string{ *WorktreeProgressWanted }, true);
+		}
 		auto window = WorkbenchHost->preparation_window();
 		// The selected file is already being opened by the reviewer's own
 		// request; preparing it too would only compete with that.

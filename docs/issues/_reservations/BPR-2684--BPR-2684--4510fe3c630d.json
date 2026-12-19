@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2684"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Published authored PR with local workspace: title says Local draft; file accept/read states missing",
+  "created": "2026-12-18T19:14:40.734731+00:00",
+  "base": "3add406774172fdc460e7a3224acb42af0e1b55c"
+}

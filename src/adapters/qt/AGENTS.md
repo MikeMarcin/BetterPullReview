@@ -290,6 +290,92 @@ themes, rendering mechanics, and event translation.
   find widget for a page of words. What is undecided, the next undecided
   item and the head's words are the core's (`undecided_feedback_items`,
   `next_undecided_feedback_item`, `undecided_feedback_words`).
+- Implement on Feedback's report is the core's decision, and a disabled
+  Implement always has its reason beside it ([[BPR-2683]]; owner,
+  2026-12-18: "the implement button is disabled, not clickable. So I'm
+  stuck"). `present_feedback_implement` shows
+  `core::decide_feedback_implement`: the button's enabled state, the line
+  over its row (`workbenchFeedbackImplementWhy`) and that line's one action
+  (`workbenchFeedbackImplementGo`). Do not work out the enabled state in the
+  window, and do not leave a reason in a tooltip alone. The same goes for any
+  decision button added to the report's foot.
+- `build_feedback_items` rebuilds every card, and carries what the user
+  holds across it ([[BPR-2683]], RFC-BPR-0136; owner, 2026-12-18, of Return
+  in an answer's field: "it scrolled me back to the top"): the card in use
+  stays where it was on the page, the keyboard returns to the control of the
+  same object name in the same item, and an answer being typed keeps its
+  words and is not committed by the rebuild. A control added to an item's
+  card that can hold the keyboard needs an object name, or the rebuild drops
+  the keyboard from it. Never hide or delete a card's focused control before
+  taking the keyboard from it: Qt hands it to the next control and the
+  scroll area follows.
+- A moved tour's notice, its trash and its picking mode ([[BPR-2679]];
+  owner, 2026-12-18: Pick new lines "landed on a diff with no guidance on
+  what to do", "Delete should ask for confirmation, with Shift bypassing
+  it"). Every word and decision is `bpr/core/tour_fix_up.hpp`'s: which stops
+  Fix with the agent asks about, the proposal and what may be accepted, the
+  remove question and whether a press asks, the picking band's words and
+  whether Use can be pressed. Do not word any of these in Qt. A stop's trash
+  is `trash_icon_button`, the last control of the stop's row on every stop,
+  at its right end ([[BPR-2690]]), and it goes through `ask_remove_stop`; do not connect a trash or a
+  Drop stop to `remove_stop` directly, and do not move the trash by a stop's
+  state. The question is a non-modal `QMenu` at the control pressed
+  (`remove_question()`); a test answers it by triggering `tourStopRemoveYes`
+  or `tourStopRemoveKeep`, and sends a real Shift mouse press to bypass it.
+  A written stop's controls are one row: Cancel and Accept, with Enhance,
+  More and the trash (`tourStopActions`) at its end; at rest Enhance and More
+  give way and the trash keeps its place, as each card's trash ends its own
+  row. Those three wear one face at one square (`paint_stop_tool`,
+  `stop_tool_side`; owner, 2026-12-18: "so all 3 match style"); do not give
+  one of them a native bezel or another size. Enhance is a raised chip only
+  while it says something in words (Generate comment, Stop drafting). Pick new lines is More's
+  menu alone (`tourStopMorePickLines`), on every stop, moved or not, through
+  `choose_stop` ([[BPR-2686]], [[BPR-2687]]). The linked-code tools (Link
+  selected lines, Unlink, the Linked code list) and Use selected lines with
+  its Alt+Shift+U key are gone (owner: "I dont know how to use or what these
+  link options would even do"); do not bring them, or a second row of
+  tools, back. `tour_editor_action::retarget_stop` is Use these lines, the
+  band's and the code menu's.
+  The band over the code is `tour_line_pick_band`, placed by
+  `workbench_window_tour_line_pick.cpp` while `picking_lines()` names a stop
+  and the code is in front; ending a pick goes through `finish_line_pick` or
+  `cancel_line_pick`, which work whether or not the tour's tab is back in
+  front yet. A reader that shows code from a permalink joins `readers()` (or
+  it never receives its snippet) and is held by a host that follows its
+  height (`reader_host`). A word-wrapped label takes its size policy before
+  `setWordWrap(true)`: a policy set after clears the height-for-width the
+  wrap set, and the label is laid out at its unwrapped hint.
+- Author's Edit view numbers its lines and finds and replaces in its file
+  ([[BPR-2672]]; owner, 2026-12-18: "edit file on disk doesn't have line
+  numbers. Doesn't have find and replace or just find in file").
+  `suggestion_editor::set_line_numbers` owns the gutter's measure (a review
+  pane's); do not number lines beside the editor. Find is `editor_find`: the
+  pane's `source_find_bar` after `set_replace_scope`, a child of the Edit
+  page, not of the editor (the editor keeps Tab while it is editable).
+  Matches, steps and replace ranges are the core's (`core::find_in_text`,
+  `step_text_find`, `plan_replace`, `plan_replace_all`), and a replacement is
+  `core::replace_ranges` applied by the editor, so it is one undo step; do
+  not edit the text a second way. View > Find, Next, Previous and Find and
+  Replace reach it while `core::decide_find_key` names the editor.
+- The draft surface (`LocalDraftShown`) shows two things: a local draft, and
+  a pull request's worktree ([[BPR-2684]]; owner, 2026-12-18: "it is on GitHub
+  already so I don't understand why it says local draft in my title header").
+  Never write "local draft" on it from `LocalDraftShown` alone: the core says
+  which it is (`core::window_subject_of`). The title row's name and chip are
+  `core::decide_title_identity`'s, shown by `update_strip_identity` and the
+  one `draft_state_chip` (`set_kind`: Draft or Local); add no second chip and
+  no words trailing the title. The bar's Seen, Read and Accept are
+  `core::decide_file_progress`'s, applied only by `settle_file_progress`: do
+  not show or hide `workbenchProgressTrackAction` anywhere else. `Receipt` is
+  the receipt of the file in front and `HeldReceipt` whatever the host last
+  published; in a worktree a receipt of another file never reaches the steps.
+  The worktree's Files rows take the pull request's marks by path in
+  `present_local_overview`, from the overview kept behind the draft.
+  A worktree's author case, and so the Workflow drawer's words and handoff,
+  is `core::draft_author_case`'s ([[BPR-2691]]): never call a pull request a
+  draft unless GitHub says so. Home's In preparation rows take their reason
+  from `core::decide_preparation_row` and draw the Local chip with
+  `paint_draft_state_chip`, the chip's own painter.
 - A change to a report's finding that its chat proposes ([[BPR-2465]]) is the
   chat's own card, an attachment of `core::chat_finding_edit_proposal`: each
   part that changes as Before and After, what the new place takes

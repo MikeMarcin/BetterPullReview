@@ -3139,6 +3139,10 @@ function(bpr_verify_app_source_tree app_source_root)
         "src/diagnostic_controls.cpp"
         "src/diagnostic_export_directory.cpp"
         "src/discuss_busy_fixture.hpp"
+        # [[BPR-2673]]. The file manager launch Author's reveal runs; outside
+        # the pinned production manifest, so no digest changes.
+        "src/file_manager_launcher.cpp"
+        "src/file_manager_launcher.hpp"
         "src/foundation_application.cpp"
         "src/github_application.cpp"
         "src/github_application/agent_composition.cpp"
@@ -5001,8 +5005,111 @@ function(bpr_verify_app_source_tree app_source_root)
     # present_review_comment_holds), so Ask the agent follows the setup.
     # Presentation only; no grant, provider, credential, transport, mutation
     # or publication path changes.
+    # [[BPR-2672]] reseal over BPR-2668. main.cpp's tests-on author look
+    # gains --attended-local-draft-edit PATH: once the worktree is read it
+    # opens PATH in Author's Edit view (open_local_file, the view picker's
+    # Edit segment) and prints ATTENDED_LOCAL_DRAFT_EDIT_SHOWN. It types,
+    # finds, replaces and writes nothing. Tests-on look only; no grant,
+    # provider, credential, transport, mutation or publication path changes;
+    # the other two digests are unchanged.
+    # [[BPR-2676]] reseal over BPR-2672. window_workbench.cpp compares a
+    # tour's accepted code with a new head when the window's epoch
+    # presentation is published (check_tour_material), with no file on
+    # screen. tour_publication_plan.cpp's incomplete status is the core's
+    # sentence naming the stops (decide_tour_publish_blockers).
+    # review_submission_workflow.cpp keeps the address of a review pending on
+    # GitHub that the staged session's first read reported, says so in its
+    # status and banner, and window_tours.cpp opens it on request
+    # (open_pending_review) through the profile's browser, as On GitHub
+    # does. The tests-on fixture gains the tour-moved pull request
+    # (TourMovedCourse, the tour-moved-v1 fixture name) and what GitHub does
+    # to a review comment after a push (review_submission_fixture's
+    # PushedComments); main.cpp's tests-on --attended-tour-moved-look writes,
+    # accepts and publishes a tour to that fixture and prints
+    # ATTENDED_TOUR_MOVED_SHOWN once the push is read; with
+    # BPR_ATTENDED_TOUR_UPDATE set, a check then keeps one stop, drops one and
+    # publishes the update through the tab's buttons
+    # (ATTENDED_TOUR_UPDATE_PUBLISHED). No new write is sent:
+    # the staged publication's requests, order, journal, grant, provider,
+    # credential and transport are unchanged; the other two digests are
+    # unchanged.
+    # [[BPR-2679]] reseal over BPR-2676. window_tours.cpp sends the moved
+    # notice's Fix as a turn of the whole tour's chat (request_tour_fix: the
+    # question is the core's, plan_tour_fix_request), builds the agent's
+    # move_stops into a proposal when that turn ends (core::propose_tour_fix,
+    # grounded on the comparisons review_tour_host::compared_files holds),
+    # keeps the proposal as window state for one head, and hands the tab what
+    # to show with a permalink to each proposed place (present_tour_fix,
+    # note_tour_fix_decided). window_construction.cpp gives the window what
+    # the selected lines are as a place in the pull request for the picking
+    # band (set_tour_line_pick_source), wires the Fix (set_tour_fix_dispatch)
+    # and presents it again when the agent picker changes.
+    # window_composition.hpp declares these and the two members (TourFix,
+    # TourFixRun). main.cpp's tests-on BPR_ATTENDED_TOUR_UPDATE check answers
+    # the trash's question, and with the value "fix" takes the agent's way
+    # (Fix, Accept all, Publish update; ATTENDED_TOUR_FIX_PUBLISHED). No new
+    # write is sent: a fix is an ordinary whole-tour ask turn through the
+    # existing agent session, accepting one is the tab's own restore command,
+    # and the staged publication's requests, order, journal, grant, provider,
+    # credential and transport are unchanged; the other two digests are
+    # unchanged.
+    # [[BPR-2684]] reseal over BPR-2679 (main at a194a6ecb merged into the lane). A pull request's worktree keeps the
+    # pull request's file progress: window_construction.cpp wires the
+    # window's set_worktree_progress_dispatch to observe_worktree_progress
+    # (window_review_ledger.cpp), which resolves the material of the pull
+    # request's file at the worktree path in front through the workbench
+    # host's preparation_request and the epoch host's prepare, as
+    # start_preparation does for a file about to be opened, and has the
+    # review ledger retain and publish that file's receipt
+    # (observe_material, exactly the observation opening the file makes). An
+    # ask that finds no comparison yet is kept and asked again from
+    # start_preparation (window_workbench.cpp) and a bounded timer;
+    # leaving the worktree observes the selected file's receipt again
+    # (observe_selected_receipt, split out of observe_selected_material);
+    # window_shutdown.cpp stops the read. main.cpp's tests-on author-worktree
+    # look gains --author-worktree-open (the fixture's pull request is read
+    # open, not as a draft) and --author-worktree-progress (one file opened,
+    # Accept pressed through the bar, ATTENDED_AUTHOR_WORKTREE_PROGRESS and
+    # ATTENDED_AUTHOR_WORKTREE_ACCEPTED printed), and saves the look's last
+    # frame offscreen where BPR_ATTENDED_SAMPLE_RENDERS names a folder, as
+    # the other looks do. Receipts are the private
+    # ledger's on this computer: no GitHub request, grant, provider,
+    # credential, transport, mutation or publication path changes; the other
+    # two digests are unchanged.
+    # [[BPR-2680]] reseal over BPR-2684 (main at 5e95c552b and then at c7e424201
+    # merged into the lane). This one adds a write, reviewed here.
+    # review_submission_workflow.cpp keeps the account's own pending review
+    # that the staged session's first read reported, with what it holds
+    # (staged_publication_result::Leftover), and builds its banner and
+    # Discard's question from the core's words (decide_leftover_review,
+    # plan_leftover_discard_question). On the banner's Submit or confirmed
+    # Discard it asks review_submission_application_host::
+    # settle_leftover_review for that review only (settle_leftover): the
+    # same admission check as Publish, a publication grant issued by the same
+    # factory for the same previewed plan and consumed by the host, one
+    # serialized operation, one terminal. On that terminal it asks the core
+    # (decide_leftover_outcome) and, when the previewed plan is still the
+    # tour's, sends that plan through the unchanged publish path with a new
+    # grant (send_publication, the tail dispatch already ran); a Stop pressed
+    # while the review was dealt with sends nothing more. The session
+    # sends one request of the existing closed catalog (submit_comment with
+    # the review's own summary, or discard_pending) after reading that the
+    # review is still the one shown; no journal row, provider, credential or
+    # transport changes. window_tours.cpp routes the two new editor actions
+    # to the workflow. Tests-on only: review_submission_fixture serves the
+    # pending review, its comments, its submit and its deletion, and
+    # main.cpp gains --attended-tour-leftover-look on tour-moved-v1
+    # (ATTENDED_TOUR_LEFTOVER_SHOWN; with BPR_ATTENDED_TOUR_LEFTOVER set to
+    # discard or submit a check takes that way through the banner's buttons).
+    # The other two digests are unchanged.
+    # [[BPR-2691]] reseal over BPR-2680 (main at 5df212702 merged into the lane). main.cpp's tests-on author-worktree
+    # look adds the Workflow drawer's headline and handoff text to its
+    # ATTENDED_AUTHOR_WORKTREE_PROGRESS line, so the course can say an open
+    # pull request's worktree is not called a draft. Words only: no GitHub
+    # request, grant, provider, credential, transport, mutation or
+    # publication path changes; the other two digests are unchanged.
     set(bpr_expected_production_app_manifest_digest
-        "040d9c8158fd5caa8e21807193a8628ad9f5edfe0552e19b91bf5b6420b00670"
+        "81238ca787bdf2f5541dc266638e5bb90ffc146c8a99827faa01395a707aa6f1"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

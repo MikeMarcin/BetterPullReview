@@ -128,7 +128,7 @@ namespace bpr::core {
 		if (!aTour.ReadOnly) {
 			result.AvailableActions.emplace_back("Edit stop");
 			if (aAttention.Source && valid(*aAttention.Source)) {
-				result.AvailableActions.emplace_back("Use selected lines");
+				result.AvailableActions.emplace_back("Use these lines");
 			}
 			if (acceptance.State != tour_acceptance_state::accepted && tour_stop_accept_need(aTour, aStop) == tour_accept_need::nothing) {
 				result.AvailableActions.emplace_back("Accept");

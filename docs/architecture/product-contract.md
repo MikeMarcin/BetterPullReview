@@ -429,6 +429,27 @@ window shows it in Author. Opening the pull request again offers **Open
 Worktree** instead. Setting a worktree up is available where the author's
 own Git runs: macOS, Linux and, since [[BPR-2603]], Windows.
 
+A pull request on GitHub is never called a local draft, whatever worktree it
+has ([[BPR-2684]]; the owner, 2026-12-18: "it is on GitHub already so I don't
+understand why it says local draft in my title header"). In its worktree the
+title row names the pull request, by repository, number and title, and wears
+the Draft chip only while GitHub says it is an open draft. A draft with no
+pull request is named by its title and wears a chip saying **Local**, the
+Draft chip's own shape, in the same place; its tooltip says it is only on
+this computer.
+
+The pull request's per-file progress stays with it there (the owner: "my
+accept and read States for each file and controls seem to be completely
+missing"). Each file in the worktree's Files wears the pull request's Seen,
+Read or Accepted mark for its path, and the review bar keeps Seen, Read and
+Accept in Review and in Author, on the pull request itself too. In the
+worktree they act on the pull request's file at the path in front. They rest
+and say why until the pull request is read, for a file committed here and not
+pushed ("This file is not in the pull request on GitHub yet: there is no
+review progress to keep for it."), and while the file's progress is being
+read. Being scrolled through in a worktree marks nothing read. A local draft
+with no pull request keeps no file progress and shows no track.
+
 Author finds the clone the way agent setup does ([[BPR-2510]]): the clone
 linked for the agent's review of the repository, otherwise the clones in
 Settings' clone folders whose remotes name it. In those clones it looks for a
@@ -599,6 +620,49 @@ Review, and from Overview or Discuss the file is read in Review. Author's
 left drawer has **Files**, **Search** and **This update**, opening on This
 update; its Edit view stands where the comparison stands, under the tabs.
 
+The Edit view numbers its file's lines and finds and replaces in it
+([[BPR-2672]]; the owner, 2026-12-18: "In Author mode, edit file on disk
+doesn't have line numbers. Doesn't have find and replace or just find in
+file."). The gutter is a review pane's: the code font, the theme's gutter
+colours, and the comparison's marks at its edge. **Find** (Cmd+F, Ctrl+F)
+opens the pane's Find bar over the file: a count, every match marked, the
+one in front selected, Next and Previous wrapping, Match Case and Whole
+Word, Escape to close. **Find and Replace** (Option-Cmd-F; Ctrl+H on Windows
+and Linux), or the chevron on the bar, adds the replacement with **Replace**
+and **Replace All**; each is one step of the editor's undo, and nothing is
+written until Save. A file that cannot be edited can be found in and not
+replaced in. Regular expressions are not offered there. Syntax colours
+follow edits ([[BPR-2675]]): a line typed in or replaced keeps its colours at
+once, and the edited text is classified again once typing pauses.
+
+Author's diff follows its worktree and says when it is not current
+([[BPR-2674]]; the owner, 2026-12-18: "I am currently looking at the diff of
+a file and it doesn't match what's on GitHub. It matches an earlier commit
+and refreshing doesn't seem to update what I'm seeing in the app."). In a
+pull request's worktree a file picked in **Files** is compared against the
+merge base with the file on disk on the right, the bytes the Edit view
+reads, and the draft captures its branch again when the branch's head moves.
+A local draft with no pull request keeps its capture until the author's
+Refresh. The window's **Refresh** reads the draft's worktree and GitHub's
+branch, and coming back to the application reads the worktree.
+
+A diff that is current has nothing over it ([[BPR-2677]]; the owner,
+2026-12-18, of the line [[BPR-2674]] stood over every diff to name both
+sides by commit: "This is garbage ux"). When the captured diff is behind its
+branch, or GitHub has commits the branch lacks, one row stands between the
+document tabs and the code: the warning mark, a bold headline with no commit
+in it and a second line under it in the secondary ink that names the commits
+short, in the words of the card the owner chose ([[BPR-2682]]: "This diff is
+behind your branch." over "This diff shows your branch at 05dfd00. It is now
+at e688cbf.", and "GitHub has commits your branch does not." over "Your
+branch is at bdf0cca. GitHub's is at 24d5ac6."), and one push button,
+**Refresh** or **Fetch and Update**, which is greyed while something runs. Diverged
+history, a draft that keeps as many captures as it may, and a file with
+uncommitted changes a captured diff does not show are said the same way with
+no button. Over the Edit view, which shows the file on disk, only what GitHub
+has is said. The status line says "Up to date" only when nothing is left to
+commit, push, capture or fetch.
+
 The report's tab belongs to **Author** ([[BPR-2639]]; the owner, rejecting
 the first look on 2026-12-15: "And why does this feedback document table
 follow me out of author into discuss and review? I can't even figure out how
@@ -743,8 +807,16 @@ from Home, the pull request's header or Pull Request › Address Feedback is
 decided the same way once the items are read; Pull Request › Address Feedback
 Without an Agent never starts one. An evaluation prepared beforehand is
 current, so the press opens on the proposal. The proposal's only stage
-buttons are **Implement** and **Iterate…**. An item proposed Needs your answer
-has a one-line place to answer, kept with the evaluation. Iterate… opens a
+buttons are **Implement** and **Iterate…**. Whether Implement can be pressed
+is the core's decision (`core::decide_feedback_implement`, [[BPR-2683]]):
+whenever it cannot, a line over its row says why and what to do, names the
+items in the way and offers the one action that mends it (**Go to the
+first**, or **Fetch and Update**); a reason is never left in a tooltip alone.
+With nothing to fix, Implement drafts the replies, and a capture that is
+behind the worktree does not hold a feedback fix. An item proposed Needs your
+answer has a one-line place to answer, kept with the evaluation: Return keeps
+the answer, and the report stays where it was read with the keyboard in the
+field. Iterate… opens a
 one-line field under the strip, never a dialog; clicking an item's card (or
 Space on it) makes the words about the selected items. Return sends them as a
 further read-only turn of the evaluation's conversation: my words are the
@@ -802,7 +874,11 @@ press of its own to be sent.
 ## Discuss: one page for the conversation (RFC-BPR-0146)
 
 The window's modes are Overview ⌘1, Review ⌘2 and Discuss ⌘3, and Author ⌘4
-on my own pull request or local draft. A local draft has Discuss once its
+on my own pull request or local draft. A pull request, my own included, opens
+in the mode Settings › Review's "A pull request opens in" names (Overview by
+default); loading or reading it again never switches to Author by itself, and
+the setting's Author choice opens my own pull request in Author and anyone
+else's on Overview ([[BPR-2689]]). A local draft has Discuss once its
 pull request exists and the window has read that pull request's conversation,
 as Address feedback leaves it; until then Discuss's segment and ⌘3 are
 disabled and say why ([[BPR-2652]]). Discuss is the one page for the whole

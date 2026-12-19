@@ -4747,10 +4747,26 @@ bpr_enable_warnings(test_review_tour_publication_public_path)
 # head nor its words.
 # BPR-2628: revoked revokes the window's lease at the second write's
 # admission; the publication stops there and says the connection was replaced.
-foreach(course native compat stop conflict unsupported maintenance reconciliation held-read manual repairs mixed file push home-open revoked)
+# BPR-2676: moved publishes, then a push adds, edits and removes lines; with
+# no file opened the tour's tab lists the stops that need the author, the
+# update is published over comments GitHub moved or left outdated, and a new
+# tour is drafted and published over the old one past a pending review.
+foreach(course native compat stop conflict unsupported maintenance reconciliation held-read manual repairs mixed file push home-open revoked moved)
     bpr_add_network_isolated_test(NAME application_review_tour_publication_${course} WINDOWS_UNCONTAINED COMMAND test_review_tour_publication_public_path ${course} "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-${course}.png")
     set_tests_properties(application_review_tour_publication_${course} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)
 endforeach()
+
+# [[BPR-2679]]. fixed is moved's push, fixed by the agent: Fix 2 stops with
+# Fixture agent in the notice, its proposal for each stop, Accept all as one
+# edit, and the update published with every stop kept. No real agent runs.
+if(BPR_BUILD_AGENT_INTEGRATIONS)
+    add_dependencies(test_review_tour_publication_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_review_tour_publication_fixed WINDOWS_UNCONTAINED
+        COMMAND test_review_tour_publication_public_path fixed "${CMAKE_CURRENT_BINARY_DIR}/review-tour-publication-fixed" "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_review_tour_publication_fixed PROPERTIES
+        ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 180
+        PASS_REGULAR_EXPRESSION "review-tour-publication:fixed:pass")
+endif()
 
 # [[BPR-2462]]. A tour Draft Tour has just made, on the Fixture agent,
 # publishes in one review on github.com and on GHES, its stops the drafted
@@ -5750,6 +5766,37 @@ if(TARGET Git::Git)
             set_property(TEST application_local_draft_author_desktop_public_path_macos_style APPEND PROPERTY ENVIRONMENT "${bpr_fixture_shell_environment}")
         endif()
     endif()
+    # [[BPR-2674]], [[BPR-2677]]. Author's diff shows the current source and
+    # wears a notice only when it is not current: a commit and push from a
+    # pull request's worktree are followed with no press and nothing is said
+    # over the diff, the window's Refresh reads the worktree, the Edit view
+    # and the diff agree on the after side, and GitHub ahead of the branch is
+    # one notice with Fetch and Update. A real worktree and a local bare
+    # repository standing in for GitHub; no agent runs.
+    bpr_add_executable(test_author_source_desktop_public_path author_source_desktop_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    target_link_libraries(test_author_source_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_author_source_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    target_compile_features(test_author_source_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_author_source_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_author_source_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_author_source_desktop_public_path)
+    bpr_add_network_isolated_test(NAME application_author_source_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_author_source_desktop_public_path --git "$<TARGET_FILE:Git::Git>")
+    set_tests_properties(application_author_source_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/author-source-desktop"
+        PASS_REGULAR_EXPRESSION "author-source-desktop-public-path:(pass|skipped)"
+        TIMEOUT 240)
+    # The looks the owner judges reach their state under `--check`.
+    foreach(look IN ITEMS current behind github-ahead)
+        bpr_add_network_isolated_test(NAME application_author_source_look_${look} WINDOWS_UNCONTAINED
+            COMMAND test_author_source_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --look "${look}" --check)
+        set_tests_properties(application_author_source_look_${look} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            PASS_REGULAR_EXPRESSION "ATTENDED_SOURCE_${look}"
+            TIMEOUT 240)
+    endforeach()
     # RFC-BPR-0110 ([[BPR-2026]], [[BPR-2027]]). The Description and Tour
     # areas through the same window and composition, with a scripted agent.
     bpr_add_executable(test_local_draft_tour_desktop_public_path local_draft_tour_desktop_public_path.cpp "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
@@ -5833,6 +5880,25 @@ if(TARGET Git::Git)
         PASS_REGULAR_EXPRESSION "local-draft-self-review-desktop-public-path:(pass|skipped)"
         TIMEOUT 180)
     # RFC-BPR-0123 ([[BPR-2108]]). Evaluate feedback on Feedback.
+    # [[BPR-2688]]. A look's check presses Quit's key through
+    # QWindowSystemInterface (attended_look_quit_probe.hpp), as a platform
+    # plugin delivers it, so the shortcut map sees it as it would from the
+    # keyboard. Only QtGui's one versioned header directory is taken.
+    if(APPLE)
+        file(GLOB bpr_attended_look_qtgui_private LIST_DIRECTORIES true
+            "${Qt6Gui_DIR}/../../QtGui.framework/Headers/[0-9]*.[0-9]*.[0-9]*")
+    else()
+        file(GLOB bpr_attended_look_qtgui_private LIST_DIRECTORIES true
+            "${Qt6Gui_DIR}/../../../include/QtGui/[0-9]*.[0-9]*.[0-9]*")
+    endif()
+    list(LENGTH bpr_attended_look_qtgui_private bpr_attended_look_qtgui_private_count)
+    if(NOT bpr_attended_look_qtgui_private_count EQUAL 1)
+        message(FATAL_ERROR "Expected one versioned QtGui private header directory, found: ${bpr_attended_look_qtgui_private}")
+    endif()
+    function(bpr_attended_look_quit_probe target)
+        target_include_directories(${target} SYSTEM PRIVATE
+            "${bpr_attended_look_qtgui_private}" "${bpr_attended_look_qtgui_private}/QtGui")
+    endfunction()
     bpr_add_executable(test_feedback_evaluation_desktop_public_path feedback_evaluation_desktop_public_path.cpp)
     if(APPLE)
         # A look of Feedback is drawn by Cocoa, kept off the screen (BPR_NATIVE_LOOK=1).
@@ -5840,6 +5906,7 @@ if(TARGET Git::Git)
     endif()
     target_link_libraries(test_feedback_evaluation_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
     target_include_directories(test_feedback_evaluation_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    bpr_attended_look_quit_probe(test_feedback_evaluation_desktop_public_path)
     target_compile_features(test_feedback_evaluation_desktop_public_path PRIVATE cxx_std_23)
     bpr_enable_hardening(test_feedback_evaluation_desktop_public_path)
     if(WIN32)
@@ -5853,6 +5920,19 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-evaluation-desktop"
         PASS_REGULAR_EXPRESSION "feedback-evaluation-desktop-public-path:(pass|skipped)"
         TIMEOUT 180)
+    # [[BPR-2688]]. Its two looks reach their state under `--check` and quit from every field.
+    bpr_add_network_isolated_test(NAME application_feedback_evaluation_look_items WINDOWS_UNCONTAINED
+        COMMAND test_feedback_evaluation_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>" --attended-preparation items --check)
+    set_tests_properties(application_feedback_evaluation_look_items PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        PASS_REGULAR_EXPRESSION "QUIT_FROM_FIELDS [0-9]+.*ATTENDED_FEEDBACK_items"
+        TIMEOUT 240)
+    bpr_add_network_isolated_test(NAME application_feedback_evaluation_look_iterated WINDOWS_UNCONTAINED
+        COMMAND test_feedback_evaluation_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>" --attended-response iterated --check)
+    set_tests_properties(application_feedback_evaluation_look_iterated PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        PASS_REGULAR_EXPRESSION "QUIT_FROM_FIELDS [0-9]+.*ATTENDED_PROPOSAL_iterated"
+        TIMEOUT 240)
     # RFC-BPR-0123 ([[BPR-2109]]). Fix accepted items and Check the fix.
     bpr_add_executable(test_feedback_fix_desktop_public_path feedback_fix_desktop_public_path.cpp)
     if(APPLE)
@@ -5881,6 +5961,7 @@ if(TARGET Git::Git)
     endif()
     target_link_libraries(test_feedback_result_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
     target_include_directories(test_feedback_result_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    bpr_attended_look_quit_probe(test_feedback_result_desktop_public_path)
     target_compile_features(test_feedback_result_desktop_public_path PRIVATE cxx_std_23)
     bpr_enable_hardening(test_feedback_result_desktop_public_path)
     if(WIN32)
@@ -5894,6 +5975,44 @@ if(TARGET Git::Git)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-result-desktop"
         PASS_REGULAR_EXPRESSION "feedback-result-desktop-public-path:(pass|skipped)"
         TIMEOUT 240)
+    # [[BPR-2688]]. Its look reaches its state under `--check` and quits from every field.
+    bpr_add_network_isolated_test(NAME application_feedback_result_look_iterated WINDOWS_UNCONTAINED
+        COMMAND test_feedback_result_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>" --attended-response iterated --check)
+    set_tests_properties(application_feedback_result_look_iterated PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        PASS_REGULAR_EXPRESSION "QUIT_FROM_FIELDS [0-9]+.*ATTENDED_RESULT_iterated"
+        TIMEOUT 240)
+    # [[BPR-2683]]. Every item decided, the yellow boxes answered: Implement, and why not when it is not.
+    bpr_add_executable(test_feedback_implement_desktop_public_path feedback_implement_desktop_public_path.cpp)
+    if(APPLE)
+        # A look of Feedback is drawn by Cocoa, kept off the screen (BPR_NATIVE_LOOK=1).
+        target_sources(test_feedback_implement_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/tests/adapters_qt/native_look_startup.cpp")
+    endif()
+    target_link_libraries(test_feedback_implement_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
+    target_include_directories(test_feedback_implement_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+    bpr_attended_look_quit_probe(test_feedback_implement_desktop_public_path)
+    target_compile_features(test_feedback_implement_desktop_public_path PRIVATE cxx_std_23)
+    bpr_enable_hardening(test_feedback_implement_desktop_public_path)
+    if(WIN32)
+        target_link_libraries(test_feedback_implement_desktop_public_path PRIVATE advapi32 BetterPullReview::Platform)
+    endif()
+    bpr_enable_warnings(test_feedback_implement_desktop_public_path)
+    add_dependencies(test_feedback_implement_desktop_public_path bpr_fixture_agent)
+    bpr_add_network_isolated_test(NAME application_feedback_implement_desktop_public_path WINDOWS_UNCONTAINED
+        COMMAND test_feedback_implement_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>")
+    set_tests_properties(application_feedback_implement_desktop_public_path PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-implement-desktop"
+        PASS_REGULAR_EXPRESSION "feedback-implement-desktop-public-path:(pass|skipped)"
+        TIMEOUT 240)
+    # The looks the owner judges reach their state under `--check`.
+    foreach(look IN ITEMS answer answered undecided)
+        bpr_add_network_isolated_test(NAME application_feedback_implement_look_${look} WINDOWS_UNCONTAINED
+            COMMAND test_feedback_implement_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>" --attended-response "${look}" --check)
+        set_tests_properties(application_feedback_implement_look_${look} PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            PASS_REGULAR_EXPRESSION "QUIT_FROM_FIELDS [0-9]+.*ATTENDED_IMPLEMENT_${look}"
+            TIMEOUT 240)
+    endforeach()
     # RFC-BPR-0111 ([[BPR-2029]], [[BPR-2030]]).
     bpr_add_executable(test_local_draft_publication_desktop_public_path local_draft_publication_desktop_public_path.cpp)
     target_link_libraries(test_local_draft_publication_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
@@ -5938,6 +6057,7 @@ if(TARGET Git::Git)
         endif()
         target_link_libraries(test_feedback_response_desktop_public_path PRIVATE BetterPullReview::Composition BetterPullReview::SQLite3)
         target_include_directories(test_feedback_response_desktop_public_path PRIVATE "${PROJECT_SOURCE_DIR}/src/app/src")
+        bpr_attended_look_quit_probe(test_feedback_response_desktop_public_path)
         target_compile_features(test_feedback_response_desktop_public_path PRIVATE cxx_std_23)
         bpr_enable_hardening(test_feedback_response_desktop_public_path)
         bpr_enable_warnings(test_feedback_response_desktop_public_path)
@@ -5948,6 +6068,15 @@ if(TARGET Git::Git)
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;BPR_LOCAL_DRAFT_RENDER_DIR=${CMAKE_CURRENT_BINARY_DIR}/feedback-response-desktop"
             PASS_REGULAR_EXPRESSION "feedback-response-desktop-public-path:(pass|skipped)"
             TIMEOUT 240)
+        # [[BPR-2688]]. Its looks reach their state under `--check` and quit from every field.
+        foreach(look IN ITEMS plan published refused replies raised-proposal raised-result behind no-change)
+            bpr_add_network_isolated_test(NAME application_feedback_response_look_${look}
+                COMMAND test_feedback_response_desktop_public_path --git "$<TARGET_FILE:Git::Git>" --agent "$<TARGET_FILE:bpr_fixture_agent>" --attended-response "${look}" --check)
+            set_tests_properties(application_feedback_response_look_${look} PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+                PASS_REGULAR_EXPRESSION "QUIT_FROM_FIELDS [0-9]+.*ATTENDED_RESPONSE_${look}"
+                TIMEOUT 240)
+        endforeach()
         # [[BPR-2602]]. Update from target with agent in Author, and Status's
         # shortcut to it: an author change run in the author's own worktree,
         # where the fixture agent runs real `git fetch` and `git merge`

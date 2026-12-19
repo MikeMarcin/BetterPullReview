@@ -17,10 +17,12 @@
 #include "bpr/qt/destructive_question.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
 #include "bpr/qt/item_side_chat.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/private_review_panel.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
@@ -1426,7 +1428,7 @@ namespace bpr::qt {
 		// Owner on the live build, 2026-11-11: no stray status text in the
 		// Tour panel. A writing request's notice is the window's status line.
 		TourEditor->set_notice_dispatch([this](const QString& aText) { statusBar()->showMessage(aText, 8000); });
-		// RFC-BPR-0133. Publish…, Update on GitHub… and Details open the
+		// RFC-BPR-0133. Publish…, Publish update… and Details open the
 		// tour's tab, where what GitHub will show stands under the head card.
 		TourEditor->set_publication_dispatch([this] {
 			// RFC-BPR-0110 X04: a local draft's tour publishes nothing; its
@@ -1585,6 +1587,9 @@ namespace bpr::qt {
 			TourEditor->side_chat()->open(thread, std::nullopt, false);
 			TourChatReturning = false;
 		}
+		// [[BPR-2679]]. Picking a stop's new lines is said over the code,
+		// and only there.
+		present_tour_line_pick();
 	}
 
 	void workbench_window::apply_tour_drawer_content()
@@ -2104,6 +2109,10 @@ namespace bpr::qt {
 			ComparisonSurface->setVisible(!document && !editing);
 			if (LocalEditHolder != nullptr) {
 				LocalEditHolder->setVisible(editing);
+			}
+			// [[BPR-2672]]. The Edit view's Find closes with the view.
+			if (!editing && LocalDraft != nullptr && LocalDraft->edit_find()->shown()) {
+				LocalDraft->edit_find()->close(false);
 			}
 		}
 		ReportView->setVisible(report);

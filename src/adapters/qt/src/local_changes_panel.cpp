@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPlainTextEdit>
@@ -35,6 +36,9 @@ namespace bpr::qt {
 		constexpr int path_role    = Qt::UserRole + 1;
 		constexpr int added_role   = Qt::UserRole + 2;
 		constexpr int removed_role = Qt::UserRole + 3;
+		/// [[BPR-2673]]. A folder row's worktree path; a file row's deletion.
+		constexpr int folder_role  = Qt::UserRole + 4;
+		constexpr int deleted_role = Qt::UserRole + 5;
 
 		[[nodiscard]] auto text_of(const std::string& aText) -> QString { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); }
 		[[nodiscard]] auto utf8(const QString& aText) -> std::string { return aText.toUtf8().toStdString(); }
@@ -239,6 +243,15 @@ namespace bpr::qt {
 			};
 			connect(made, &QTreeWidget::itemClicked, this, gesture);
 			connect(made, &QTreeWidget::itemActivated, this, gesture);
+			// [[BPR-2673]]. A row's menu: a heap menu that deletes itself on
+			// close, opened with popup(), as the Files tree's is ([[BPR-1034]]).
+			made->setContextMenuPolicy(Qt::CustomContextMenu);
+			connect(made, &QWidget::customContextMenuRequested, this, [this, made](const QPoint& aAt) {
+				if (auto* const menu = make_row_menu(made->itemAt(aAt), made); menu != nullptr) {
+					menu->setAttribute(Qt::WA_DeleteOnClose);
+					menu->popup(made->viewport()->mapToGlobal(aAt));
+				}
+			});
 			return made;
 		};
 		const auto header = [](QLabel* const aTitle, QPushButton* const aButton) {
@@ -435,6 +448,28 @@ namespace bpr::qt {
 	void local_changes_panel::set_consent_question(std::function<bool()> aQuestion) { ConsentQuestion = std::move(aQuestion); }
 	void local_changes_panel::set_file_gesture(std::function<void(const std::string& aPath)> aGesture) { FileGesture = std::move(aGesture); }
 
+	void local_changes_panel::set_menu_extension(std::function<void(QMenu&, const std::string&, bool)> aExtension) { MenuExtension = std::move(aExtension); }
+
+	auto local_changes_panel::make_row_menu(const QTreeWidgetItem* const aItem, QWidget* const aParent) const -> QMenu*
+	{
+		if (aItem == nullptr || !MenuExtension) {
+			return nullptr;
+		}
+		const auto file = aItem->data(0, path_role).toString();
+		const auto path = file.isEmpty() ? aItem->data(0, folder_role).toString() : file;
+		if (path.isEmpty()) {
+			return nullptr;
+		}
+		auto* const menu = new QMenu{ aParent };
+		menu->setObjectName(QStringLiteral("localChangesRowMenu"));
+		MenuExtension(*menu, utf8(path), aItem->data(0, deleted_role).toBool());
+		if (menu->isEmpty()) {
+			delete menu;
+			return nullptr;
+		}
+		return menu;
+	}
+
 	auto local_changes_panel::select_file(const std::string& aPath) -> bool
 	{
 		const auto wanted = QString::fromStdString(aPath);
@@ -527,12 +562,14 @@ namespace bpr::qt {
 					parent = new QTreeWidgetItem{ &aTree, QStringList{ folder } };
 					parent->setFlags(Qt::ItemIsEnabled);
 					parent->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
+					parent->setData(0, folder_role, folder);
 					folders.insert(folder, parent);
 				}
 			}
 			auto* const item = parent != nullptr ? new QTreeWidgetItem{ parent } : new QTreeWidgetItem{ &aTree };
 			item->setText(0, slash < 0 ? path : path.mid(slash + 1));
 			item->setData(0, path_role, path);
+			item->setData(0, deleted_role, entry.Status == core::local_file_status::deleted);
 			item->setIcon(0, badge_icon(core::badge(entry.Status), palette()));
 			item->setToolTip(0, entry.Original.empty() ? path : QStringLiteral("%1, renamed from %2").arg(path, text_of(entry.Original)));
 			if (entry.Binary) {

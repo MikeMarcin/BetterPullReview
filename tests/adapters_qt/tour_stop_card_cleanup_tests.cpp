@@ -2,7 +2,7 @@
 // collapses by its number or its header's empty space without moving the
 // tour; it edits as the overview's
 // description does (the title wrapped and whole, no mode label, Cancel and
-// Save at the foot); Use selected lines lives only in the editor; Accept
+// Save at the foot); the written stop's tools share the foot's row; Accept
 // (RFC-BPR-0106, once Ready, next) is never a permanently disabled primary button; no file chip sits on the
 // rail and the open card has no empty band at its top; and every stop can be
 // removed, from its menu and from its card's trash. Pass a path prefix to save
@@ -207,9 +207,12 @@ auto main(int argc, char** argv) -> int
 		settle();
 	}
 
-	// AC4. Use selected lines only while the stop is written.
-	auto* const useLines = editor->findChild<QPushButton*>(QStringLiteral("tourUseSelectedLines"));
-	expect(useLines != nullptr && !useLines->isVisible() && !editor->findChild<QAction*>(QStringLiteral("tourRetarget"))->isVisible(), "Use selected lines is not offered on a read stop, nor in its menus");
+	// AC4. The stop's tools (Enhance, and More with Pick new lines) only
+	// while the stop is written ([[BPR-2687]]); no Use selected lines in any
+	// form.
+	auto* const tools = editor->findChild<QToolButton*>(QStringLiteral("tourStopMore"));
+	expect(tools != nullptr && !tools->isVisible(), "More is not offered on a read stop");
+	expect(editor->findChild<QPushButton*>(QStringLiteral("tourUseSelectedLines")) == nullptr && editor->findChild<QAction*>(QStringLiteral("tourRetarget")) == nullptr, "no Use selected lines link or key");
 
 	// AC5. Editing: the pencil goes, the title stays wrapped and whole, no mode
 	// label, Cancel and Save at the foot.
@@ -233,11 +236,8 @@ auto main(int argc, char** argv) -> int
 		}
 	}
 	expect(save->isVisible() && cancel->isVisible() && save->isDefault() && cancel->x() < save->x() && save->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "Cancel and Save at the card's foot, Save the default");
-	expect(useLines->isVisible() && useLines->mapTo(card, QPoint{ }).y() > editor->stop_body()->mapTo(card, QPoint{ }).y(), "written, Use selected lines is a quiet link under the explanation");
-	{
-		auto* const retarget = editor->findChild<QAction*>(QStringLiteral("tourRetarget"));
-		expect(retarget != nullptr && retarget->isVisible(), "and the menus offer it while written");
-	}
+	expect(tools->isVisible() && tools->mapTo(card, QPoint{ }).x() > save->mapTo(card, QPoint{ }).x() && std::abs(tools->mapTo(card, QPoint{ 0, tools->height() / 2 }).y() - save->mapTo(card, QPoint{ 0, save->height() / 2 }).y()) <= 2,
+		   "written, More ends Save's row");
 	expect(!complete->isVisible(), "and no Accept while written");
 	if (!prefix.isEmpty()) {
 		expect(scroll.grab().save(prefix + QStringLiteral("card-edit.png")), "render saved");
@@ -321,8 +321,11 @@ auto main(int argc, char** argv) -> int
 	settle();
 	auto* const trash  = editor->stop_remove_button();
 	auto* const fields = editor->findChild<QWidget*>(QStringLiteral("tourStopFields"));
-	// v002, owner: the trash takes no room from the title.
-	expect(trash != nullptr && !trash->isVisible(), "a read stop's card has no trash by its title");
+	// v002, owner: the trash takes no room from the title. [[BPR-2676]], the
+	// owner: "I also don't think the trash can should be locked behind the
+	// edit anymore": at rest it stands in the stop's foot, under its text.
+	expect(trash != nullptr && trash->isVisible() && trash->mapTo(fields, QPoint{ 0, 0 }).y() > editor->findChild<QWidget*>(QStringLiteral("tourStopReadTitle"))->mapTo(fields, QPoint{ 0, 0 }).y() + editor->findChild<QWidget*>(QStringLiteral("tourStopReadTitle"))->height(),
+		   "a read stop's trash stands in its foot, not by its title");
 	editor->begin_stop_edit();
 	settle();
 	{
@@ -332,63 +335,59 @@ auto main(int argc, char** argv) -> int
 		auto* const saveButton   = editor->findChild<QPushButton*>(QStringLiteral("tourStopSave"));
 		const auto  trashAt      = trash->mapTo(fields, QPoint{ 0, 0 });
 		const auto  cancelAt     = cancelButton->mapTo(fields, QPoint{ 0, 0 });
-		expect(trash->isVisible() && trash->accessibleName() == QStringLiteral("Remove stop") && trash->toolTip() == QStringLiteral("Remove stop (Shift-click to skip confirmation)"), "written, the trash is named Remove stop and its tooltip tells of Shift");
-		// [[BPR-2013]]. Show in code is gone; the trash keeps the foot's left.
-		expect(std::abs((trashAt.y() + trash->height() / 2) - (cancelAt.y() + cancelButton->height() / 2)) <= 4 && trashAt.x() + trash->width() < cancelAt.x() && cancelAt.x() < saveButton->mapTo(fields, QPoint{ 0, 0 }).x(),
-			   "the trash is left of Cancel, then Save");
+		expect(trash->isVisible() && trash->accessibleName() == QStringLiteral("Remove stop") && trash->toolTip() == QStringLiteral("Remove stop\u2026 (Shift-click removes without asking)"), "written, the trash is named Remove stop and its tooltip says a Shift-click does not ask: " + trash->toolTip().toStdString());
+		// [[BPR-2013]]. Show in code is gone. [[BPR-2690]]: Cancel, then
+		// Save, and the trash ends the row, after Enhance and More.
+		auto* const moreButton = editor->findChild<QToolButton*>(QStringLiteral("tourStopMore"));
+		expect(std::abs((trashAt.y() + trash->height() / 2) - (cancelAt.y() + cancelButton->height() / 2)) <= 4 && cancelAt.x() < saveButton->mapTo(fields, QPoint{ 0, 0 }).x() && moreButton->mapTo(fields, QPoint{ moreButton->width(), 0 }).x() <= trashAt.x(),
+			   "Cancel, then Save, and the trash after More on their row");
 		const auto titleRight = editor->stop_title()->mapTo(fields, QPoint{ editor->stop_title()->width(), 0 }).x();
 		// Owner on the live build, 2026-11-11: the pencil keeps its room while
 		// the stop is edited, so nothing in the row moves.
 		expect(titleRight >= fields->width() - 50 - editor->findChild<QToolButton*>(QStringLiteral("tourStopEdit"))->width() - 6, "the title has the row but for the pencil's room and the chat toggle (" + std::to_string(titleRight) + " of " + std::to_string(fields->width()) + ")");
-		// Owner: red only while Shift is held, saying a click will not ask.
+		// [[BPR-2679]]. The trash is red only while Shift is held with the
+		// pointer or the keyboard on it: held while the stop's text has the
+		// keyboard, it is drawn as the other icons are.
 		editor->stop_body()->setFocus(Qt::OtherFocusReason);
 		settle();
-		expect(!trash->property("danger").toBool(), "the trash is drawn as the other icons are");
 		auto shiftDown = QKeyEvent{ QEvent::KeyPress, Qt::Key_Shift, Qt::ShiftModifier };
 		QApplication::sendEvent(editor->stop_body(), &shiftDown);
 		settle();
-		expect(trash->property("danger").toBool(), "Shift held with the keyboard in the card turns it red");
-		if (!prefix.isEmpty()) {
-			expect(card_of(*editor)->grab().save(prefix + QStringLiteral("card-edit-shift.png")), "render saved");
-		}
+		expect(!trash->property("danger").toBool(), "Shift held while writing does not turn the trash red");
 		auto shiftUp = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier };
 		QApplication::sendEvent(editor->stop_body(), &shiftUp);
 		settle();
-		expect(!trash->property("danger").toBool(), "and back when Shift is released");
 		if (!prefix.isEmpty()) {
 			expect(card_of(*editor)->grab().save(prefix + QStringLiteral("card-edit-whole.png")), "render saved");
 		}
 	}
-	auto*      confirm = editor->findChild<QWidget*>(QStringLiteral("tourStopRemoveConfirm"));
-	const auto count   = draft.Stops.size();
-	const auto trashX  = trash->mapTo(fields, QPoint{ 0, 0 }).x();
-	// A click asks, in place, and removes nothing.
+	const auto count = draft.Stops.size();
+	// [[BPR-2679]]. A click asks, at the trash, and removes its own stop
+	// only when the author says so (owner, 2026-12-18: "Delete should ask
+	// for confirmation, with Shift bypassing it").
+	expect(editor->remove_question() == nullptr, "nothing is asked before a press");
+	const auto answer = [&](const char* const aName) {
+		auto* const question = editor->remove_question();
+		auto* const action   = question != nullptr ? question->findChild<QAction*>(QString::fromLatin1(aName)) : nullptr;
+		expect(action != nullptr, std::string{ "the question offers " } + aName);
+		if (action != nullptr) {
+			action->trigger();
+			question->close();
+		}
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		settle();
+	};
 	click(trash, trash->rect().center());
-	expect(confirm->isVisible() && draft.Stops.size() == count, "a click on the trash asks first and removes nothing");
-	expect(trash->mapTo(fields, QPoint{ 0, 0 }).x() == trashX, "asking moves nothing on the foot's row");
-	if (!prefix.isEmpty()) {
-		expect(card_of(*editor)->grab().save(prefix + QStringLiteral("card-edit-confirm.png")), "render saved");
-	}
-	editor->findChild<QPushButton*>(QStringLiteral("tourStopRemoveKeep"))->click();
 	settle();
-	expect(!confirm->isVisible() && draft.Stops.size() == count, "Keep keeps the stop");
-	// [[BPR-1938]]. The catalogued Escape stays local to the question:
-	// it keeps this stop without ending the card's edit or removing anything.
+	expect(draft.Stops.size() == count && editor->remove_question() != nullptr && editor->remove_question()->isVisible(), "a click asks before it removes");
+	answer("tourStopRemoveKeep");
+	expect(draft.Stops.size() == count && editor->remove_question() == nullptr, "Keep stop leaves the tour as it was");
 	click(trash, trash->rect().center());
-	auto* const keep = editor->findChild<QPushButton*>(QStringLiteral("tourStopRemoveKeep"));
-	scroll.activateWindow();
-	keep->setFocus(Qt::OtherFocusReason);
 	settle();
-	expect(confirm->isVisible() && keep->hasFocus(), "the removal question owns the Escape key");
-	tests::window_system_key(*editor, Qt::Key_Escape);
-	settle();
-	expect(!confirm->isVisible() && draft.Stops.size() == count && editor->stop_view().Mode == core::tour_stop_view_mode::edit, "Escape keeps the stop and its edit, closing only the removal question");
-	click(trash, trash->rect().center());
-	editor->findChild<QPushButton*>(QStringLiteral("tourStopRemoveYes"))->click();
-	settle();
-	expect(draft.Stops.size() == count - 1U && std::ranges::find(draft.Stops, core::tour_stop_id{ 3 }, &core::tour_stop::Id) == draft.Stops.end(), "confirming removes exactly its own stop");
+	answer("tourStopRemoveYes");
+	expect(draft.Stops.size() == count - 1U && std::ranges::find(draft.Stops, core::tour_stop_id{ 3 }, &core::tour_stop::Id) == draft.Stops.end(), "a click removes exactly its own stop");
 	expect(std::ranges::find(draft.Stops, core::tour_stop_id{ 2 }, &core::tour_stop::Id) != draft.Stops.end() && std::ranges::find(draft.Stops, core::tour_stop_id{ 4 }, &core::tour_stop::Id) != draft.Stops.end(), "and no other");
-	// A Shift-click removes at once.
+	// A Shift-click removes at once, with no question.
 	const auto shiftTarget = editor->selected_stop()->Id;
 	editor->begin_stop_edit();
 	settle();
@@ -401,7 +400,8 @@ auto main(int argc, char** argv) -> int
 		QApplication::sendEvent(trash, &release);
 		settle();
 	}
-	expect(draft.Stops.size() == count - 2U && std::ranges::find(draft.Stops, shiftTarget, &core::tour_stop::Id) == draft.Stops.end() && !confirm->isVisible(), "a Shift-click removes the stop without asking");
+	expect(draft.Stops.size() == count - 2U && std::ranges::find(draft.Stops, shiftTarget, &core::tour_stop::Id) == draft.Stops.end(), "a Shift-click removes the stop at once");
+	expect(editor->remove_question() == nullptr, "and asks nothing");
 
 	std::cout << "tour-stop-card-cleanup:pass\n";
 	return EXIT_SUCCESS;

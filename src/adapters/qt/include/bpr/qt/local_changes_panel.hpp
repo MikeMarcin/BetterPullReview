@@ -14,11 +14,13 @@ class QAbstractButton;
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QMenu;
 class QPlainTextEdit;
 class QPushButton;
 class QStackedWidget;
 class QToolButton;
 class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace bpr::qt {
 	/// \brief The gestures Local Changes sends to its host.
@@ -60,6 +62,13 @@ namespace bpr::qt {
 		/// one. `select_file` and a presentation tell it nothing: the window
 		/// brings the file's tab in front for a gesture alone.
 		void set_file_gesture(std::function<void(const std::string& aPath)> aGesture);
+		/// \brief [[BPR-2673]]. Fills a row's menu with the window's actions,
+		/// given the row's worktree path (a file's, or a folder's) and whether
+		/// the file was deleted. A row whose menu stays empty opens none.
+		void set_menu_extension(std::function<void(QMenu& aMenu, const std::string& aPath, bool aDeleted)> aExtension);
+		/// \brief [[BPR-2673]]. The menu a right-click on a row opens; null
+		/// when it would be empty. The caller owns it.
+		[[nodiscard]] auto make_row_menu(const QTreeWidgetItem* aItem, QWidget* aParent) const -> QMenu*;
 
 		[[nodiscard]] auto pick(core::local_comparison aComparison) const -> QAbstractButton*;
 		/// \brief [[BPR-2196]]. Makes a listed file current, which opens it;
@@ -98,13 +107,14 @@ namespace bpr::qt {
 		[[nodiscard]] auto selected(const QTreeWidget& aTree) const -> std::vector<std::string>;
 		void               restyle();
 
-		local_changes_dispatch                  Dispatch;
-		application::local_changes_projection   Projection;
-		std::function<bool()>                   ConsentQuestion;
-		std::function<void(const std::string&)> FileGesture;
-		std::uint64_t                           SuggestionShown = 0U;
-		bool                                    Presenting      = false;
-		QString                                 AgentName;
+		local_changes_dispatch                                Dispatch;
+		application::local_changes_projection                 Projection;
+		std::function<bool()>                                 ConsentQuestion;
+		std::function<void(const std::string&)>               FileGesture;
+		std::function<void(QMenu&, const std::string&, bool)> MenuExtension;
+		std::uint64_t                                         SuggestionShown = 0U;
+		bool                                                  Presenting      = false;
+		QString                                               AgentName;
 
 		std::array<QAbstractButton*, 3> Picks{ };
 		QStackedWidget*                 Pages         = nullptr;

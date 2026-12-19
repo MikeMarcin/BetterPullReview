@@ -120,7 +120,14 @@ Comments open, Repositories as they were) only on the window's first entry and
 when ⌘2 is pressed while already in Review (the strip's Review button is the
 same gesture). Entering Review any other way, while it shows, changes nothing.
 "Continue review enters" is gone from Settings, and "A pull request opens in"
-offers Overview, Review and Last used, a stored Read opening in Review. The
+offers Overview, Review, Last used and Author, a stored Read opening in Review.
+Loading a pull request never switches to Author by itself, the viewer's own
+draft included ([[BPR-2689]]; the owner, 2026-12-18: "It's fairly disruptive
+when I'm trying to look at the overview"): it opens as the setting says, and
+Author opens the viewer's own pull request in Author, anyone else's on
+Overview. Last used never names Author. A local draft still opens in Author,
+the mode it is shown for, and the explicit ways into Author (⌘4, Open tour,
+the Feedback report) are unchanged. The
 Overview has no Start review or Continue review button (RFC-BPR-0085 D1, owner
 2026-10-17: "Start review is probably unnecessary now that the Review tab is so
 convenient"): the first entry into Review (⌘2 or the Review segment) from the
@@ -1021,7 +1028,7 @@ the others' glyphs, then glyphs only, each tab's tooltip naming it.
   Feedback's report.
 - **Publishing from the tour's tab.** The owner, 2026-12-08: "I don't even
   see how to publish a tour anymore". On a pull request's tour, the head's
-  action (Publish…, Update on GitHub…, Resume or Details) stands on the
+  action (Publish…, Publish update…, Resume or Details) stands on the
   tab's title row right before Close tour, the primary button there; the
   head card under it keeps Draft Tour and the agent's row. A local draft's
   tour has no Publish (RFC-BPR-0110 X04): an unpublished draft's tour is
@@ -2049,9 +2056,11 @@ never invents enabled state.
 | Next file ([[BPR-1328]]); in Discuss, the next file it lists (RFC-BPR-0146) | `Ctrl+Alt+Down` (⌥⌘↓) |
 | View > Go to header/source ([[BPR-1416]]) | `Alt+O` (⌥O) |
 | View > Go to line… ([[BPR-1948]]) | Physical Control-G on macOS; Ctrl+G on Windows/Linux |
-| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146); on Feedback's report, Find in the report's page ([[BPR-2643]]). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
+| View > Find > Find ([[BPR-1422]]); on Home, Filter Home ([[BPR-1865]]); in Discuss, Find a thread on its bar, in either layout (RFC-BPR-0146); on Feedback's report, Find in the report's page ([[BPR-2643]]); in Author's Edit view, Find in the file ([[BPR-2672]]). One action holds the key at a time (`core::decide_find_key`) | `Ctrl+F` (⌘F) |
 | Filter Home from one of its lists ([[BPR-1865]]) | `/`, or start typing |
-| View > Find > Next / Previous Match ([[BPR-1422]]); on Feedback's report, the report's matches ([[BPR-2643]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
+| View > Find > Next / Previous Match ([[BPR-1422]]); on Feedback's report, the report's matches ([[BPR-2643]]); in Author's Edit view, the file's ([[BPR-2672]]) | `F3` / `Shift+F3`; macOS also ⌘G / ⌘⇧G |
+| View > Find > Find and Replace, in Author's Edit view ([[BPR-2672]]); disabled anywhere else | ⌥⌘F on macOS; `Ctrl+H` on Windows/Linux |
+| In the Edit view's Find ([[BPR-2672]]) | `Enter` / `Shift+Enter` navigate from the query; `Enter` in the replacement replaces the match in front; `Tab` goes from the query to the replacement; `Escape` closes, from the bar or the file |
 | Next undecided item, on Feedback's report ([[BPR-2643]]); left to a field being typed in | `Alt+D` (⌥D) |
 | In the pane Find query ([[BPR-1422]], [[BPR-1503]]) | `Enter` / `Shift+Enter` navigate; `Ctrl+Enter` inserts a newline; `Escape` closes; `Alt+W` (⌥W) toggles Whole Word and `Alt+L` (⌥L) Find in Selection, claimed only while the query has focus; `Alt+C` and `Alt+R` stay Comment and Compose review (owner, 2026-10-14) |
 | Previous review change ([[BPR-1328]]) | `Alt+Up` (⌥↑), or `Alt+PgUp` |

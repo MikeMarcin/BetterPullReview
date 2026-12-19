@@ -1044,6 +1044,9 @@ namespace bpr::application {
 		review,
 		/// The modality the reviewer last used in this session.
 		last_used,
+		/// [[BPR-2689]]. Author, where the pull request is the viewer's;
+		/// Overview where it is not. Stored as 3, after the older values.
+		author,
 	};
 
 	/// \brief When a file is marked read ([[BPR-0661]]).
@@ -1242,7 +1245,7 @@ namespace bpr::application {
 	[[nodiscard]] inline auto valid(const review_behaviour_settings& aSettings) noexcept -> bool
 	{
 		return static_cast<std::uint8_t>(aSettings.OpenModality)
-			<= static_cast<std::uint8_t>(review_open_modality::last_used)
+			<= static_cast<std::uint8_t>(review_open_modality::author)
 			&& static_cast<std::uint8_t>(aSettings.MarkRead)
 			<= static_cast<std::uint8_t>(review_mark_read_behaviour::when_fully_seen)
 			&& static_cast<std::uint8_t>(aSettings.ReturnComparison)

@@ -2701,6 +2701,16 @@ bpr_enable_warnings(test_tour_stop_acceptance_card)
 bpr_add_network_isolated_test(NAME qt_tour_stop_acceptance_card COMMAND test_tour_stop_acceptance_card)
 set_tests_properties(qt_tour_stop_acceptance_card PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "tour-stop-card:pass" TIMEOUT 60)
 
+# [[BPR-2676]]. The tour's tab after its pull request moved: the notice, the
+# stops that need the author, one group of actions at 1100 and 2560 pixels,
+# the trash at rest with Undo, and the head's blocked update.
+bpr_add_executable(test_tour_head_update_view tour_head_update_view_tests.cpp)
+target_link_libraries(test_tour_head_update_view PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_tour_head_update_view)
+bpr_enable_warnings(test_tour_head_update_view)
+bpr_add_network_isolated_test(NAME qt_tour_head_update_view COMMAND test_tour_head_update_view)
+set_tests_properties(qt_tour_head_update_view PROPERTIES ENVIRONMENT "${bpr_qt_github_common_environment}" PASS_REGULAR_EXPRESSION "tour-head-update-view:pass" TIMEOUT 60)
+
 bpr_add_executable(test_private_review_panel private_review_panel_tests.cpp)
 target_link_libraries(test_private_review_panel PRIVATE BetterPullReview::AdapterQt)
 bpr_enable_hardening(test_private_review_panel)
@@ -3524,6 +3534,17 @@ bpr_add_network_isolated_test(NAME qt_local_draft_window COMMAND test_local_draf
 set_tests_properties(qt_local_draft_window PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment}"
     PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
+# [[BPR-2673]]. Author's reveal through the real window: Files, This update,
+# a draft file's tab and the branch menu offer it under each platform's name
+# and send the worktree path to a stand-in host; nothing is launched.
+bpr_add_executable(test_file_reveal_menu file_reveal_menu_tests.cpp)
+target_link_libraries(test_file_reveal_menu PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_file_reveal_menu)
+bpr_enable_warnings(test_file_reveal_menu)
+bpr_add_network_isolated_test(NAME qt_file_reveal_menu COMMAND test_file_reveal_menu)
+set_tests_properties(qt_file_reveal_menu PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "file-reveal-menu:pass" TIMEOUT 120)
 if(APPLE)
     # [[BPR-2629]]. The publish steps in every state as the owner's window
     # draws them, every window kept off screen: each control is drawn whole.
@@ -3531,7 +3552,36 @@ if(APPLE)
     set_tests_properties(qt_local_draft_window_native_look PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
         PASS_REGULAR_EXPRESSION "local-draft-window:pass" TIMEOUT 120)
+    # [[BPR-2677]]. The notice over Author's diff under the platform's own
+    # style, where its push button is laid out by less than it paints.
+    bpr_add_network_isolated_test(NAME qt_local_draft_window_source_notice_native_look COMMAND test_local_draft_window --source-notice)
+    set_tests_properties(qt_local_draft_window_source_notice_native_look PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=cocoa;QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM=1;BPR_NATIVE_LOOK=1"
+        PASS_REGULAR_EXPRESSION "source-notice:pass" TIMEOUT 120)
 endif()
+# [[BPR-2672]]. Author's Edit view numbers its lines and finds and replaces in
+# its file: the gutter's place, measure, font and colours, Find's count, marks
+# and stepping, Replace and Replace All through the editor's undo, and whose
+# Find the window's key is, at 100, 125 and 200%.
+bpr_add_executable(test_local_edit_find local_edit_find_tests.cpp)
+target_link_libraries(test_local_edit_find PRIVATE BetterPullReview::AdapterQt)
+# Keys go in through QWindowSystemInterface, as the workbench course's do.
+target_include_directories(test_local_edit_find SYSTEM PRIVATE
+    "${bpr_qtgui_private_headers}" "${bpr_qtgui_private_headers}/QtGui")
+bpr_enable_hardening(test_local_edit_find)
+bpr_enable_warnings(test_local_edit_find)
+foreach(bpr_local_edit_find_scale IN ITEMS 100 125 200)
+    math(EXPR bpr_local_edit_find_whole "${bpr_local_edit_find_scale} / 100")
+    math(EXPR bpr_local_edit_find_fraction "${bpr_local_edit_find_scale} % 100")
+    bpr_add_network_isolated_test(NAME qt_local_edit_find_scale_${bpr_local_edit_find_scale} COMMAND test_local_edit_find)
+    set_tests_properties(
+        qt_local_edit_find_scale_${bpr_local_edit_find_scale}
+        PROPERTIES
+            ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_local_edit_find_whole}.${bpr_local_edit_find_fraction}"
+            PASS_REGULAR_EXPRESSION "local-edit-find:pass"
+            TIMEOUT 180
+    )
+endforeach()
 # [[BPR-2645]]. Command-B hides and shows the drawers on the real core in
 # Review and Author, of a pull request and of a local draft, with the code, an
 # agent's report or Feedback's report in front and the keyboard in it.
@@ -3555,6 +3605,18 @@ bpr_add_network_isolated_test(NAME qt_discuss_every_mode COMMAND test_discuss_ev
 set_tests_properties(qt_discuss_every_mode PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment}"
     PASS_REGULAR_EXPRESSION "discuss-every-mode:pass" TIMEOUT 120)
+# [[BPR-2684]]. A pull request on GitHub with its author's worktree is named as
+# the pull request, keeps its files' Seen, Read and Accepted marks and the
+# bar's controls for the file in front; a local draft with no pull request
+# wears the chip Local and keeps no progress.
+bpr_add_executable(test_published_worktree published_worktree_tests.cpp)
+target_link_libraries(test_published_worktree PRIVATE BetterPullReview::AdapterQt)
+bpr_enable_hardening(test_published_worktree)
+bpr_enable_warnings(test_published_worktree)
+bpr_add_network_isolated_test(NAME qt_published_worktree COMMAND test_published_worktree)
+set_tests_properties(qt_published_worktree PROPERTIES
+    ENVIRONMENT "${bpr_qt_github_common_environment}"
+    PASS_REGULAR_EXPRESSION "published-worktree:pass" TIMEOUT 120)
 # Owner, 2026-11-15: the Settings item reads Settings… in every menu, the
 # macOS application menu (Qt's MAC_APPLICATION_MENU "Preferences...") included.
 bpr_add_executable(test_better_pull_review_qt_application_menu_wording_tests application_menu_wording_tests.cpp)

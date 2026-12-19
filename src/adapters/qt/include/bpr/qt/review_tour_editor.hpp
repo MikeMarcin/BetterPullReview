@@ -3,6 +3,8 @@
 #include "bpr/application/markdown_code_syntax.hpp"
 #include "bpr/application/review_tour_projection.hpp"
 #include "bpr/core/tour_agent_session.hpp"
+#include "bpr/core/tour_fix_up.hpp"
+#include "bpr/core/tour_head_update.hpp"
 #include "bpr/core/tour_publication_head.hpp"
 #include "bpr/core/tour_stop_acceptance.hpp"
 #include "bpr/core/tour_stop_view.hpp"
@@ -40,8 +42,8 @@ class QBoxLayout;
 class QHBoxLayout;
 class QVBoxLayout;
 namespace bpr::qt {
+	class destructive_question;
 	class markdown_body_view;
-	class stop_action_row;
 	class tour_agent_panel;
 	class tour_head_bar;
 	class tour_step_list;
@@ -57,10 +59,10 @@ namespace bpr::qt {
 												   use_remote_conflict,
 												   add_stop,
 												   insert_after,
-												   add_related,
+												   /// [[BPR-2679]]. Use these lines: the stop being
+												   /// written takes the lines selected in the code.
 												   retarget_stop,
 												   navigate_stop,
-												   navigate_related,
 												   undo_structure,
 												   redo_structure,
 												   preview_publication,
@@ -72,6 +74,12 @@ namespace bpr::qt {
 												   open_published,
 												   /// [[BPR-1992]]. A refusal's Use another connection.
 												   choose_connection,
+												   /// [[BPR-2676]]. The account's own pending review, on GitHub.
+												   open_pending_review,
+												   /// [[BPR-2680]]. Submit that review as a comment
+												   /// review, or delete it (asked first), then publish.
+												   submit_pending_review,
+												   discard_pending_review,
 												   /// [[BPR-1914]] v002. Ask about the open stop's code: the
 												   /// lines selected in the code, or the stop's own.
 												   ask_code };
@@ -96,6 +104,23 @@ namespace bpr::qt {
 		/// One-based lines the stop is on, under the amber bracket.
 		std::uint32_t StopFirst = 1U;
 		std::uint32_t StopLast  = 1U;
+	};
+
+	/// \brief [[BPR-2679]]. Fix with the agent, as the moved notice shows it:
+	/// the agent that would be asked, whether its turn runs, the proposal its
+	/// answer made, or the sentence for a turn that ended without one. The
+	/// window hands it over; the tab decides nothing of it.
+	struct tour_fix_view
+	{
+		QString                                Agent;
+		bool                                   Running = false;
+		std::optional<core::tour_fix_proposal> Proposal;
+		QString                                Ended;
+		/// The code at each proposed place, as a link the tab's reader shows
+		/// in a box: one a stop of `Proposal->Stops`, in their order, at the
+		/// head the proposal is for. Empty where the window has none.
+		std::vector<std::string> Code;
+		auto                     operator==(const tour_fix_view&) const -> bool = default;
 	};
 
 	/// \brief RFC-BPR-0110 as amended (owner, 2026-11-13: "stick with the PR
@@ -136,6 +161,32 @@ namespace bpr::qt {
 		/// whose fields are open in the tour's tab, or were when the tab was
 		/// left for the code. The code's menu offers its lines to it.
 		[[nodiscard]] auto stop_being_written() const -> std::optional<core::tour_stop_id>;
+		/// \brief [[BPR-2679]]. The stop whose new lines are being picked in
+		/// the code: set by Pick new lines, and over when its lines are used,
+		/// the pick is cancelled or the stop's edit ends. The window shows the
+		/// mode over the code while this names a stop.
+		[[nodiscard]] auto picking_lines() const -> std::optional<core::tour_stop_id>;
+		/// \brief [[BPR-2679]]. Cancel in the picking mode: the stop is left
+		/// as it was before Pick new lines.
+		void cancel_line_pick();
+		/// \brief [[BPR-2679]]. The lines were used: the mode is over and the
+		/// stop stays open, written, with its new lines.
+		void finish_line_pick();
+		/// \brief Called when `picking_lines` changes.
+		void set_line_pick_observer(std::function<void()> aObserver) { LinePickObserver = std::move(aObserver); }
+		/// \brief [[BPR-2679]]. Fix with the agent in the moved notice: asks
+		/// for the fix, and tells of the stops the author accepted or
+		/// discarded (the accept's edit itself goes through `set_dispatch`).
+		void               set_tour_fix_dispatch(std::function<void()> aStart, std::function<void(const std::vector<core::tour_stop_id>&, core::tour_fix_decision)> aDecided);
+		void               present_tour_fix(tour_fix_view aView);
+		[[nodiscard]] auto tour_fix() const noexcept -> const tour_fix_view& { return FixView; }
+		/// \brief [[BPR-2679]]. The question a trash asks before it removes,
+		/// while it is open; null otherwise. Its actions are
+		/// `tourStopRemoveYes` and `tourStopRemoveKeep`.
+		[[nodiscard]] auto remove_question() const -> QMenu*;
+		/// \brief [[BPR-2680]]. The question open before the account's unsent
+		/// review is discarded, or null.
+		[[nodiscard]] auto discard_pending_question() const -> destructive_question*;
 		/// \brief RFC-BPR-0133. Brings the open stop's card into view in the
 		/// tour's tab.
 		void reveal_open_stop();
@@ -146,7 +197,7 @@ namespace bpr::qt {
 		/// \brief RFC-BPR-0133. The follower's steps: Previous and the next stop.
 		[[nodiscard]] auto previous_button() const noexcept -> QPushButton* { return Previous; }
 		[[nodiscard]] auto next_button() const noexcept -> QPushButton* { return Next; }
-		/// \brief RFC-BPR-0133. Publish…, Update on GitHub… and Details ask
+		/// \brief RFC-BPR-0133. Publish…, Publish update… and Details ask
 		/// the window for the tour's tab, where what GitHub will show opens.
 		void set_publication_dispatch(std::function<void()> aDispatch);
 		/// \brief RFC-BPR-0133. Opens (or closes) what GitHub will show, in
@@ -375,7 +426,6 @@ namespace bpr::qt {
 		void               set_presented_observer(std::function<void()> aObserver);
 		void               trigger(tour_editor_action aAction);
 		[[nodiscard]] auto selected_stop() const -> const core::tour_stop*;
-		[[nodiscard]] auto selected_related() const -> std::optional<core::tour_source_range>;
 		/// \brief [[BPR-1805]]. The open stop, and whether it is read or written.
 		[[nodiscard]] auto stop_view() const noexcept -> const core::tour_stop_view& { return StopView; }
 		/// \brief [[BPR-1805]]. The pencil: opens the stop's title and source,
@@ -461,27 +511,26 @@ namespace bpr::qt {
 		void                                                   next_changed_stop();
 		/// \brief RFC-BPR-0133. A stop arrived at: beside the follower its code
 		/// shows; in the tour's tab nothing moves.
-		void                  arrive_at_stop();
-		void                  place_stop_card();
-		void                  place_stop_card_now();
-		void                  fit_route();
-		void                  toggle_stop_card();
-		void                  fit_document();
-		void                  clear_stop_cards();
-		void                  place_read_card(int aRow, int aWidth);
-		void                  dress_reader(markdown_body_view& aReader);
-		void                  refresh_stop_reader();
-		void                  refresh_document_head();
-		[[nodiscard]] auto    own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>;
-		[[nodiscard]] auto    readers() const -> std::vector<markdown_body_view*>;
-		void                  refresh_excerpt();
-		void                  refresh_foot();
-		tour_editor_mode      Mode = tour_editor_mode::route;
-		QPointer<QWidget>     RefocusStop;
-		stop_action_row*      StopActions   = nullptr;
-		QPushButton*          AddRelated    = nullptr;
-		QPushButton*          RemoveRelated = nullptr;
-		QWidget*              MoreButton    = nullptr;
+		void               arrive_at_stop();
+		void               place_stop_card();
+		void               place_stop_card_now();
+		void               fit_route();
+		void               toggle_stop_card();
+		void               fit_document();
+		void               clear_stop_cards();
+		void               place_read_card(int aRow, int aWidth);
+		void               dress_reader(markdown_body_view& aReader);
+		void               refresh_stop_reader();
+		void               refresh_document_head();
+		[[nodiscard]] auto own_lines_permalink(const core::tour_stop& aStop) const -> std::optional<std::string>;
+		[[nodiscard]] auto readers() const -> std::vector<markdown_body_view*>;
+		void               refresh_excerpt();
+		void               refresh_foot();
+		tour_editor_mode   Mode = tour_editor_mode::route;
+		QPointer<QWidget>  RefocusStop;
+		/// [[BPR-2687]]. Written, Enhance and More, at the end of the foot's row.
+		QWidget*              StopActions = nullptr;
+		QWidget*              MoreButton  = nullptr;
 		std::function<void()> PublicationDispatch;
 		std::function<void()> EditTourDispatch;
 		QPushButton*          EditTour          = nullptr;
@@ -656,7 +705,6 @@ namespace bpr::qt {
 		QComboBox*           Imports            = nullptr;
 		QPushButton*         Import             = nullptr;
 		QListWidget*         Outline            = nullptr;
-		QListWidget*         Related            = nullptr;
 		QPlainTextEdit*      Title              = nullptr;
 		scoped_prose_editor* Body               = nullptr;
 		QLabel*              Source             = nullptr;
@@ -680,16 +728,66 @@ namespace bpr::qt {
 		QToolButton*                           EditStop   = nullptr;
 		QPushButton*                           SaveStop   = nullptr;
 		QPushButton*                           CancelStop = nullptr;
-		QPushButton*                           UseLines   = nullptr;
-		QAction*                               Retarget   = nullptr;
 		/// [[BPR-1936]]. The card's trash, and the stop menu its card and row share.
+		/// [[BPR-2679]]. It asks first, and a Shift-click removes at once.
+		/// [[BPR-2690]]: it ends the stop's row, after Enhance and More while
+		/// written and alone at rest, so it is in one place on every stop.
 		QToolButton* RemoveStop = nullptr;
-		/// [[BPR-1936]] v003. The trash's question under the foot, and its stop.
-		QWidget*           RemoveConfirm = nullptr;
-		QPushButton*       RemoveKeep    = nullptr;
-		QPushButton*       RemoveYes     = nullptr;
-		core::tour_stop_id ConfirmingStop;
-		void               restyle_remove_confirm();
+		/// [[BPR-2679]]. The question a trash or Drop stop asks, anchored at
+		/// the control that was pressed.
+		QPointer<QMenu> RemoveQuestion;
+		/// [[BPR-2680]]. Asks before the unsent review is deleted; what it
+		/// asked, so a banner that changes under it closes it.
+		void                                          ask_discard_pending();
+		QPointer<destructive_question>                DiscardPendingQuestion;
+		std::optional<core::leftover_review_question> DiscardPendingAsked;
+		void                                          ask_remove_stop(core::tour_stop_id aStop, QWidget* aAnchor, bool aShiftHeld);
+		/// [[BPR-2679]]. Picking a stop's new lines in the code.
+		core::tour_stop_id PickingStop;
+		/// Pick new lines opened the stop to be written; it was at rest
+		/// before, and reads again when the pick ends.
+		bool                  PickOpenedStop = false;
+		std::function<void()> LinePickObserver;
+		void                  set_picking(core::tour_stop_id aStop);
+		/// [[BPR-2679]]. Fix with the agent: its button, Stop and line in the
+		/// moved notice, Accept all, and what the window last handed over.
+		tour_fix_view FixView;
+		bool          FixDirty       = false;
+		QPushButton*  MovedFix       = nullptr;
+		QPushButton*  MovedFixStop   = nullptr;
+		QPushButton*  MovedFixAll    = nullptr;
+		QLabel*       MovedFixStatus = nullptr;
+		/// The readers that show the code at each proposed place; they take
+		/// snippets as every reader of the tab does.
+		std::vector<QPointer<markdown_body_view>>                                            MovedFixCode;
+		std::function<void()>                                                                TourFixStart;
+		std::function<void(const std::vector<core::tour_stop_id>&, core::tour_fix_decision)> TourFixDecided;
+		void                                                                                 decide_fix(const std::vector<core::tour_stop_id>& aStops, core::tour_fix_decision aDecision);
+		/// [[BPR-2676]]. The open stop's Keep at its new place and Pick new
+		/// lines, beside Accept and the trash, after its pull request moved.
+		QPushButton* StopKeepHere  = nullptr;
+		QPushButton* StopPickLines = nullptr;
+		/// [[BPR-2676]]. The tour against the pull request's current head and
+		/// what keeps it from being published, as the core decides them; the
+		/// notice that says the pull request moved, with its one press and
+		/// the stops that need the author; and the publication section's way
+		/// to the first stop that blocks.
+		core::tour_head_update      HeadUpdate;
+		core::tour_publish_blockers Blockers;
+		/// The moved notice has come and has not been brought into view yet.
+		bool MovedArrived = false;
+		/// The view is being taken to the moved notice.
+		bool               MovedReveal     = false;
+		QWidget*           MovedNotice     = nullptr;
+		QLabel*            MovedTitle      = nullptr;
+		QLabel*            MovedDetail     = nullptr;
+		QPushButton*       MovedFollow     = nullptr;
+		QWidget*           MovedStops      = nullptr;
+		QPushButton*       PublicationJump = nullptr;
+		void               present_head_update();
+		void               reveal_moved_notice();
+		void               choose_stop(core::tour_stop_id aStop, core::tour_stop_choice aChoice);
+		[[nodiscard]] auto stop_update(core::tour_stop_id aStop) const -> const core::tour_stop_update*;
 		QMenu*             StopMenu = nullptr;
 		void               remove_stop(core::tour_stop_id aStop);
 		void               popup_stop_menu(const QPoint& aGlobal);
@@ -702,6 +800,9 @@ namespace bpr::qt {
 			std::string        Body;
 		};
 		std::optional<stop_edit_origin> EditOrigin;
+		/// [[BPR-2686]]. What Cancel puts back on the stop written when the
+		/// tab was left for the code (Pick new lines), kept for its return.
+		std::optional<stop_edit_origin> OriginWhenLeft;
 		/// [[BPR-1936]]. The stop whose card is collapsed on the route.
 		core::tour_stop_id CollapsedStop;
 		QWidget*           StopMagic        = nullptr;

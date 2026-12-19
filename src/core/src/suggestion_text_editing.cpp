@@ -115,6 +115,23 @@ namespace bpr::core {
 
 		constexpr auto blanks = std::string_view{ " \t" };
 
+		/// [[BPR-2672]]. Whether ranges can be replaced in a text: at least
+		/// one, ascending and apart, inside the text, none splitting a CRLF.
+		auto replaceable(const std::string_view aText, const std::vector<byte_span>& aRanges) -> bool
+		{
+			auto       cursor = std::uint64_t{ 0 };
+			const auto splits = [aText](const std::uint64_t aOffset) {
+				return aOffset > 0U && aOffset < aText.size() && aText[aOffset - 1U] == '\r' && aText[aOffset] == '\n';
+			};
+			for (const auto& range : aRanges) {
+				if (range.Begin < cursor || range.End < range.Begin || range.End > aText.size() || splits(range.Begin) || splits(range.End)) {
+					return false;
+				}
+				cursor = range.End;
+			}
+			return !aRanges.empty();
+		}
+
 		/// The leading blanks of a line.
 		auto leading_blanks(const std::string_view aText) -> std::string_view
 		{
@@ -189,7 +206,7 @@ namespace bpr::core {
 	{
 		return std::holds_alternative<insert_text>(aEdit) || std::holds_alternative<insert_line_break>(aEdit) || std::holds_alternative<paste_text>(aEdit)
 			|| std::holds_alternative<delete_backward>(aEdit) || std::holds_alternative<delete_forward>(aEdit) || std::holds_alternative<undo_edit>(aEdit)
-			|| std::holds_alternative<redo_edit>(aEdit);
+			|| std::holds_alternative<redo_edit>(aEdit) || std::holds_alternative<replace_ranges>(aEdit);
 	}
 
 	auto split_text_lines(const std::string_view aText) -> std::vector<text_line>
@@ -430,7 +447,9 @@ namespace bpr::core {
 		const auto undone    = Undo.size();
 		const auto redone    = guarded ? Redo : std::vector<suggestion_text_state>{ };
 		const auto wasTyping = Typing;
-		if (guarded) {
+		// [[BPR-2672]]. A replacement of ranges acts where its ranges are, not
+		// where the carets are, so only its result is held to the fixed bytes.
+		if (guarded && !std::holds_alternative<replace_ranges>(aEdit)) {
 			const auto first = State.Editable->First;
 			const auto last  = static_cast<std::uint64_t>(State.Lines.size()) - 1U - State.Editable->After;
 			const auto clip  = [&](const text_point& aPoint) {
@@ -960,6 +979,48 @@ namespace bpr::core {
 					State.BoxAnchor  = std::nullopt;
 					const auto owner = State.Carets[State.Primary].Head;
 					State.Carets     = { { owner, owner } };
+					State.Primary    = 0;
+				} else if constexpr (std::is_same_v<value_type, replace_ranges>) {
+					Typing          = false;
+					State.BoxAnchor = std::nullopt;
+					const auto text = join_text_lines(State.Lines);
+					if (!replaceable(text, aValue.Ranges)) {
+						return;
+					}
+					// The primary caret moves with the text before it; one in
+					// a replaced range lands after its replacement.
+					const auto caret  = flat(State.Carets[State.Primary].Head).first;
+					auto       landed = caret;
+					auto       result = std::string{ };
+					auto       cursor = std::size_t{ 0 };
+					auto       line   = std::uint64_t{ 0 };
+					auto       start  = std::size_t{ 0 };
+					const auto breaks = aValue.Text.find('\n') != std::string::npos;
+					for (const auto& range : aValue.Ranges) {
+						const auto begin = static_cast<std::size_t>(range.Begin);
+						const auto end   = static_cast<std::size_t>(range.End);
+						// The line the range starts on gives a line break its ending.
+						while (line + 1U < lines() && start + State.Lines[line].Content.size() + ending_bytes(State.Lines[line].Ending).size() <= begin) {
+							start += State.Lines[line].Content.size() + ending_bytes(State.Lines[line].Ending).size();
+							++line;
+						}
+						result.append(text, cursor, begin - cursor);
+						result += breaks ? normalizeBreaks(aValue.Text, line) : aValue.Text;
+						if (caret >= end) {
+							landed = result.size() + (caret - end);
+						} else if (caret > begin) {
+							landed = result.size();
+						}
+						cursor = end;
+					}
+					result.append(text, cursor, std::string::npos);
+					if (result.size() > maximum_suggestion_editor_bytes) {
+						return;
+					}
+					remember(false);
+					State.Lines      = split_text_lines(result);
+					const auto point = pointOf(State.Lines, landed, 0U);
+					State.Carets     = { { point, point } };
 					State.Primary    = 0;
 				} else if constexpr (std::is_same_v<value_type, undo_edit>) {
 					Typing = false;

@@ -72,12 +72,26 @@ action:
 | Publishing | Publishing, step N of M, with a determinate bar | Details |
 | Stopped | Publishing stopped at step N of M, in the error role | Resume, Details |
 | Published, unchanged | Published | On GitHub |
-| Published, changed | Published, with the count of changes not on GitHub | Update on GitHub…, On GitHub |
+| Published, changed | Published, with the count of changes not on GitHub, or the sentence naming the stops that keep the update back | Publish update…, On GitHub |
 
 Accepting a stop is defined in
 [RFC-BPR-0106](RFC-BPR-0106-a-tour-stop-shows-its-code-and-is-accepted-like-a-file.md).
 
-Publish… and Update on GitHub… open the tour page with its preview already
+**Owner amendment (2026-12-18, [[BPR-2676]]).** The owner: "'update on
+GitHub...' doesn't even look like a button". The action is named Publish
+update…, as the publication section's own button is named Publish update,
+and the head's first action is its default button. A published tour whose
+stops need the author (the pull request moved under them, or an edit is not
+accepted) is Published, changed: its head text is the core's sentence naming
+those stops ("Stops 2 and 3 need a decision first."), and Publish update… is
+drawn disabled with that sentence as its tooltip. Before, such a tour read
+"Published" and offered only On GitHub. The publication section shows the
+same sentence in place of "Complete every stop with an exact available source
+before publishing.", with Go to stop N beside Publish update, and offers
+Resume, Check status and Stop only when each can be used. What happens to
+the stops is in RFC-BPR-0106's amendment of the same date.
+
+Publish… and Publish update… open the tour page with its preview already
 computed. Details opens the same page. The bottom "Preview and publish"
 button is removed.
 

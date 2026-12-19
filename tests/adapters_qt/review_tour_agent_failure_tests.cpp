@@ -95,8 +95,27 @@ auto main(int argc, char** argv) -> int
 	expect(said == QStringLiteral("Generate comment failed. ") + why, "it names the request as its control did and says why in the Agent tab's own words: " + said.toStdString());
 	// [[BPR-2274]]. The stop's notice sits in the stop's fields, with its helper.
 	expect(notice->parentWidget()->isAncestorOf(magic), "the notice sits with the helper that made the request");
-	const auto below = notice->mapTo(&editor, QPoint{ 0, 0 }).y() - (magic->mapTo(&editor, QPoint{ 0, 0 }).y() + magic->height());
-	expect(below >= 0, "it sits under the helper's row");
+	// [[BPR-2693]]. Since [[BPR-2687]] the helper ends the stop's one row of
+	// controls, so the notice is directly above that row, read just before
+	// the control that failed: under the explanation, over the helper, with
+	// nothing of the card between them, and across the same columns.
+	const auto noticeBottom = notice->mapTo(&editor, QPoint{ 0, notice->height() }).y();
+	const auto magicTop     = magic->mapTo(&editor, QPoint{ 0, 0 }).y();
+	const auto gap          = magicTop - noticeBottom;
+	expect(gap >= 0 && gap <= 16, "it sits directly above the helper's row: " + std::to_string(gap) + " px between them");
+	auto* const accept = child<QPushButton>(editor, "tourStopSave");
+	expect(accept->isVisible() && std::abs(accept->mapTo(&editor, QPoint{ 0, accept->height() / 2 }).y() - magic->mapTo(&editor, QPoint{ 0, magic->height() / 2 }).y()) <= 2, "the helper is on the stop's one row, with Accept");
+	auto* const body       = child<QWidget>(editor, "tourStopBody");
+	const auto  bodyBottom = [&] { return body->mapTo(&editor, QPoint{ 0, body->height() }).y(); };
+	expect(notice->mapTo(&editor, QPoint{ 0, 0 }).y() >= bodyBottom(), "it sits under the explanation it would have changed, not over it");
+	// The card grows for the notice: its words and Show the run are whole.
+	auto* const open = child<QPushButton>(*notice, "tourAgentFailureOpen");
+	expect(open->mapTo(notice, QPoint{ 0, open->height() }).y() <= notice->height() && notice->height() >= notice->heightForWidth(notice->width()),
+		   "the notice is as tall as its words and its way to the run");
+	const auto shownGap    = magicTop - bodyBottom();
+	const auto noticeRight = notice->mapTo(&editor, QPoint{ notice->width(), 0 }).x();
+	const auto magicRight  = magic->mapTo(&editor, QPoint{ magic->width(), 0 }).x();
+	expect(noticeRight >= magicRight, "it spans over the helper, not beside it");
 	auto* const show = child<QPushButton>(*notice, "tourAgentFailureOpen");
 	// [[BPR-2000]]: showing the run starts none, so it is ordinary; the spark says agent.
 	expect(show->palette().color(QPalette::Active, QPalette::ButtonText) != qt::agent_accent(editor.palette()) && !show->icon().isNull(), "the way to the Agent tab is ordinary and keeps the spark");
@@ -120,6 +139,8 @@ auto main(int argc, char** argv) -> int
 	// AC3. Dismiss hides it; making the request again clears it.
 	child<QToolButton>(*notice, "tourAgentFailureDismiss")->click();
 	expect(!notice->isVisible() && editor.agent_failure_text(core::writing_hook::comment).isEmpty(), "Dismiss hides it");
+	QApplication::processEvents();
+	expect(magic->mapTo(&editor, QPoint{ 0, 0 }).y() - bodyBottom() < shownGap, "[[BPR-2693]] and the row closes up under the explanation");
 	editor.show_agent_failure(core::writing_hook::comment, why);
 	expect(notice->isVisible(), "a second failure shows again");
 	magic->click();

@@ -519,6 +519,11 @@ namespace bpr::qt {
 			if (!tab.Path.isEmpty()) {
 				menu->addSeparator();
 				add_copy_relative_path_action(*menu, tab.Path, QStringLiteral("documentTabCopyRelativePath"));
+				// [[BPR-2673]]. The window's own actions for the file on disk
+				// (its reveal), beside its path.
+				if (MenuExtension) {
+					MenuExtension(tab, *menu);
+				}
 			}
 			return menu;
 		}

@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2675"
+  ],
+  "reserve_for": "coordinator",
+  "purpose": "Edit view loses syntax highlighting on changed lines",
+  "created": "2026-12-18T09:31:13.125024+00:00",
+  "base": "7e47284ec39c7fbab104f9e61643b3a76270045e"
+}

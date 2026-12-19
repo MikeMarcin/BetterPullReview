@@ -119,13 +119,26 @@ namespace {
 	void test_the_opening_mode_per_case()
 	{
 		expect(core::opening_mode(author_case::local_draft, std::nullopt, author_mode::overview) == author_mode::author, "a local draft opens in Author");
-		expect(core::opening_mode(author_case::draft_pull_request, std::nullopt, author_mode::overview) == author_mode::author, "my draft pull request opens in Author");
+		expect(core::opening_mode(author_case::draft_pull_request, std::nullopt, author_mode::overview) == author_mode::author, "a linked local draft opens in Author");
 		expect(core::opening_mode(author_case::open_pull_request, std::nullopt, author_mode::overview) == author_mode::overview, "my open pull request opens on Overview");
 		expect(core::opening_mode(std::nullopt, std::nullopt, author_mode::review) == author_mode::review, "anyone else's opens as the setting says");
 		expect(core::opening_mode(author_case::open_pull_request, author_mode::author, author_mode::overview) == author_mode::author, "a window reopens in the mode it was left in");
 		expect(core::opening_mode(author_case::local_draft, author_mode::review, author_mode::overview) == author_mode::review, "a draft left in Review reopens there");
 		expect(core::opening_mode(std::nullopt, author_mode::author, author_mode::overview) == author_mode::overview, "Author left in, and no longer offered, is not reopened");
 		expect(core::opening_mode(author_case::local_draft, author_mode::discuss, author_mode::overview) == author_mode::author, "a draft has no Discuss");
+	}
+
+	/// [[BPR-2689]]. A pull request read from GitHub opens as the setting
+	/// says, mine or not: never in Author unless the setting is Author.
+	void test_a_pull_request_opens_as_the_setting_says()
+	{
+		for (const auto shown : { std::optional{ author_case::draft_pull_request }, std::optional{ author_case::open_pull_request }, std::optional<author_case>{ } }) {
+			expect(core::pull_request_opening_mode(shown, author_mode::overview) == author_mode::overview, "Overview set: my draft, my open pull request and anyone else's open on Overview");
+			expect(core::pull_request_opening_mode(shown, author_mode::review) == author_mode::review, "Review set: each opens in Review");
+		}
+		expect(core::pull_request_opening_mode(author_case::draft_pull_request, author_mode::author) == author_mode::author, "Author set: my draft pull request opens in Author");
+		expect(core::pull_request_opening_mode(author_case::open_pull_request, author_mode::author) == author_mode::author, "Author set: my open pull request opens in Author");
+		expect(core::pull_request_opening_mode(std::nullopt, author_mode::author) == author_mode::overview, "Author set, not offered: Overview");
 	}
 
 	/// [[BPR-2652]]. Discuss is the pull request's conversation: a pull
@@ -159,6 +172,133 @@ namespace {
 		expect(core::discuss_refusal_of({ .Draft = &linked, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 52U }) == discuss_refusal::none,
 			   "a draft published here offers Discuss once its pull request is read, in the repository it targets");
 		expect(core::stable_name(discuss_refusal::conversation_unread) == "conversation_unread" && core::stable_name(discuss_refusal::no_pull_request) == "no_pull_request",
+			   "each refusal has a stable name");
+	}
+
+	/// [[BPR-2684]]. A pull request that is on GitHub is never a local draft,
+	/// whatever worktree it has: the title row names it as its pull request,
+	/// and only a draft with no pull request wears Local.
+	void test_a_pull_request_on_github_is_never_a_local_draft()
+	{
+		using core::title_chip;
+		using core::window_subject;
+		expect(core::window_subject_of(nullptr) == window_subject::pull_request, "no draft: a pull request read from GitHub");
+		const auto plain = make_draft();
+		expect(core::window_subject_of(&plain) == window_subject::local_draft, "a draft with no pull request is a local draft");
+		auto associated        = plain;
+		associated.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		expect(core::window_subject_of(&associated) == window_subject::pull_request_worktree, "a pull request opened into a worktree is its pull request's worktree, not a local draft");
+		auto linked                       = plain;
+		linked.Publication                = core::local_draft_publication{ };
+		linked.Publication->Journal.Phase = core::local_publication_phase::linked;
+		linked.Publication->Journal.Link  = core::local_publication_link{ .Number = 52U, .Draft = true };
+		expect(core::window_subject_of(&linked) == window_subject::pull_request_worktree, "so is a draft published from here");
+
+		auto identity = core::decide_title_identity({ .Draft = &plain });
+		expect(identity.Subject == window_subject::local_draft && identity.Chip == title_chip::local && identity.Number == 0U && !identity.Read, "a local draft wears Local and has no number");
+		identity = core::decide_title_identity({ .Draft = &plain, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 41U, .ReadDraft = true });
+		expect(identity.Chip == title_chip::local && !identity.Read, "a pull request read behind a local draft is not its own: it stays Local");
+
+		identity = core::decide_title_identity({ .Draft = &associated });
+		expect(identity.Subject == window_subject::pull_request_worktree && identity.Chip == title_chip::none && identity.Number == 41U && !identity.Read,
+			   "a pull request's worktree is never Local, and is named by its number before its pull request is read");
+		identity = core::decide_title_identity({ .Draft = &associated, .ReadOwner = "ACME", .ReadRepository = "Engine", .ReadNumber = 41U });
+		expect(identity.Chip == title_chip::none && identity.Read, "read, an open pull request's worktree wears no chip");
+		identity = core::decide_title_identity({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 41U, .ReadDraft = true });
+		expect(identity.Chip == title_chip::draft && identity.Read, "read, a draft pull request's worktree wears GitHub's Draft");
+		identity = core::decide_title_identity({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 42U, .ReadDraft = true });
+		expect(identity.Chip == title_chip::none && !identity.Read && identity.Number == 41U, "another pull request's draft state is not this worktree's");
+		identity = core::decide_title_identity({ .Draft = &linked, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 52U });
+		expect(identity.Subject == window_subject::pull_request_worktree && identity.Number == 52U && identity.Read && identity.Chip == title_chip::none, "a draft published from here is named by its pull request");
+
+		identity = core::decide_title_identity({ .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 41U, .ReadDraft = true });
+		expect(identity.Subject == window_subject::pull_request && identity.Chip == title_chip::draft && identity.Read, "a draft pull request read from GitHub wears Draft, as before");
+		expect(core::decide_title_identity({ }).Chip == title_chip::none, "nothing read wears nothing");
+		expect(core::stable_name(window_subject::pull_request_worktree) == "pull_request_worktree" && core::stable_name(title_chip::local) == "local", "each has a stable name");
+	}
+
+	/// [[BPR-2691]]. A pull request on GitHub is called a draft only when
+	/// GitHub says so: in Workflow, by the author's case of the worktree, and
+	/// in Home's In preparation rows, where only a draft with no pull request
+	/// says Local.
+	void test_a_published_pull_request_is_not_called_a_draft()
+	{
+		using core::title_chip;
+		const auto plain = make_draft();
+		expect(!core::draft_author_case({ }).has_value(), "no draft shown: no draft case");
+		expect(core::draft_author_case({ .Draft = &plain }) == author_case::local_draft, "a draft with no pull request is the local draft case");
+
+		auto associated        = plain;
+		associated.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 418U, .HeadRef = "feature/search" };
+		expect(core::draft_author_case({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 418U }) == author_case::open_pull_request,
+			   "the owner's case: an open pull request read from GitHub, on its worktree, is revised, not a draft");
+		expect(core::draft_author_case({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 418U, .ReadDraft = true }) == author_case::draft_pull_request,
+			   "GitHub's draft flag, read, makes it the draft case");
+		expect(core::draft_author_case({ .Draft = &associated }) == author_case::open_pull_request, "a pull request opened into a worktree and not read is not guessed a draft");
+		expect(core::draft_author_case({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 7U, .ReadDraft = true }) == author_case::open_pull_request,
+			   "another pull request's draft flag is not this one's");
+
+		auto linked                       = plain;
+		linked.Publication                = core::local_draft_publication{ };
+		linked.Publication->Journal.Phase = core::local_publication_phase::linked;
+		linked.Publication->Journal.Link  = core::local_publication_link{ .Number = 52U, .Draft = true };
+		expect(core::draft_author_case({ .Draft = &linked }) == author_case::draft_pull_request, "published from here as a draft and not read: the draft GitHub answered the creation with");
+		expect(core::draft_author_case({ .Draft = &linked, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 52U }) == author_case::open_pull_request,
+			   "read since, and marked ready on GitHub: the read wins");
+		linked.Publication->Journal.Link->Draft = false;
+		expect(core::draft_author_case({ .Draft = &linked }) == author_case::open_pull_request, "published as an open pull request: not a draft");
+
+		const auto checklist = core::decide_author_checklist({ .Case  = *core::draft_author_case({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 418U }),
+															   .Draft = &associated });
+		expect(row(checklist, core::pull_request_checklist_row_id).Task == "The pull request is on GitHub", "Workflow's step does not call it a draft");
+		expect(core::author_handoff_of(author_case::open_pull_request, core::workflow_publisher::built_in) == core::author_handoff::publish_update,
+			   "and its handoff publishes an update, not Ready for review");
+
+		const auto local = core::decide_preparation_row(plain);
+		expect(local.Chip == title_chip::local && local.Words == "Local" && local.Description == "Local draft, not on GitHub", "Home: a local draft wears Local, in its chip");
+		expect(local == core::preparation_row{ }, "and a row that says nothing else is a local draft's");
+		const auto published = core::decide_preparation_row(linked);
+		expect(published.Chip == title_chip::none && published.Words == "Pull request #52" && published.Description == "Pull request #52, on GitHub",
+			   "Home: a draft published from here is named as its pull request, never Local or Draft");
+		const auto opened = core::decide_preparation_row(associated);
+		expect(opened.Chip == title_chip::none && opened.Words == "Pull request #418", "so is a pull request opened into its worktree");
+	}
+
+	/// [[BPR-2684]]. Per-file review progress is the pull request's: kept on
+	/// its own surface and in its author's worktree once the window has read
+	/// it, and not kept for a local draft that has no pull request.
+	void test_review_progress_is_kept_where_a_pull_request_is()
+	{
+		using core::progress_refusal;
+		expect(core::progress_refusal_of({ }) == progress_refusal::none, "a pull request window keeps progress");
+		const auto plain = make_draft();
+		expect(core::progress_refusal_of({ .Draft = &plain }) == progress_refusal::no_pull_request, "a local draft has no pull request to keep progress against");
+		expect(core::progress_refusal_of({ .Draft = &plain, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 41U }) == progress_refusal::no_pull_request,
+			   "nor when some pull request was read behind it");
+		auto associated        = plain;
+		associated.Association = core::local_draft_association{ .Host = "github.com", .Owner = "acme", .Name = "engine", .Number = 41U, .HeadRef = "feature/search" };
+		expect(core::progress_refusal_of({ .Draft = &associated }) == progress_refusal::pull_request_unread, "a pull request's worktree waits for its pull request to be read");
+		expect(core::progress_refusal_of({ .Draft = &associated, .ReadOwner = "acme", .ReadRepository = "engine", .ReadNumber = 42U }) == progress_refusal::pull_request_unread,
+			   "another pull request's progress is not this worktree's");
+		expect(core::progress_refusal_of({ .Draft = &associated, .ReadOwner = "Acme", .ReadRepository = "ENGINE", .ReadNumber = 41U }) == progress_refusal::none,
+			   "its pull request read, the worktree keeps the pull request's progress");
+
+		// The bar's Seen, Read and Accept for the file in front.
+		auto track = core::decide_file_progress({ });
+		expect(track.Shown && track.Live && !track.Ask && track.Why.empty(), "a pull request's own surface: the track is as it always was");
+		track = core::decide_file_progress({ .Refusal = progress_refusal::no_pull_request, .Worktree = true, .Listed = true, .Held = true });
+		expect(!track.Shown && !track.Live && !track.Ask, "a local draft has no track, whatever receipt the window still holds");
+		track = core::decide_file_progress({ .Refusal = progress_refusal::pull_request_unread, .Worktree = true, .Listed = true, .Held = true });
+		expect(track.Shown && !track.Live && !track.Ask && track.Why.contains("until the pull request is read"), "an unread pull request's worktree: shown, resting, and saying why");
+		track = core::decide_file_progress({ .Worktree = true, .Comparing = false, .Listed = true, .Held = true });
+		expect(track.Shown && !track.Live && !track.Ask && !track.Why.empty(), "a document in front: no file to act on");
+		track = core::decide_file_progress({ .Worktree = true });
+		expect(track.Shown && !track.Live && !track.Ask && track.Why.contains("not in the pull request"), "a file not pushed yet: the pull request has no progress for it, and nothing is asked");
+		track = core::decide_file_progress({ .Worktree = true, .Listed = true });
+		expect(track.Shown && !track.Live && track.Ask && !track.Why.empty(), "the pull request's file, its receipt not held: asked for, resting meanwhile");
+		track = core::decide_file_progress({ .Worktree = true, .Listed = true, .Held = true });
+		expect(track.Shown && track.Live && !track.Ask && track.Why.empty(), "its receipt held: the steps act on the pull request's file");
+		expect(core::stable_name(progress_refusal::pull_request_unread) == "pull_request_unread" && core::stable_name(progress_refusal::no_pull_request) == "no_pull_request",
 			   "each refusal has a stable name");
 	}
 
@@ -459,7 +599,11 @@ auto main() -> int
 {
 	test_author_is_offered_to_the_owner_alone();
 	test_the_opening_mode_per_case();
+	test_a_pull_request_opens_as_the_setting_says();
 	test_discuss_is_offered_where_a_conversation_is_read();
+	test_a_pull_request_on_github_is_never_a_local_draft();
+	test_a_published_pull_request_is_not_called_a_draft();
+	test_review_progress_is_kept_where_a_pull_request_is();
 	test_a_drafts_code_is_read_where_the_reader_is();
 	test_the_left_drawers_tabs();
 	test_the_handoff();

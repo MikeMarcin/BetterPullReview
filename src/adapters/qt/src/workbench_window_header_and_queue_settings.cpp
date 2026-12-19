@@ -13,6 +13,7 @@
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/pending_veil.hpp"
 #include "bpr/qt/quiet_push_button.hpp"
@@ -126,6 +127,16 @@ namespace bpr::qt {
 		// quietly: the core keeps that read rather than starting another, and
 		// from this gesture on it is the reviewer's and shows its wait.
 		connect(GithubRefreshAction, &QAction::triggered, this, [this] {
+			// [[BPR-2674]]. On a local draft Refresh reads its worktree and
+			// GitHub's branch again, beside the pull request's own read when
+			// one was made. Lent to a draft alone, no pull request is read
+			// and none is waited for.
+			if (LocalDraftShown && LocalRefreshDispatch) {
+				LocalRefreshDispatch();
+			}
+			if (LocalRefreshLent) {
+				return;
+			}
 			if (AutomaticRefreshCause.has_value() || !core::refresh_quiet(PullRefresh)) {
 				return;
 			}
@@ -423,6 +434,10 @@ namespace bpr::qt {
 			FilesGeneratedRow->set_open_on_click(true);
 			surfaceColumn->addWidget(FilesGeneratedRow, 0);
 			FilesTree->set_menu_extension([this](QMenu& aMenu, const QString& aPath) {
+				// [[BPR-2673]]. A local draft's file is on disk: Files reveals it.
+				if (LocalDraftShown && LocalDraft != nullptr) {
+					static_cast<void>(LocalDraft->add_reveal_action(aMenu, aPath.toStdString(), QStringLiteral("filesTreeReveal")));
+				}
 				if (!FilterProjection) {
 					return;
 				}

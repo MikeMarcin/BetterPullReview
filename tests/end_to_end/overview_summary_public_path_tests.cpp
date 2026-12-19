@@ -3,6 +3,7 @@
 #include "../../src/app/src/review_submission_fixture.hpp"
 #include "../support/test_expectation.hpp"
 #include "../support/wait_for_state.hpp"
+#include "attended_look_quit.hpp"
 #include "bpr/qt/diff_workbench.hpp"
 #include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_session_panel.hpp"
@@ -367,6 +368,7 @@ int main(int aArgc, char** aArgv)
 	if (attended) {
 		std::cout << "OVERVIEW_ATTENDED_READY source=synthetic window=Overview\n"
 				  << std::flush;
+		e2e::let_the_look_quit(application->window());
 		const auto result = QApplication::exec();
 		application->begin_shutdown();
 		wait_for_state([&] { return application->status().ShutdownComplete; }, "attended shutdown drains");

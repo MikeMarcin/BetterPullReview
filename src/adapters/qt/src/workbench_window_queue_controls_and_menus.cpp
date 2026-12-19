@@ -2,7 +2,9 @@
 #include "bpr/core/overview_tour.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/qt/diff_workbench.hpp"
+#include "bpr/qt/draft_state_chip.hpp"
 #include "bpr/qt/drawer_parts.hpp"
+#include "bpr/qt/editor_find.hpp"
 #include "bpr/qt/epoch_comparison_control.hpp"
 #include "bpr/qt/feedback_label_controls.hpp"
 #include "bpr/qt/github_conversation_model.hpp"
@@ -10,6 +12,7 @@
 #include "bpr/qt/home_list.hpp"
 #include "bpr/qt/home_row_delegate.hpp"
 #include "bpr/qt/keyboard_shortcuts.hpp"
+#include "bpr/qt/local_draft_parts.hpp"
 #include "bpr/qt/native_window_chrome.hpp"
 #include "bpr/qt/overview_status_drawer.hpp"
 #include "bpr/qt/profiles_settings_panel.hpp"
@@ -1084,10 +1087,16 @@ namespace bpr::qt {
 		};
 		showPage();
 		// [[BPR-1852]]. The draft chip goes with a GitHub pull request's name.
+		// [[BPR-2684]]. While a draft shows the core says which chip, if any:
+		// Local for a draft with no pull request, GitHub's Draft for the
+		// worktree of a draft pull request the window has read, none otherwise.
 		if (StripDraftChipAction != nullptr) {
 			const auto loadingName = IdentityText.isEmpty() && LoadingIdentity.has_value();
 			const auto draft       = loadingName ? LoadingIdentity->Draft : (!IdentityText.isEmpty() && IdentityDraft);
-			StripDraftChipAction->setVisible(IdentityAction->isVisible() && draft);
+			const auto chip        = LocalDraftShown && !showing_home() ? title_identity().Chip : draft ? core::title_chip::draft
+																										: core::title_chip::none;
+			StripDraftChip->set_kind(chip);
+			StripDraftChipAction->setVisible(IdentityAction->isVisible() && chip != core::title_chip::none);
 		}
 		const auto identityShort = [this] {
 			return IdentityAction->isVisible() && strip_identity_budget() < strip_identity_minimum();
@@ -1580,6 +1589,16 @@ namespace bpr::qt {
 				if (!SourceFindActions[index]->isEnabled()) {
 					return;
 				}
+				// [[BPR-2672]]. Author's Edit view in front: its file's Find.
+				if (find_key_owner() == core::find_key_owner::editor) {
+					if (index == 0U) {
+						LocalDraft->edit_find()->open(false);
+					} else {
+						LocalDraft->edit_find()->step(index == 1U);
+					}
+					update_source_find_actions();
+					return;
+				}
 				// [[BPR-2643]]. Feedback's report in front: its page's Find.
 				if (find_key_owner() == core::find_key_owner::report) {
 					if (index == 0U) {
@@ -1597,6 +1616,23 @@ namespace bpr::qt {
 				}
 			});
 		}
+		// [[BPR-2672]]. Find and Replace, for the file Author's Edit view
+		// holds. Its key is the catalogue's; anywhere else it is disabled.
+		SourceReplaceAction = new QAction{ tr("Find and Replace"), this };
+		SourceReplaceAction->setObjectName(QStringLiteral("sourceReplaceAction"));
+		SourceReplaceAction->setShortcutContext(Qt::WindowShortcut);
+		SourceReplaceAction->setShortcuts(shortcut_keys(shortcut_command::find_replace));
+		SourceReplaceAction->setEnabled(false);
+		addAction(SourceReplaceAction);
+		findMenu->addAction(SourceReplaceAction);
+		connect(SourceReplaceAction, &QAction::triggered, this, [this] {
+			update_source_find_actions();
+			if (!SourceReplaceAction->isEnabled() || find_key_owner() != core::find_key_owner::editor) {
+				return;
+			}
+			LocalDraft->edit_find()->open(true);
+			update_source_find_actions();
+		});
 		const auto fileTitles = std::array{ tr("Find in Files"), tr("Next PR result"), tr("Previous PR result") };
 		const auto fileNames  = std::array{ QStringLiteral("sourceFilesAction"), QStringLiteral("sourceFilesNextAction"), QStringLiteral("sourceFilesPreviousAction") };
 		for (std::size_t index = 0; index < SourceFilesActions.size(); ++index) {
