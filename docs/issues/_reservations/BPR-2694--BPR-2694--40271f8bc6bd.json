@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2694"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Pin the moved and fixed tour publication courses in the network isolation manifest",
+  "created": "2026-12-19T02:01:00.744634+00:00",
+  "base": "d9ff142f7db09ad510479f716e95083ce83728ce"
+}
