@@ -3125,11 +3125,22 @@ namespace {
 			expect(near(inks(qt::review_modality::author), modality->palette().color(QPalette::Active, QPalette::HighlightedText))
 					   && near(inks(qt::review_modality::review), modality->palette().color(QPalette::Active, QPalette::ButtonText)),
 				   "the open mode's glyph is in the highlighted-text ink; the others' in the buttons' text");
-			// The face that names the open mode follows it.
+			// The face that names the open mode follows it. Overview's name is
+			// wider than Author's, and the fold measures the open mode's own
+			// name: at a floor where Author's only just fits beside the title
+			// (Windows' fonts at 926 pixels, its review bar since Author keeps
+			// Seen, Read and Accept), Overview rightly shows as its glyph.
+			// The window widens a step at a time out of the glyphs, and the
+			// first face past them names Overview alone.
 			if (modality->face() == qt::fold_face::open_named) {
 				window.choose_modality(qt::review_modality::overview);
 				process_events();
-				expect(modality->button(qt::review_modality::overview)->text() == QStringLiteral("Overview") && modality->button(qt::review_modality::author)->text().isEmpty(),
+				for (auto wider = window.width() + 4; modality->face() == qt::fold_face::glyphs && wider <= font_width(1'100); wider += 4) {
+					window.resize(wider, 820);
+					process_events();
+				}
+				expect(modality->face() == qt::fold_face::open_named && modality->button(qt::review_modality::overview)->text() == QStringLiteral("Overview")
+						   && modality->button(qt::review_modality::author)->text().isEmpty(),
 					   "choosing another mode moves the name to it");
 			}
 			window.hide();
