@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2697"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Implement course scrolls to an answer's box on Windows",
+  "created": "2026-12-19T03:51:46.228235+00:00",
+  "base": "4cb96ea992cac1c8abd7e39f09494b124a0cd237"
+}
