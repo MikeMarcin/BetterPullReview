@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2698"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Mac hide drawers native menu key test reads desktop typing",
+  "created": "2026-12-19T05:49:44.280745+00:00",
+  "base": "c067a369331cc396d1ffdb36a6b05df01775803a"
+}
