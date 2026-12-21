@@ -1073,7 +1073,7 @@ namespace bpr::adapters::git {
 				}
 				return true;
 #elif defined(Q_OS_WIN)
-				// [[BPR-NNNN]]. The exclusive open is the lock, and on the
+				// [[BPR-2701]]. The exclusive open is the lock, and on the
 				// Windows station it also failed with ERROR_SHARING_VIOLATION
 				// while no process held the file: the Restart Manager listed
 				// none, and the open succeeded 5 ms later. As BPR-1040 found

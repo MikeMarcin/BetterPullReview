@@ -2067,7 +2067,7 @@ foreach(
 		)
 	endif()
 	if(course STREQUAL "native-pinned")
-		# [[BPR-NNNN]]. 240 s: three times the Windows contended completion,
+		# [[BPR-2701]]. 240 s: three times the Windows contended completion,
 		# rounded up to a minute. Windows Release (i9-10900KF, MSVC, Qt
 		# 6.12.1), alone: 24.1 to 31.0 s in three runs of a422ed86f. In the
 		# suite it starts beside three other courses in the failure-first

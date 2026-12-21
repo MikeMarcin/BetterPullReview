@@ -2558,7 +2558,7 @@ namespace {
 #endif
 
 #if defined(Q_OS_WIN)
-		// [[BPR-NNNN]]. A scanner's brief read handle on a released lock
+		// [[BPR-2701]]. A scanner's brief read handle on a released lock
 		// file is not a holder: the next open waits it out. A held lock
 		// still refuses ("same cache scope has one cross-process writer").
 		const auto scannedLockRequest = request(0x3dU, 0x4dU);

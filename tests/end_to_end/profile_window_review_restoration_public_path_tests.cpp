@@ -60,7 +60,7 @@ namespace {
 	/// \brief The phase's data root, whose sanitized diagnostic logs a failed
 	/// state wait relays.
 	std::filesystem::path DiagnosticRoot;
-	/// \brief [[BPR-NNNN]]. The status says only that an epoch failed; the
+	/// \brief [[BPR-2701]]. The status says only that an epoch failed; the
 	/// application's own diagnostic log says which failure, and its epoch
 	/// records say which stage a stalled one stands in. Relays the last 40 of
 	/// those from every profile under the root.

@@ -479,7 +479,7 @@ bpr_add_network_isolated_test(
     WINDOWS_UNCONTAINED
     COMMAND test_better_pull_review_review_submission_recovery_storage_tests
 )
-# [[BPR-NNNN]]. 120 s: three times the Windows contended completion, rounded
+# [[BPR-2701]]. 120 s: three times the Windows contended completion, rounded
 # up to a minute. Windows Release (i9-10900KF, MSVC, Qt 6.12.1), alone: 5.08
 # to 5.18 s in three runs of a422ed86f. In the suite it starts beside three
 # agent courses in the failure-first batch and completed in 19.0, 20.2 and
