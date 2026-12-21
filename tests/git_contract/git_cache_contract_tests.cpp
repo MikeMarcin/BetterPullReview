@@ -66,7 +66,30 @@
 namespace bpr::adapters::git::detail {
 	namespace {
 		thread_local std::stop_source* StageCancellation = nullptr;
+#if defined(Q_OS_WIN)
+		/// A scanner-like reader's handle on a released lock file, closed when
+		/// the cache reports the first open it refused ([[BPR-NNNN]]).
+		thread_local HANDLE ScannedLockReader   = INVALID_HANDLE_VALUE;
+		thread_local int    ScannedLockRefusals = 0;
+#endif
 	}
+
+#if defined(Q_OS_WIN)
+	// The reader lets go once the cache has been refused, as a real-time
+	// scanner does a moment after its read: an open that is not tried again
+	// after this refusal fails.
+	void test_cache_lock_open_refused(const DWORD aError)
+	{
+		const auto reader = std::exchange(ScannedLockReader, INVALID_HANDLE_VALUE);
+		if (reader == INVALID_HANDLE_VALUE) {
+			return;
+		}
+		if (aError == ERROR_SHARING_VIOLATION) {
+			++ScannedLockRefusals;
+		}
+		static_cast<void>(CloseHandle(reader));
+	}
+#endif
 
 	// Exercise the same physical state as an interrupted loose-ref transaction,
 	// using real Git for both writes and requesting stop between them.
@@ -2561,6 +2584,9 @@ namespace {
 		// [[BPR-2701]]. A scanner's brief read handle on a released lock
 		// file is not a holder: the next open waits it out. A held lock
 		// still refuses ("same cache scope has one cross-process writer").
+		// [[BPR-NNNN]]: the reader closes when the cache reports its first
+		// refused open, not after a fixed time, so only an open that tries
+		// again after that refusal succeeds.
 		const auto scannedLockRequest = request(0x3dU, 0x4dU);
 		auto       scannedLockSession = (*cache)->open(scannedLockRequest, { });
 		require(scannedLockSession.has_value(), "create scanned-lock fixture cache");
@@ -2569,12 +2595,15 @@ namespace {
 		const auto scannerHandle = CreateFileW(scannedLock.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
 											   OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		require(scannerHandle != INVALID_HANDLE_VALUE, "a scanner-like reader opens the released lock file");
-		auto scanner = std::jthread{ [scannerHandle] {
-			std::this_thread::sleep_for(std::chrono::milliseconds{ 60 });
-			static_cast<void>(CloseHandle(scannerHandle));
-		} };
-		auto scannedLockReopen = (*cache)->open(scannedLockRequest, { });
-		scanner.join();
+		git_adapter::detail::ScannedLockReader   = scannerHandle;
+		git_adapter::detail::ScannedLockRefusals = 0;
+		auto       scannedLockReopen             = (*cache)->open(scannedLockRequest, { });
+		const auto unreleasedReader              = std::exchange(git_adapter::detail::ScannedLockReader, INVALID_HANDLE_VALUE);
+		if (unreleasedReader != INVALID_HANDLE_VALUE) {
+			static_cast<void>(CloseHandle(unreleasedReader));
+		}
+		require(unreleasedReader == INVALID_HANDLE_VALUE && git_adapter::detail::ScannedLockRefusals == 1,
+				"the scanner's read handle refuses the first open with a sharing violation");
 		require(scannedLockReopen.has_value(), "the cache opens once the scanner's read handle closes");
 		scannedLockReopen->reset();
 #endif
