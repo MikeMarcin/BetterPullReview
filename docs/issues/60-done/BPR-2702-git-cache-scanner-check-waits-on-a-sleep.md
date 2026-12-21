@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2702"
 title: "Release 0.6.0 build 191: test_waits_contract refuses the fixed sleep in git_cache_contract's Windows scanner-handle check"
 status: "Done"
 rfcs: []
@@ -10,7 +10,7 @@ metadata: {"kind":"defect","found_by":"Release 0.6.0 build 191 (origin/main 577e
 acceptance: [{"criterion":"AC1: the scanner-handle check waits on the cache's refusal, not on time, and the test-waits ratchet is not raised","outcome":"pass","revision":"fix/git-cache-test-wait","evidence":{"kind":"command","detail":"python3 scripts/verify_test_waits.py --root . printed TEST_WAITS_OK (git_cache_contract_tests.cpp back to 2 fixed sleeps, the ratchet's count); tests/test_waits_ratchet.json unchanged."}},{"criterion":"AC2: the check still fails without the lock-open retry and passes with it","outcome":"pass","revision":"fix/git-cache-test-wait","evidence":{"kind":"freeform","detail":"The reader closes inside the first refused attempt, through the fault-injection hook. Without retry_while_held that attempt is the only one: the open answers lock_unavailable and 'the cache opens once the scanner's read handle closes' fails. With the retry, the attempt 5 ms later finds no reader and succeeds. The check also requires exactly one sharing-violation refusal, so it cannot pass vacuously. Reasoned from the code; the Windows run is AC4."}},{"criterion":"AC3: the changed files keep the tree's gates and the macOS course","outcome":"pass","revision":"fix/git-cache-test-wait","evidence":{"kind":"command","detail":"clang-format 22.1.8 (_coding-standard/scripts/format.py) on both files. macOS dev preset: only test_better_pull_review_git_cache_contract_tests was built, with no warnings, and ctest -R '^git_cache_contract$' passed (9.25 s). The changed code is Windows-only, so macOS compiles none of it. It was reviewed by hand for MSVC: DWORD and HANDLE come from qt_windows.h and windows.h ahead of their use, the hook's declaration and definition match in bpr::adapters::git::detail, and the lambda keeps its explicit DWORD return."}},{"criterion":"AC4: git_cache_contract passes on Windows with the reworked check","outcome":"pending","revision":"next 0.6.0 qualification","evidence":{"kind":"command","detail":"Not run: the Windows PC was running a release qualification, and the owner asked that nothing be built or run there."}}]
 ---
 
-# BPR-NNNN: git_cache_contract's Windows scanner-handle check waits on a sleep
+# BPR-2702: git_cache_contract's Windows scanner-handle check waits on a sleep
 
 ## What is wrong
 

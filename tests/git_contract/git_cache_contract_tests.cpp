@@ -68,7 +68,7 @@ namespace bpr::adapters::git::detail {
 		thread_local std::stop_source* StageCancellation = nullptr;
 #if defined(Q_OS_WIN)
 		/// A scanner-like reader's handle on a released lock file, closed when
-		/// the cache reports the first open it refused ([[BPR-NNNN]]).
+		/// the cache reports the first open it refused ([[BPR-2702]]).
 		thread_local HANDLE ScannedLockReader   = INVALID_HANDLE_VALUE;
 		thread_local int    ScannedLockRefusals = 0;
 #endif
@@ -2584,7 +2584,7 @@ namespace {
 		// [[BPR-2701]]. A scanner's brief read handle on a released lock
 		// file is not a holder: the next open waits it out. A held lock
 		// still refuses ("same cache scope has one cross-process writer").
-		// [[BPR-NNNN]]: the reader closes when the cache reports its first
+		// [[BPR-2702]]: the reader closes when the cache reports its first
 		// refused open, not after a fixed time, so only an open that tries
 		// again after that refusal succeeds.
 		const auto scannedLockRequest = request(0x3dU, 0x4dU);
