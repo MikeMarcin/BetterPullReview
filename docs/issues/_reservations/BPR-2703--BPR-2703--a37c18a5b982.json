@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2703"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "git cache exclusive read waits out a scanner",
+  "created": "2026-12-21T15:01:05.320055+00:00",
+  "base": "e732bd16ea3587451331148a9317e512e09f2295"
+}
