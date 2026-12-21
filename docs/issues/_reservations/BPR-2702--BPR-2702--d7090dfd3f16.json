@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2702"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Git cache scanner check waits on a sleep",
+  "created": "2026-12-21T08:53:20.328493+00:00",
+  "base": "577e60f48e350ed76f9286368c538e4747eee4d2"
+}

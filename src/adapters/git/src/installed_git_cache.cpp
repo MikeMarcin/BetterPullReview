@@ -64,6 +64,11 @@ namespace bpr::adapters::git {
 	namespace detail {
 		auto test_update_staging_refs(application::git_process_port& aProcess, const application::git_update_refs_request& aRequest, std::stop_token aStop)
 			-> application::git_process_result<void>;
+	#if defined(Q_OS_WIN)
+		/// Called with the error of each refused cache lock open ([[BPR-2702]]),
+		/// so a test's brief holder can let go after the first refusal.
+		void test_cache_lock_open_refused(DWORD aError);
+	#endif
 	}
 #endif
 
@@ -1093,9 +1098,14 @@ namespace bpr::adapters::git {
 							OPEN_ALWAYS,
 							FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
 							nullptr);
-						return Handle != INVALID_HANDLE_VALUE
-							? DWORD{ ERROR_SUCCESS }
-							: ::GetLastError();
+						if (Handle != INVALID_HANDLE_VALUE) {
+							return DWORD{ ERROR_SUCCESS };
+						}
+						const auto refused = ::GetLastError();
+	#if defined(BPR_INSTALLED_GIT_CACHE_FAULT_INJECTION)
+						detail::test_cache_lock_open_refused(refused);
+	#endif
+						return refused;
 					});
 				if (error != ERROR_SUCCESS || Handle == INVALID_HANDLE_VALUE) {
 					Handle = INVALID_HANDLE_VALUE;
