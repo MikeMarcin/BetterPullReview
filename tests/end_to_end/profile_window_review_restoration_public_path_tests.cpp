@@ -1,4 +1,5 @@
 #include "../../src/app/src/github_application_fixture_access.hpp"
+#include "../support/diagnostic_files.hpp"
 #include "../support/wait_for_state.hpp"
 #include "account_setup_course.hpp"
 #include "bpr/adapters/sqlite/window_review_restoration_store.hpp"
@@ -41,6 +42,7 @@
 #include <functional>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -55,6 +57,33 @@ namespace {
 		}
 	}
 	using bpr::tests::wait_for_state;
+	/// \brief The phase's data root, whose sanitized diagnostic logs a failed
+	/// state wait relays.
+	std::filesystem::path DiagnosticRoot;
+	/// \brief [[BPR-NNNN]]. The status says only that an epoch failed; the
+	/// application's own diagnostic log says which failure, and its epoch
+	/// records say which stage a stalled one stands in. Relays the last 40 of
+	/// those from every profile under the root.
+	void relay_diagnostics()
+	{
+		auto error = std::error_code{ };
+		for (auto item = std::filesystem::recursive_directory_iterator{ DiagnosticRoot, error }; !error && item != std::filesystem::recursive_directory_iterator{ }; item.increment(error)) {
+			if (!item->is_directory() || item->path().filename() != "logs") {
+				continue;
+			}
+			std::istringstream       records{ bpr::tests::read_diagnostic_logs(item->path().parent_path()) };
+			std::vector<std::string> relayed;
+			for (std::string record; std::getline(records, record);) {
+				const auto unusual = record.find("\"severity\":\"info\"") == std::string::npos || record.find("\"failure\":\"none\"") == std::string::npos;
+				if (unusual || record.find("\"epoch_stage\":\"none\"") == std::string::npos) {
+					relayed.push_back(record);
+				}
+			}
+			for (auto index = relayed.size() > 40U ? relayed.size() - 40U : 0U; index < relayed.size(); ++index) {
+				std::cerr << "restoration-diagnostic:" << relayed[index] << '\n';
+			}
+		}
+	}
 	void trigger(qt::workbench_window& aWindow, const char* aName)
 	{
 		auto* action = aWindow.findChild<QAction*>(QString::fromUtf8(aName));
@@ -254,7 +283,8 @@ namespace {
 		wait_for_state([&] { const auto status = aOwner.status(aContext); return status && status->EpochStatus == core::epoch_status::ready; }, "reading epoch ready", [&] {
             const auto status = aOwner.status(aContext);
             std::cerr << "reading-epoch-failure row=" << aRow << " status=" << (status ? static_cast<int>(status->EpochStatus) : -1)
-                      << " window-status=" << window.status_text().toStdString() << '\n'; });
+                      << " window-status=" << window.status_text().toStdString() << '\n';
+            relay_diagnostics(); });
 		if (aRow == 1 || aCrossUpload) {
 			auto&      controls         = *window.epoch_selectors();
 			auto*      model            = controls.history_model();
@@ -523,6 +553,7 @@ auto main(int aArgc, char** aArgv) -> int
 	expect(aArgc == 4, "phase, root and expected generation required");
 	const auto phase      = std::string{ aArgv[1] };
 	const auto root       = std::filesystem::canonical(aArgv[2]);
+	DiagnosticRoot        = root;
 	const auto anonymous  = phase.starts_with("anonymous") || phase == "capability";
 	const auto seed       = phase.ends_with("seed");
 	const auto failure    = phase == "missing-grant" || phase == "missing-server" || phase == "corrupt" || phase == "future" || phase == "capability" || phase == "failed-read";
