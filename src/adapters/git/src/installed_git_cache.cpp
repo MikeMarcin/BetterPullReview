@@ -69,7 +69,7 @@ namespace bpr::adapters::git {
 		/// so a test's brief holder can let go after the first refusal.
 		void test_cache_lock_open_refused(DWORD aError);
 		/// Called with the error of each refused exclusive read of a private
-		/// file ([[]]), so a test's brief holder can let go after the
+		/// file ([[BPR-2703]]), so a test's brief holder can let go after the
 		/// first refusal.
 		void test_cache_private_read_refused(DWORD aError);
 	#endif
@@ -606,7 +606,7 @@ namespace bpr::adapters::git {
 				? std::optional<std::vector<std::uint8_t>>{ std::move(result) }
 				: std::nullopt;
 #elif defined(Q_OS_WIN)
-			// [[]]. The read is exclusive, so any other open handle
+			// [[BPR-2703]]. The read is exclusive, so any other open handle
 			// refuses it with ERROR_SHARING_VIOLATION, and a real-time scanner
 			// opens a file just after it is written, as BPR-2701 found for the
 			// cache lock. Unretried, a deletion retry that read its own

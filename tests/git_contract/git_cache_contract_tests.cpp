@@ -72,7 +72,7 @@ namespace bpr::adapters::git::detail {
 		thread_local HANDLE ScannedLockReader   = INVALID_HANDLE_VALUE;
 		thread_local int    ScannedLockRefusals = 0;
 		/// The same reader on a just-written private file the cache reads
-		/// exclusively, such as a deletion tombstone ([[]]).
+		/// exclusively, such as a deletion tombstone ([[BPR-2703]]).
 		thread_local HANDLE ScannedFileReader   = INVALID_HANDLE_VALUE;
 		thread_local int    ScannedFileRefusals = 0;
 #endif
@@ -2480,7 +2480,7 @@ namespace {
 			childSubstitutionOriginal,
 			childSubstitutionManifest);
 #if defined(Q_OS_WIN)
-		// [[]]. A scanner's brief read handle on the tombstone the
+		// [[BPR-2703]]. A scanner's brief read handle on the tombstone the
 		// first attempt wrote is not a holder: the retry's exclusive read
 		// waits it out. The reader closes when the cache reports its first
 		// refused read, so only a read that tries again succeeds.
