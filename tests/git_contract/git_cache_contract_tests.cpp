@@ -71,6 +71,10 @@ namespace bpr::adapters::git::detail {
 		/// the cache reports the first open it refused ([[BPR-2702]]).
 		thread_local HANDLE ScannedLockReader   = INVALID_HANDLE_VALUE;
 		thread_local int    ScannedLockRefusals = 0;
+		/// The same reader on a just-written private file the cache reads
+		/// exclusively, such as a deletion tombstone ([[BPR-NNNN]]).
+		thread_local HANDLE ScannedFileReader   = INVALID_HANDLE_VALUE;
+		thread_local int    ScannedFileRefusals = 0;
 #endif
 	}
 
@@ -86,6 +90,18 @@ namespace bpr::adapters::git::detail {
 		}
 		if (aError == ERROR_SHARING_VIOLATION) {
 			++ScannedLockRefusals;
+		}
+		static_cast<void>(CloseHandle(reader));
+	}
+
+	void test_cache_private_read_refused(const DWORD aError)
+	{
+		const auto reader = std::exchange(ScannedFileReader, INVALID_HANDLE_VALUE);
+		if (reader == INVALID_HANDLE_VALUE) {
+			return;
+		}
+		if (aError == ERROR_SHARING_VIOLATION) {
+			++ScannedFileRefusals;
 		}
 		static_cast<void>(CloseHandle(reader));
 	}
@@ -2463,13 +2479,34 @@ namespace {
 		std::filesystem::rename(
 			childSubstitutionOriginal,
 			childSubstitutionManifest);
+#if defined(Q_OS_WIN)
+		// [[BPR-NNNN]]. A scanner's brief read handle on the tombstone the
+		// first attempt wrote is not a holder: the retry's exclusive read
+		// waits it out. The reader closes when the cache reports its first
+		// refused read, so only a read that tries again succeeds.
+		const auto childSubstitutionTombstone = root.Path / "quarantine" / "v1"
+			/ (lower_hex(childSubstitutionRequest.Authority.Cache.bytes()) + ".deleted");
+		const auto tombstoneScanner = CreateFileW(childSubstitutionTombstone.c_str(), GENERIC_READ,
+												  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+												  OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		require(tombstoneScanner != INVALID_HANDLE_VALUE, "a scanner-like reader opens the deletion tombstone");
+		git_adapter::detail::ScannedFileReader   = tombstoneScanner;
+		git_adapter::detail::ScannedFileRefusals = 0;
+#endif
+		const auto childSubstitutionRetry = (*cache)->delete_cache(
+			childSubstitutionRequest,
+			childSubstitutionAuthorization,
+			{ });
+#if defined(Q_OS_WIN)
+		const auto unreleasedTombstoneReader = std::exchange(git_adapter::detail::ScannedFileReader, INVALID_HANDLE_VALUE);
+		if (unreleasedTombstoneReader != INVALID_HANDLE_VALUE) {
+			static_cast<void>(CloseHandle(unreleasedTombstoneReader));
+		}
+		require(unreleasedTombstoneReader == INVALID_HANDLE_VALUE && git_adapter::detail::ScannedFileRefusals == 1,
+				"the scanner's read handle refuses the tombstone's first read with a sharing violation");
+#endif
 		require(
-			(*cache)
-				->delete_cache(
-					childSubstitutionRequest,
-					childSubstitutionAuthorization,
-					{ })
-				.has_value(),
+			childSubstitutionRetry.has_value(),
 			"same tombstoned delete intent retries after exact child restoration");
 
 		const auto orphanQuarantineRequest = request(0x3bU, 0x4bU);
