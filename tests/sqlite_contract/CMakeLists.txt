@@ -479,11 +479,18 @@ bpr_add_network_isolated_test(
     WINDOWS_UNCONTAINED
     COMMAND test_better_pull_review_review_submission_recovery_storage_tests
 )
+# [[BPR-2701]]. 120 s: three times the Windows contended completion, rounded
+# up to a minute. Windows Release (i9-10900KF, MSVC, Qt 6.12.1), alone: 5.08
+# to 5.18 s in three runs of a422ed86f. In the suite it starts beside three
+# agent courses in the failure-first batch and completed in 19.0, 20.2 and
+# 19.3 s (builds 183, 188 and 190's first tree, the time is durable writes);
+# build 190's release tree cut it at the old 30 s. The rows beside it keep
+# their own bounds.
 set_tests_properties(
     sqlite_review_submission_recovery_storage
     PROPERTIES
         PASS_REGULAR_EXPRESSION "review-submission-recovery-storage-tests:pass"
-        TIMEOUT 30
+        TIMEOUT 120
 )
 
 bpr_add_executable(test_better_pull_review_profile_registry_storage_tests profile_registry_storage_tests.cpp)

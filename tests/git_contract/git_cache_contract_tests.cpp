@@ -2557,6 +2557,28 @@ namespace {
 		substitutedLockSession->reset();
 #endif
 
+#if defined(Q_OS_WIN)
+		// [[BPR-2701]]. A scanner's brief read handle on a released lock
+		// file is not a holder: the next open waits it out. A held lock
+		// still refuses ("same cache scope has one cross-process writer").
+		const auto scannedLockRequest = request(0x3dU, 0x4dU);
+		auto       scannedLockSession = (*cache)->open(scannedLockRequest, { });
+		require(scannedLockSession.has_value(), "create scanned-lock fixture cache");
+		scannedLockSession->reset();
+		const auto scannedLock   = root.Path / "locks" / "v1" / (lower_hex(scannedLockRequest.Authority.Cache.bytes()) + ".lock");
+		const auto scannerHandle = CreateFileW(scannedLock.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+											   OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		require(scannerHandle != INVALID_HANDLE_VALUE, "a scanner-like reader opens the released lock file");
+		auto scanner = std::jthread{ [scannerHandle] {
+			std::this_thread::sleep_for(std::chrono::milliseconds{ 60 });
+			static_cast<void>(CloseHandle(scannerHandle));
+		} };
+		auto scannedLockReopen = (*cache)->open(scannedLockRequest, { });
+		scanner.join();
+		require(scannedLockReopen.has_value(), "the cache opens once the scanner's read handle closes");
+		scannedLockReopen->reset();
+#endif
+
 #if defined(Q_OS_UNIX)
 		const auto processBoundaryRequest = request(0x40U, 0x50U);
 		auto       processBoundarySession = (*cache)->open(processBoundaryRequest, { });

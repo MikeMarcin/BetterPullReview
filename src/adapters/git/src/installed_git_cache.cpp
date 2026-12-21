@@ -1073,15 +1073,32 @@ namespace bpr::adapters::git {
 				}
 				return true;
 #elif defined(Q_OS_WIN)
-				Handle = CreateFileW(
-					aPath.c_str(),
-					GENERIC_READ | GENERIC_WRITE,
-					0U,
-					nullptr,
-					OPEN_ALWAYS,
-					FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
-					nullptr);
-				if (Handle == INVALID_HANDLE_VALUE) {
+				// [[BPR-2701]]. The exclusive open is the lock, and on the
+				// Windows station it also failed with ERROR_SHARING_VIOLATION
+				// while no process held the file: the Restart Manager listed
+				// none, and the open succeeded 5 ms later. As BPR-1040 found
+				// for packs, a real-time scanner opens a file its last holder
+				// has just closed. Unretried, that failed a second window's
+				// epoch at cache_open (lock_unavailable) and its review
+				// history with it. The retry is bounded (about 1.3 s), so a
+				// lock another holder keeps still answers unavailable.
+				const auto error = bpr::platform::retry_while_held(
+					bpr::platform::held_errors::sharing_and_lock,
+					[&]() -> DWORD {
+						Handle = CreateFileW(
+							aPath.c_str(),
+							GENERIC_READ | GENERIC_WRITE,
+							0U,
+							nullptr,
+							OPEN_ALWAYS,
+							FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+							nullptr);
+						return Handle != INVALID_HANDLE_VALUE
+							? DWORD{ ERROR_SUCCESS }
+							: ::GetLastError();
+					});
+				if (error != ERROR_SUCCESS || Handle == INVALID_HANDLE_VALUE) {
+					Handle = INVALID_HANDLE_VALUE;
 					return false;
 				}
 				FILE_ATTRIBUTE_TAG_INFO information{ };

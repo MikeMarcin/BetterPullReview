@@ -126,8 +126,12 @@ namespace bpr::e2e::large_review {
 	inline constexpr std::uint64_t PlatformFootprintGrowthLimitBytes          = 160U * MiB;
 	inline constexpr std::uint64_t PlatformCacheByteFootprintGrowthLimitBytes = 208U * MiB;
 	inline constexpr std::uint64_t PlatformCacheByteHeapGrowthLimitBytes      = PlatformCacheByteFootprintGrowthLimitBytes;
-	// Public close reached quiescence in 98.854 ms: 150.
-	inline constexpr double PlatformActiveCloseQuiescenceLimitMs = 150.0;
+	// Public close reached quiescence in 98.854 ms: 150. [[BPR-2701]]. At
+	// a422ed86f (Qt 6.12.1, MSVC 19.51 Release, the same i9), 33 runs alone
+	// took 107.8-179.8 ms (median 121.4), and three of them exceeded 150;
+	// build 190's qualification failed at 158.0. The rule above, the worst
+	// plus half, gives 270.
+	inline constexpr double PlatformActiveCloseQuiescenceLimitMs = 270.0;
 	inline constexpr double PlatformStartupRenderLimitMs         = 1'000.0;
 	// [[BPR-1264]]. large_file_selection, large_source_revisit_render,
 	// approximate_file_selection and first_tab_file were the publication that
