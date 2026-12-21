@@ -2066,6 +2066,16 @@ foreach(
 			PROPERTIES PASS_REGULAR_EXPRESSION "${pass_marker}"
 		)
 	endif()
+	if(course STREQUAL "native-pinned")
+		# [[BPR-NNNN]]. 240 s: three times the Windows contended completion,
+		# rounded up to a minute. Windows Release (i9-10900KF, MSVC, Qt
+		# 6.12.1), alone: 24.1 to 31.0 s in three runs of a422ed86f. In the
+		# suite it starts beside three other courses in the failure-first
+		# batch and completed in 64.0, 64.5 and 67.6 s (builds 183, 188 and
+		# 190's first tree); build 190's release tree cut it at 90 s, the
+		# bound the shorter courses of this loop keep (at most 38 s there).
+		set_tests_properties("${test_name}" PROPERTIES TIMEOUT 240)
+	endif()
 endforeach()
 endif()
 
