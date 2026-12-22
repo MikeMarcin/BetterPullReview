@@ -651,6 +651,7 @@ exclusive creation, current-file lifetime locks, a shared retention transaction,
 Normal record inventory/pruning/writes run on the backend. A producer waits up to
 50 ms for another producer's record, so records written at the same moment are
 all kept ([BPR-2630](../issues/60-done/BPR-2630-diagnostic-log-drops-records-two-threads-write-at-once.md)).
+Waiting producers take their turns in the order they arrived.
 Contention with configure, clear, export or close, which wait for the backend, and
 backend lock contention drop with counters; I/O failure stays local. Maintenance
 recognizes the same closed filenames, separates incomplete file tails and leaves
