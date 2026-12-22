@@ -204,7 +204,11 @@ namespace {
 		fix->click();
 		// Its answer waits in the notice: a proposal for each stop.
 		auto* const all = named(QStringLiteral("tourMovedFixAll"));
-		reach([&] { return all != nullptr && all->isVisibleTo(&editor) && all->isEnabled() && editor.tour_fix().Proposal.has_value(); }, "fixed: the agent's proposal waits in the notice");
+		// [[BPR-NNNB]]. The notice's new rows are shown by an event their layout
+		// queues, which a turn that ran long leaves for the next one (Windows
+		// Debug): wait for each stop's row, not only for the proposal.
+		const auto placed = [&](const std::size_t aIndex) { return !text(QStringLiteral("tourMovedPlace") + id(aIndex)).empty(); };
+		reach([&] { return all != nullptr && all->isVisibleTo(&editor) && all->isEnabled() && editor.tour_fix().Proposal.has_value() && placed(1) && placed(2); }, "fixed: the agent's proposal waits in the notice, a row for each stop");
 		const auto& proposal = *editor.tour_fix().Proposal;
 		expect(proposal.Head == aHead && proposal.Stops.size() == 2U && proposal.Unplaced.empty() && proposal.Stops[0].Stop == aIds[1] && proposal.Stops[1].Stop == aIds[2], "it proposes a place at the new head for each of the two stops");
 		expect(all->text() == QStringLiteral("Accept all 2") && all->isDefault() && !fix->isVisibleTo(&editor), "Accept all is the notice's default now");

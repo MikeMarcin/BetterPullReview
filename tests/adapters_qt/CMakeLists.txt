@@ -3116,7 +3116,12 @@ foreach(bpr_drawer_fit_scale IN ITEMS 100 125 200)
             ENVIRONMENT
                 "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_drawer_fit_whole}.${bpr_drawer_fit_fraction}"
             PASS_REGULAR_EXPRESSION "drawer-surfaces-fit:pass"
-            TIMEOUT 300
+            # [[BPR-NNNB]]. Windows Debug (builds 183 to 192) reached 300 s,
+            # solo included; unbounded, every section finished and each scale
+            # passed, in about 460 s alone. Under the standing Debug timing
+            # policy a bounded Debug-only watchdog lets the sweep finish; every
+            # other configuration keeps 300 s.
+            TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
     )
 endforeach()
 

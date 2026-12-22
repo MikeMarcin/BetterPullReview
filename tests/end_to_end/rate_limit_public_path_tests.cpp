@@ -171,8 +171,11 @@ try {
 	const auto firstContext = owner->windows().front();
 	auto       backoffHeld  = true;
 	for (const auto scenario : { 1U, 2U, 3U }) {
-		const auto mode            = scenario == 3U ? 1U : scenario;
-		limited->RetryAfterSeconds = scenario == 3U ? 1U : 2U;
+		const auto mode = scenario == 3U ? 1U : scenario;
+		// [[BPR-NNNB]]. The twenty blocked gestures below must end inside this
+		// cooldown: on Windows Debug the tenth pair started 2.4 s after the
+		// refusal, past the 2 s this used to be, and rightly reached the wire.
+		limited->RetryAfterSeconds = scenario == 3U ? 1U : 6U;
 		// [[BPR-2530]]. Scenario 3's reset leaves the course seconds between the
 		// passed Retry-After and the reset, however slow a Debug host renders.
 		limited->ResetAfterSeconds = scenario == 3U ? 6U : 1U;
@@ -205,7 +208,7 @@ try {
 		expect(exactReading(), "rate refusal preserves selected comparison, line and scroll");
 		const auto diagnostic = window->session_panel()->diagnostic_text();
 		std::cout << "scenario=" << scenario << " mode=" << mode << " diagnostic=" << diagnostic << '\n';
-		expect(diagnostic.find(mode == 1U ? "rate limit reached" : "temporarily limited") != std::string::npos && (scenario == 3U || diagnostic.find("2 seconds") != std::string::npos), "distinct reason and Retry-After projection");
+		expect(diagnostic.find(mode == 1U ? "rate limit reached" : "temporarily limited") != std::string::npos && (scenario == 3U || diagnostic.find(std::to_string(limited->RetryAfterSeconds) + " seconds") != std::string::npos), "distinct reason and Retry-After projection");
 		QApplication::processEvents();
 		const auto rendered = visible_text(*window, QString::fromStdString(diagnostic));
 		std::cout << "scenario=" << scenario << " mode=" << mode << " visible_label=" << rendered << " refresh_enabled=" << window->github_refresh_action()->isEnabled() << '\n';
@@ -233,8 +236,12 @@ try {
 		}
 		settle(250);
 		const auto requests = limited->Responses.load() - before;
-		backoffHeld         = backoffHeld && requests == 1U;
-		std::cout << "scenario=" << scenario << " mode=" << mode << " responses_within_ms=" << interval.elapsed() << " count=" << requests << " transport_interval_us=" << (limited->LastResponseNanoseconds.load() - firstResponseAt) / 1000 << " retry_after_ms=" << limited->RetryAfterSeconds * 1000 << " reset_after_ms=" << limited->ResetAfterSeconds * 1000 << "\n";
+		// The host's cooldown starts no earlier than the refusal and lasts to
+		// the later of Retry-After and the served reset.
+		const auto cooldownLeftMs = std::max(static_cast<std::int64_t>(limited->RetryAfterSeconds) * 1000 - (steady_nanoseconds() - firstResponseAt) / 1000000, servedReset * 1000 - unix_milliseconds());
+		backoffHeld               = backoffHeld && requests == 1U;
+		std::cout << "scenario=" << scenario << " mode=" << mode << " responses_within_ms=" << interval.elapsed() << " count=" << requests << " transport_interval_us=" << (limited->LastResponseNanoseconds.load() - firstResponseAt) / 1000 << " retry_after_ms=" << limited->RetryAfterSeconds * 1000 << " reset_after_ms=" << limited->ResetAfterSeconds * 1000 << " cooldown_left_ms=" << cooldownLeftMs << "\n";
+		expect(cooldownLeftMs > 0, "the twenty gestures end inside the cooldown they test");
 		expect(requests == 1U && app::detail::github_application_fixture_access::evidence(*owner).AccountReadCount == ordinaryBefore, "twenty explicit Refresh/Open actions spend no wire request during cooldown");
 		expect(exactReading(), "blocked retries preserve exact reading position");
 		if (scenario == 3U) {
