@@ -671,7 +671,7 @@ namespace {
 		std::atomic<std::uint64_t>   dropped{ 0U };
 		std::atomic<std::size_t>     refusedWriters{ 0U };
 		std::barrier                 ready{ 8 };
-		// [[BPR-NNNN]]. Whether a running backend falls behind these writers is
+		// [[BPR-2706]]. Whether a running backend falls behind these writers is
 		// up to the scheduler: with producers taking turns, a loaded Mac
 		// admitted all 80000 records. So each writer's last records, one
 		// more than its whole 64 KiB queue holds, meet a held backend.

@@ -1,6 +1,6 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNN"
+id: "BPR-2706"
 title: "The logging stress course assumes eight busy writers always outrun the log's backend"
 status: "Done"
 rfcs: []
@@ -10,7 +10,7 @@ metadata: {"kind":"defect","found_by":"Release 0.6.0 build 193, macOS Debug full
 acceptance: [{"criterion":"AC1: the missing loss is traced to its cause by measured drop counts with the old and the new lock","outcome":"pass","revision":"6174d48f2","evidence":{"kind":"command","detail":"macOS Debug, dev preset at 2f6fe075e plus uncommitted refusal counters, the stress step alone, alternating locks, load average 32 to 84 on 14 cores from other work. Old std::timed_mutex: 30098, 38488, 22677 records dropped. New turn_mutex: 62, 0, 7626; the 0 run failed with the release's message. An idle Mac was not available."}},{"criterion":"AC2: drops that do occur are counted and reported exactly","outcome":"pass","revision":"6174d48f2","evidence":{"kind":"command","detail":"The final record's count equalled the writers' own count in every run that dropped, with either lock. With State->drop() removed from the event-budget refusal (not committed), the changed step failed: every observed drop is reported exactly once after pressure subsides."}},{"criterion":"AC3: the course's loss no longer depends on scheduling, and it passes alone and under load on macOS Debug and once in Release","outcome":"pass","revision":"6174d48f2","evidence":{"kind":"command","detail":"quill_logging, quill_logging_content_policy and quill_logging_backpressure passed 3 of 3 through ctest -j 1. Four copies at once, three rounds, beside a Release configure and other work (load average 35 to 57): quill_logging and its content policy 12 of 12; backpressure 3 of 3 (one at a time). In 4 of the 15 quill_logging runs the running backend dropped nothing, which failed the old check. Release (qualification-release): all three passed once. Those Debug runs preceded a comment-only edit; all three rows passed once more after it. Windows and Linux were not run."}},{"criterion":"AC4: the change keeps the tree's gates","outcome":"pass","revision":"6174d48f2","evidence":{"kind":"command","detail":"clang-format 22 --dry-run -Werror exited 0; scripts/verify_test_waits.py printed TEST_WAITS_OK; scripts/verify_documentation.py printed DOCUMENTATION_OK with the placeholder replaced by a stand-in ID."}}]
 ---
 
-# BPR-NNNN: the logging stress course makes its own loss
+# BPR-2706: the logging stress course makes its own loss
 
 ## What was wrong
 
