@@ -68,6 +68,10 @@ namespace bpr::adapters::git {
 		/// Called with the error of each refused cache lock open ([[BPR-2702]]),
 		/// so a test's brief holder can let go after the first refusal.
 		void test_cache_lock_open_refused(DWORD aError);
+		/// Called with the error of each refused exclusive read of a private
+		/// file ([[BPR-2703]]), so a test's brief holder can let go after the
+		/// first refusal.
+		void test_cache_private_read_refused(DWORD aError);
 	#endif
 	}
 #endif
@@ -602,15 +606,27 @@ namespace bpr::adapters::git {
 				? std::optional<std::vector<std::uint8_t>>{ std::move(result) }
 				: std::nullopt;
 #elif defined(Q_OS_WIN)
-			const auto handle = CreateFileW(
-				aPath.c_str(),
-				GENERIC_READ,
-				0U,
-				nullptr,
-				OPEN_EXISTING,
-				FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
-				nullptr);
-			if (handle == INVALID_HANDLE_VALUE) {
+			// [[BPR-2703]]. The read is exclusive, so any other open handle
+			// refuses it with ERROR_SHARING_VIOLATION, and a real-time scanner
+			// opens a file just after it is written, as BPR-2701 found for the
+			// cache lock. Unretried, a deletion retry that read its own
+			// tombstone a moment after writing it answered
+			// authorization_mismatch. The retry is bounded (about 1.3 s), so a
+			// file another holder keeps open still fails the read.
+			auto       handle = INVALID_HANDLE_VALUE;
+			const auto opened = platform::retry_while_held(platform::held_errors::sharing_and_lock, [&]() -> DWORD {
+				handle = CreateFileW(aPath.c_str(), GENERIC_READ, 0U, nullptr, OPEN_EXISTING,
+									 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+				if (handle != INVALID_HANDLE_VALUE) {
+					return DWORD{ ERROR_SUCCESS };
+				}
+				const auto refused = ::GetLastError();
+	#if defined(BPR_INSTALLED_GIT_CACHE_FAULT_INJECTION)
+				detail::test_cache_private_read_refused(refused);
+	#endif
+				return refused;
+			});
+			if (opened != ERROR_SUCCESS || handle == INVALID_HANDLE_VALUE) {
 				return std::nullopt;
 			}
 			std::size_t offset = 0U;

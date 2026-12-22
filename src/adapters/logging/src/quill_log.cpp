@@ -27,6 +27,7 @@
 #include <quill/sinks/Sink.h>
 #include <random>
 #include <thread>
+#include <utility>
 namespace bpr::adapters::logging::detail {
 	void record_drop(std::atomic<std::uint64_t>& aDropped) noexcept
 	{
@@ -297,6 +298,87 @@ namespace bpr::adapters::logging {
 		/// in a 15 ms burst of storage opens on other threads; a turn longer
 		/// than that keeps them, and still bounds a stalled holder.
 		constexpr auto producer_turn = std::chrono::milliseconds{ 50 };
+		/// [[BPR-2704]]. The frontend mutex: whoever waits longest is next, and
+		/// `unlock` hands the mutex to it. `std::timed_mutex` promises no order:
+		/// on Windows a producer recording in a loop took it back each time
+		/// before a woken waiter could, so `producer_turn` ran out on producers
+		/// that were only ever one record away from their turn.
+		class turn_mutex final
+		{
+		public:
+			void lock()
+			{
+				std::unique_lock guard{ Guard };
+				if (take()) {
+					return;
+				}
+				waiter self;
+				enqueue(self);
+				self.Turn.wait(guard, [&self] { return self.Granted; });
+			}
+			[[nodiscard]] auto try_lock() -> bool
+			{
+				const std::lock_guard guard{ Guard };
+				return take();
+			}
+			[[nodiscard]] auto try_lock_for(const std::chrono::milliseconds aTurn) -> bool
+			{
+				std::unique_lock guard{ Guard };
+				if (take()) {
+					return true;
+				}
+				waiter self;
+				enqueue(self);
+				if (self.Turn.wait_for(guard, aTurn, [&self] { return self.Granted; })) {
+					return true;
+				}
+				withdraw(self);
+				return false;
+			}
+			void unlock()
+			{
+				const std::lock_guard guard{ Guard };
+				if (First == nullptr) {
+					Held = false;
+					return;
+				}
+				// Held passes to the first waiter. Notified under Guard: the
+				// waiter owns its condition and leaves only once it has Guard.
+				auto& next = *First;
+				withdraw(next);
+				next.Granted = true;
+				next.Turn.notify_one();
+			}
+
+		private:
+			struct waiter
+			{
+				std::condition_variable Turn;
+				waiter*                 Next    = nullptr;
+				bool                    Granted = false;
+			};
+			/// Held stays set while anyone waits, so no one takes it past them.
+			[[nodiscard]] auto take() noexcept -> bool { return !std::exchange(Held, true); }
+			void               enqueue(waiter& aWaiter) noexcept
+			{
+				auto** link = &First;
+				while (*link != nullptr) {
+					link = &(*link)->Next;
+				}
+				*link = &aWaiter;
+			}
+			void withdraw(const waiter& aWaiter) noexcept
+			{
+				auto** link = &First;
+				while (*link != &aWaiter) {
+					link = &(*link)->Next;
+				}
+				*link = aWaiter.Next;
+			}
+			std::mutex Guard;
+			waiter*    First = nullptr;
+			bool       Held  = false;
+		};
 		/// Sets `Controlling` while configure, clear, an export or close
 		/// holds the frontend mutex: those wait for the backend, so a
 		/// producer drops instead of waiting behind them.
@@ -1061,7 +1143,7 @@ namespace bpr::adapters::logging {
 		std::uint64_t                       ContextGeneration = 1;
 		std::uint64_t                       NextIdentity      = 0;
 		priority_frontend::logger_t*        PriorityLogger    = nullptr;
-		std::timed_mutex                    Mutex;
+		turn_mutex                          Mutex;
 		std::atomic<bool>                   Controlling{ false };
 		std::array<std::thread::id, 16>     Threads{ };
 		std::size_t                         ThreadCount = 0;

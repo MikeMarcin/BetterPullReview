@@ -155,7 +155,11 @@ build 151 Windows Debug cutoffs at 300 and 60 seconds are the same kind of
 lower-bound evidence. After release 0.6.0 build 155's macOS Debug lane,
 `live_mutation_isolation` takes 900 seconds in Debug (300 otherwise) and
 reads its symbol tables four at a time; its build 155 cutoff at 300 seconds
-is lower-bound evidence too. On macOS `application_composition_contract`,
+is lower-bound evidence too. [[BPR-2705]]: the
+`qt_drawer_surfaces_fit_scale_*` rows take 1200 seconds in Debug (300
+otherwise) and `application_discuss_top_public_path` takes 600 (90 otherwise);
+unbounded, Windows Debug finished them in about 460 and 94 seconds alone. On
+macOS `application_composition_contract`,
 whose nested image is Release in every configuration, takes 3600 seconds
 in Debug (1560 otherwise): build 155 cut its cold nested build off at 1560
 seconds, steadily progressing, and the same cold row then passed in 694.
