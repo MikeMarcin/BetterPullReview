@@ -1,16 +1,16 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNA"
+id: "BPR-2704"
 title: "The diagnostic log drops a record while another thread records in a loop, because its mutex has no order"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
-metadata: {"kind":"defect","found_by":"Release 0.6.0 build 192 (cfc72c70f), Windows Debug: failed in the full suite and 3 of 3 alone at --jobs 1; Windows Release, macOS and Ubuntu passed. quill_logging: no producer's record is refused because another producer was recording","related_cards":["BPR-2630","BPR-NNNB"],"release_tree_action":"Product change on every platform: the logger's frontend mutex is handed over first come, first served"}
+metadata: {"kind":"defect","found_by":"Release 0.6.0 build 192 (cfc72c70f), Windows Debug: failed in the full suite and 3 of 3 alone at --jobs 1; Windows Release, macOS and Ubuntu passed. quill_logging: no producer's record is refused because another producer was recording","related_cards":["BPR-2630","BPR-2705"],"release_tree_action":"Product change on every platform: the logger's frontend mutex is handed over first come, first served"}
 acceptance: [{"criterion":"AC1: the refusal's cause is measured on Windows Debug","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"Windows PC, C:/bpr-winev/tombstone-flake at cb43cfa2d plus uncommitted diagnostics (not committed), windows-dev. concurrent_producers_lose_nothing with each refusal and each producer's time printed: the six producers finished their 150 records one after another at 14, 31, 48, 64, 81 and 96 ms, and two records were refused by the mutex wait after 50.1 and 50.6 ms with no control operation running. No queue or budget refusal occurred in that step."}},{"criterion":"AC2: the course passes 3 of 3 alone on Windows Debug","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"Windows PC, clone C:/bpr-winev/tombstone-flake at 5622cc505, windows-dev Debug, idle PC, ctest -C Debug -j 1, three rounds of the seven rows: quill_logging passed 3 of 3 (78.7, 82.4, 77.9 s). Three earlier rounds of the same source passed too. Before the change it failed 3 of 3 in the release tree and once in this clone."}},{"criterion":"AC3: the course passes on Windows Release and macOS","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"Same clone and commit, Release: quill_logging passed 3 of 3 (34.8, 37.3, 37.6 s; 66.7 s in build 192). macOS Debug (dev preset, clang): quill_logging, quill_logging_content_policy and quill_logging_backpressure passed. Linux was not run."}},{"criterion":"AC4: the change keeps the tree's gates","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"clang-format 22 left the changed C++ files unchanged; scripts/verify_test_waits.py printed TEST_WAITS_OK; scripts/verify_architecture_boundaries.py reported 0 violations for both gates; scripts/verify_documentation.py printed DOCUMENTATION_OK with the placeholders replaced by stand-in IDs in a copy of the tree. No changed file is in tests/workbench_case_inventory.json."}}]
 ---
 
-# BPR-NNNA: the diagnostic log's producers take turns in order
+# BPR-2704: the diagnostic log's producers take turns in order
 
 ## What was wrong
 

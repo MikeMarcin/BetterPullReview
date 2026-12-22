@@ -1,16 +1,16 @@
 ---
 schema: "implement-rfc.card.v1"
-id: "BPR-NNNB"
+id: "BPR-2705"
 title: "Windows Debug: two courses assume a fast host and four are cut off before they finish"
 status: "Done"
 rfcs: []
 depends_on: []
 priority: "P1"
-metadata: {"kind":"defect","found_by":"Release 0.6.0 build 192 (cfc72c70f), Windows Debug: failed in the full suite and 3 of 3 alone at --jobs 1; Windows Release, macOS and Ubuntu passed. qt_drawer_surfaces_fit_scale_100/125/200, application_discuss_top_public_path, application_rate_limit_render_recovery, application_review_tour_publication_fixed","related_cards":["BPR-2527","BPR-2530","BPR-2679","BPR-NNNA"],"release_tree_action":"Tests only. Debug-only watchdogs for four rows; Release limits unchanged"}
+metadata: {"kind":"defect","found_by":"Release 0.6.0 build 192 (cfc72c70f), Windows Debug: failed in the full suite and 3 of 3 alone at --jobs 1; Windows Release, macOS and Ubuntu passed. qt_drawer_surfaces_fit_scale_100/125/200, application_discuss_top_public_path, application_rate_limit_render_recovery, application_review_tour_publication_fixed","related_cards":["BPR-2527","BPR-2530","BPR-2679","BPR-2704"],"release_tree_action":"Tests only. Debug-only watchdogs for four rows; Release limits unchanged"}
 acceptance: [{"criterion":"AC1: each of the six failures is traced to its cause by a measurement on Windows Debug","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"Windows PC, C:/bpr-winev/tombstone-flake at cb43cfa2d plus uncommitted diagnostics (not committed), windows-dev. Rate limit: gesture pairs ended 1131 to 2414 ms after the refusal, and requests went from 1 to 3 at the tenth pair, after the 2000 ms Retry-After. Fixed tour: both row labels held the expected text while their rows were hidden without an explicit hide; one more processEvents showed them and the course passed. Drawer sweeps and Discuss: run without a limit and with step times, every step finished and all four passed."}},{"criterion":"AC2: each of the six passes 3 of 3 alone on Windows Debug","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"Windows PC, clone C:/bpr-winev/tombstone-flake at 5622cc505, windows-dev Debug, idle PC, ctest -C Debug -j 1, three rounds, all passed: qt_drawer_surfaces_fit_scale_100 460.7, 448.1, 454.4 s; _125 456.2, 456.8, 463.4 s; _200 466.2, 465.1, 467.7 s; application_discuss_top_public_path 94.3, 93.1, 93.1 s; application_rate_limit_render_recovery 65.3, 66.8, 66.0 s; application_review_tour_publication_fixed 25.9, 27.5, 23.4 s. Later edits to these files changed comments only."}},{"criterion":"AC3: the six pass on Windows Release with their limits unchanged","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"Same clone and commit, Release, ctest -j 1, three rounds, all passed: application_discuss_top_public_path 11.9, 11.6, 11.6 s; application_rate_limit_render_recovery 34.7, 33.7, 35.9 s; application_review_tour_publication_fixed 14.6, 13.8, 14.1 s; qt_drawer_surfaces_fit_scale_100 39.4, 39.1, 39.0 s; _125 40.7, 40.6, 42.0 s; _200 43.6, 43.8, 43.8 s."}},{"criterion":"AC4: the change keeps the tree's gates","outcome":"pass","revision":"fix/windows-debug-192","evidence":{"kind":"command","detail":"clang-format 22 left the changed C++ files unchanged; scripts/verify_test_waits.py printed TEST_WAITS_OK; scripts/verify_architecture_boundaries.py reported 0 violations for both gates; scripts/verify_documentation.py printed DOCUMENTATION_OK with the placeholders replaced by stand-in IDs in a copy of the tree. No changed file is in tests/workbench_case_inventory.json."}}]
 ---
 
-# BPR-NNNB: Windows Debug course races and watchdogs
+# BPR-2705: Windows Debug course races and watchdogs
 
 ## `application_rate_limit_render_recovery`: the cooldown ended first
 

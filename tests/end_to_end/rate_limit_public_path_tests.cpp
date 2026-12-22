@@ -172,7 +172,7 @@ try {
 	auto       backoffHeld  = true;
 	for (const auto scenario : { 1U, 2U, 3U }) {
 		const auto mode = scenario == 3U ? 1U : scenario;
-		// [[BPR-NNNB]]. The twenty blocked gestures below must end inside this
+		// [[BPR-2705]]. The twenty blocked gestures below must end inside this
 		// cooldown: on Windows Debug the tenth pair started 2.4 s after the
 		// refusal, past the 2 s this used to be, and rightly reached the wire.
 		limited->RetryAfterSeconds = scenario == 3U ? 1U : 6U;

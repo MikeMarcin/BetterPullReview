@@ -204,7 +204,7 @@ namespace {
 		fix->click();
 		// Its answer waits in the notice: a proposal for each stop.
 		auto* const all = named(QStringLiteral("tourMovedFixAll"));
-		// [[BPR-NNNB]]. The notice's new rows are shown by an event their layout
+		// [[BPR-2705]]. The notice's new rows are shown by an event their layout
 		// queues, which a turn that ran long leaves for the next one (Windows
 		// Debug): wait for each stop's row, not only for the proposal.
 		const auto placed = [&](const std::size_t aIndex) { return !text(QStringLiteral("tourMovedPlace") + id(aIndex)).empty(); };

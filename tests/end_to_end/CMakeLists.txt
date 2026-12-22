@@ -3958,7 +3958,7 @@ bpr_add_network_isolated_test(
     WINDOWS_UNCONTAINED
     COMMAND test_setup_destination_public_path --discuss-top
 )
-# [[BPR-NNNB]]. Windows Debug (builds 183 to 192) reached 90 s, solo included;
+# [[BPR-2705]]. Windows Debug (builds 183 to 192) reached 90 s, solo included;
 # unbounded, every look finished and the course passed in 94 s, most of it
 # applying themes. Under the standing Debug timing policy a bounded Debug-only
 # watchdog lets it finish; every other configuration keeps 90 s.

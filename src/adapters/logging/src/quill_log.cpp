@@ -298,7 +298,7 @@ namespace bpr::adapters::logging {
 		/// in a 15 ms burst of storage opens on other threads; a turn longer
 		/// than that keeps them, and still bounds a stalled holder.
 		constexpr auto producer_turn = std::chrono::milliseconds{ 50 };
-		/// [[BPR-NNNA]]. The frontend mutex: whoever waits longest is next, and
+		/// [[BPR-2704]]. The frontend mutex: whoever waits longest is next, and
 		/// `unlock` hands the mutex to it. `std::timed_mutex` promises no order:
 		/// on Windows a producer recording in a loop took it back each time
 		/// before a woken waiter could, so `producer_turn` ran out on producers
