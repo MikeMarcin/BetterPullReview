@@ -1,0 +1,11 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2704",
+    "BPR-2705"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Windows Debug 192: fair logger lock; Debug course races and watchdogs",
+  "created": "2026-12-22T06:31:22.905978+00:00",
+  "base": "51a29911672f3355f8272fa91232834d2d0dc0c4"
+}
