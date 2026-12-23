@@ -158,7 +158,11 @@ reads its symbol tables four at a time; its build 155 cutoff at 300 seconds
 is lower-bound evidence too. [[BPR-2705]]: the
 `qt_drawer_surfaces_fit_scale_*` rows take 1200 seconds in Debug (300
 otherwise) and `application_discuss_top_public_path` takes 600 (90 otherwise);
-unbounded, Windows Debug finished them in about 460 and 94 seconds alone. On
+unbounded, Windows Debug finished them in about 460 and 94 seconds alone.
+[[BPR-2707]]: the `qt_composed_github_scale_*` rows (120 otherwise) and
+`qt_workbench_conversation_reveal` (60 otherwise) take 600 seconds in Debug;
+Windows Debug had finished them just inside, or been cut off at, the old
+limits. On
 macOS `application_composition_contract`,
 whose nested image is Release in every configuration, takes 3600 seconds
 in Debug (1560 otherwise): build 155 cut its cold nested build off at 1560
