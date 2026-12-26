@@ -1540,6 +1540,11 @@ document. `--phases` selects some of them. In a multi-configuration tree
 configuration the harness was built in and the one `ctest -C` runs. The
 [report](../verification/RFC-BPR-0080.md) records each station's results.
 
+`bench_hash_evaluation sizes RUNS SEED` is run by hand: it prints the CPU time of
+one SHA-256 at 18 input sizes, as one update and as a short header followed by
+the rest. Off Windows the harness also acquires AWS-LC's generated SHA-256
+assembly, pinned file by file, as candidate arms. The product links none of it.
+
 ## C++ parser evaluation
 
 [[BPR-1442]]. `BPR_BUILD_SYNTAX_EVALUATION=ON` adds RFC-BPR-0081's harness in

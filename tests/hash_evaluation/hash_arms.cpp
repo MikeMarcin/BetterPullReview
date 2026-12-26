@@ -19,6 +19,17 @@
 extern "C" {
 #include <internal/Hacl_Hash_SHA2.h>
 #include <sha1.h>
+
+#if defined(BPR_HASH_EVALUATION_AWSLC)
+// AWS-LC's generated assembly, renamed at build time so that it cannot clash
+// with another libcrypto in the process.
+void bpr_awslc_sha256_block_data_order_hw(std::uint32_t* aState, const std::uint8_t* aData, std::size_t aBlocks);
+void bpr_awslc_sha256_block_data_order_nohw(std::uint32_t* aState, const std::uint8_t* aData, std::size_t aBlocks);
+	#if defined(__x86_64__) || defined(_M_X64)
+void bpr_awslc_sha256_block_data_order_avx(std::uint32_t* aState, const std::uint8_t* aData, std::size_t aBlocks);
+void bpr_awslc_sha256_block_data_order_ssse3(std::uint32_t* aState, const std::uint8_t* aData, std::size_t aBlocks);
+	#endif
+#endif
 }
 
 #if defined(__APPLE__)
@@ -39,8 +50,17 @@ extern "C" {
 	#include <limits>
 #elif defined(BPR_HASH_EVALUATION_LIBCRYPTO)
 	#include <openssl/evp.h>
+	#include <openssl/sha.h>
 
 	#include <cstdlib>
+#endif
+
+#if defined(BPR_HASH_EVALUATION_AWSLC) && (defined(__x86_64__) || defined(_M_X64))
+	#if defined(_M_X64) && !defined(__clang__)
+		#include <intrin.h>
+	#else
+		#include <cpuid.h>
+	#endif
 #endif
 
 #if defined(BPR_HASH_EVALUATION_QT)
@@ -317,6 +337,96 @@ namespace bpr::hash_evaluation {
 			std::uint64_t                ByteCount = 0U;
 		};
 
+		/// The one-shot product call, which every product digest but a few
+		/// streams uses. It accepts one update per message.
+		class core_one_shot_sha256 final : public hash_arm
+		{
+		public:
+			[[nodiscard]] auto name() const noexcept -> std::string_view override { return "core-one-shot"; }
+			[[nodiscard]] auto algorithm() const noexcept -> hash_algorithm override { return hash_algorithm::sha256; }
+			void               reset() override { Message = { }; }
+			void               update(std::span<const std::uint8_t> aBytes) override { Message = aBytes; }
+			[[nodiscard]] auto finish() -> digest override { return to_digest(core::sha256(Message)); }
+
+		private:
+			std::span<const std::uint8_t> Message;
+		};
+
+#if defined(BPR_HASH_EVALUATION_AWSLC)
+		using block_function = void (*)(std::uint32_t*, const std::uint8_t*, std::size_t);
+
+		/// One AWS-LC block function behind the wrapper shape the core uses:
+		/// eight state words, one 64-byte block and a byte count.
+		class awslc_sha256 final : public hash_arm
+		{
+		public:
+			awslc_sha256(std::string_view aName, block_function aBlocks)
+				: Name(aName)
+				, Blocks(aBlocks)
+			{
+				awslc_sha256::reset();
+			}
+			[[nodiscard]] auto name() const noexcept -> std::string_view override { return Name; }
+			[[nodiscard]] auto algorithm() const noexcept -> hash_algorithm override { return hash_algorithm::sha256; }
+			void               reset() override
+			{
+				State     = { 0x6A09E667U, 0xBB67AE85U, 0x3C6EF372U, 0xA54FF53AU, 0x510E527FU, 0x9B05688CU, 0x1F83D9ABU, 0x5BE0CD19U };
+				BlockSize = 0U;
+				ByteCount = 0U;
+			}
+			void update(std::span<const std::uint8_t> aBytes) override
+			{
+				ByteCount += aBytes.size();
+				auto rest = aBytes;
+				if (BlockSize != 0U) {
+					const auto take = std::min(Block.size() - BlockSize, rest.size());
+					std::copy_n(rest.begin(), take, Block.begin() + static_cast<std::ptrdiff_t>(BlockSize));
+					BlockSize += take;
+					rest = rest.subspan(take);
+					if (BlockSize != Block.size()) {
+						return;
+					}
+					Blocks(State.data(), Block.data(), 1U);
+					BlockSize = 0U;
+				}
+				if (const auto blocks = rest.size() / Block.size(); blocks != 0U) {
+					Blocks(State.data(), rest.data(), blocks);
+					rest = rest.subspan(blocks * Block.size());
+				}
+				std::ranges::copy(rest, Block.begin());
+				BlockSize = rest.size();
+			}
+			[[nodiscard]] auto finish() -> digest override
+			{
+				Block[BlockSize++] = 0x80U;
+				if (BlockSize > 56U) {
+					std::fill(Block.begin() + static_cast<std::ptrdiff_t>(BlockSize), Block.end(), std::uint8_t{ 0U });
+					Blocks(State.data(), Block.data(), 1U);
+					BlockSize = 0U;
+				}
+				std::fill(Block.begin() + static_cast<std::ptrdiff_t>(BlockSize), Block.begin() + 56, std::uint8_t{ 0U });
+				const auto bits = ByteCount * 8U;
+				for (std::size_t index = 0U; index < 8U; ++index) {
+					Block[56U + index] = static_cast<std::uint8_t>(bits >> ((7U - index) * 8U));
+				}
+				Blocks(State.data(), Block.data(), 1U);
+				std::array<std::uint8_t, 32> result{ };
+				for (std::size_t index = 0U; index < result.size(); ++index) {
+					result[index] = static_cast<std::uint8_t>(State[index / 4U] >> ((3U - index % 4U) * 8U));
+				}
+				return to_digest(result);
+			}
+
+		private:
+			std::string_view             Name;
+			block_function               Blocks;
+			std::array<std::uint32_t, 8> State{ };
+			std::array<std::uint8_t, 64> Block{ };
+			std::size_t                  BlockSize = 0U;
+			std::uint64_t                ByteCount = 0U;
+		};
+#endif
+
 #if defined(__APPLE__)
 		// CommonCrypto marks SHA-1 deprecated as a security digest; here it is a reference.
 	#pragma clang diagnostic push
@@ -499,6 +609,36 @@ namespace bpr::hash_evaluation {
 		};
 #endif
 
+#if defined(__APPLE__) || defined(_WIN32) || defined(BPR_HASH_EVALUATION_LIBCRYPTO)
+		/// The platform's own one-shot call, which keeps no stream object:
+		/// CC_SHA256, CNG's BCryptHash (Windows 10+), or libcrypto's SHA256.
+		class platform_one_shot_sha256 final : public hash_arm
+		{
+		public:
+			[[nodiscard]] auto name() const noexcept -> std::string_view override { return "platform-one-shot"; }
+			[[nodiscard]] auto algorithm() const noexcept -> hash_algorithm override { return hash_algorithm::sha256; }
+			void               reset() override { Message = { }; }
+			void               update(std::span<const std::uint8_t> aBytes) override { Message = aBytes; }
+			[[nodiscard]] auto finish() -> digest override
+			{
+				std::array<std::uint8_t, 32> result{ };
+	#if defined(__APPLE__)
+				CC_SHA256(Message.data(), static_cast<CC_LONG>(Message.size()), result.data());
+	#elif defined(BPR_HASH_EVALUATION_LIBCRYPTO)
+				SHA256(Message.data(), Message.size(), result.data());
+	#else
+				if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, const_cast<PUCHAR>(Message.data()), static_cast<ULONG>(Message.size()), result.data(), 32) < 0) {
+					std::abort();
+				}
+	#endif
+				return to_digest(result);
+			}
+
+		private:
+			std::span<const std::uint8_t> Message;
+		};
+#endif
+
 #if defined(BPR_HASH_EVALUATION_QT)
 		/// QCryptographicHash in the pinned Qt, the product's other hash.
 		class qt_hash final : public hash_arm
@@ -531,6 +671,39 @@ namespace bpr::hash_evaluation {
 		};
 #endif
 	}
+
+#if defined(BPR_HASH_EVALUATION_AWSLC)
+	namespace {
+		/// The AWS-LC block functions this CPU can run.
+		void append_awslc_arms(std::vector<std::unique_ptr<hash_arm>>& aArms)
+		{
+	#if defined(__x86_64__) || defined(_M_X64)
+			std::array<unsigned int, 4> basic{ };
+			std::array<unsigned int, 4> extended{ };
+		#if defined(_M_X64) && !defined(__clang__)
+			__cpuidex(reinterpret_cast<int*>(basic.data()), 1, 0);
+			__cpuidex(reinterpret_cast<int*>(extended.data()), 7, 0);
+		#else
+			static_cast<void>(__get_cpuid(1, &basic[0], &basic[1], &basic[2], &basic[3]));
+			static_cast<void>(__get_cpuid_count(7, 0, &extended[0], &extended[1], &extended[2], &extended[3]));
+		#endif
+			const auto has = [](unsigned int aRegister, unsigned int aBit) { return ((aRegister >> aBit) & 1U) != 0U; };
+			if (has(extended[1], 29U) && has(basic[2], 9U)) {
+				aArms.push_back(std::make_unique<awslc_sha256>("awslc-hw", &bpr_awslc_sha256_block_data_order_hw));
+			}
+			if (has(basic[2], 28U) && has(basic[2], 27U)) {
+				aArms.push_back(std::make_unique<awslc_sha256>("awslc-avx", &bpr_awslc_sha256_block_data_order_avx));
+			}
+			if (has(basic[2], 9U)) {
+				aArms.push_back(std::make_unique<awslc_sha256>("awslc-ssse3", &bpr_awslc_sha256_block_data_order_ssse3));
+			}
+	#else
+			aArms.push_back(std::make_unique<awslc_sha256>("awslc-hw", &bpr_awslc_sha256_block_data_order_hw));
+	#endif
+			aArms.push_back(std::make_unique<awslc_sha256>("awslc-nohw", &bpr_awslc_sha256_block_data_order_nohw));
+		}
+	}
+#endif
 
 	auto hex(const digest& aDigest) -> std::string
 	{
@@ -583,6 +756,16 @@ namespace bpr::hash_evaluation {
 #endif
 	}
 
+	auto make_size_arms() -> std::vector<std::unique_ptr<hash_arm>>
+	{
+		auto arms = make_arms(hash_algorithm::sha256);
+		arms.push_back(std::make_unique<core_one_shot_sha256>());
+#if defined(__APPLE__) || defined(_WIN32) || defined(BPR_HASH_EVALUATION_LIBCRYPTO)
+		arms.push_back(std::make_unique<platform_one_shot_sha256>());
+#endif
+		return arms;
+	}
+
 	auto make_arms(hash_algorithm aAlgorithm) -> std::vector<std::unique_ptr<hash_arm>>
 	{
 		std::vector<std::unique_ptr<hash_arm>> arms;
@@ -593,6 +776,9 @@ namespace bpr::hash_evaluation {
 		} else {
 			arms.push_back(std::make_unique<core_sha256>());
 			arms.push_back(std::make_unique<hacl_sha256>());
+#if defined(BPR_HASH_EVALUATION_AWSLC)
+			append_awslc_arms(arms);
+#endif
 		}
 		if (auto platform = make_platform_reference(aAlgorithm)) {
 			arms.push_back(std::move(platform));

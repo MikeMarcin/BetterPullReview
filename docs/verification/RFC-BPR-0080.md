@@ -885,3 +885,97 @@ The two arms share the same current build and inputs. The 10k path qualifies
 through the worker placement rule in addition to the improvement in the
 original adoption trial. Historical and current timings use their recorded
 Qt and product revisions.
+
+## Small inputs, AWS-LC and real use (2026-12-25)
+
+An investigation the owner asked for: can SHA-256 be faster without changing a
+digest? It changes no product code and no adopted rule. No card is allocated
+yet.
+
+### Speed by input size
+
+`bench_hash_evaluation sizes RUNS SEED` (new) reports CPU time per digest for
+18 sizes, arms interleaved, 15 runs after a warm-up. It covers one update and a
+12-byte header followed by the rest. New arms: the one-shot product call, the
+platform's one-shot call, and AWS-LC v5.19.0's generated assembly
+(`99ba05918ab9a80159d7404f8aefc2c21fb668ed`, Apache-2.0 per file, each file
+pinned by its own SHA-256, symbols renamed). Windows has no AWS-LC arm: its
+files need NASM, which this build does not use.
+
+Nanoseconds per digest, the least run of two sessions. The Macs and the station
+were loaded, so medians are higher and vary more; both are in the
+[raw results](RFC-BPR-0080/small-input-sizes.json).
+
+| Machine | Arm | 32 B | 64 B | 400 B | 4 KiB | 1 MiB |
+|---|---|---|---|---|---|---|
+| M4 Pro | core one-shot, today (one session) | 72 | 103 | 200 | 1,612 | 392,458 |
+| M4 Pro | core one-shot, leaner wrapper (prototype, one session) | 45 | 61 | 173 | 1,505 | 375,541 |
+| M4 Pro | AWS-LC, ARM instructions | 34 | 43 | 151 | 1,480 | 375,417 |
+| M4 Pro | `CC_SHA256` one-shot | 136 | 204 | 267 | 1,624 | 375,667 |
+| M4 Pro | HACL* | 125 | 245 | 862 | 8,036 | 2,023,000 |
+| i9-8950HK, macOS | core one-shot, today | 216 | 382 | 1,063 | 8,997 | 2,230,569 |
+| i9-8950HK, macOS | AWS-LC, AVX | 147 | 290 | 914 | 8,467 | 2,118,953 |
+| i9-10900KF, Linux | core one-shot, today (HACL*) | 254 | 485 | 1,641 | 14,623 | 3,740,100 |
+| i9-10900KF, Linux | AWS-LC, AVX | 169 | 299 | 924 | 8,086 | 2,040,200 |
+| i9-10900KF, Linux | libcrypto EVP | 375 | 494 | 1,055 | 7,410 | 1,826,000 |
+| i9-10900KF, Windows | core one-shot, today (CNG) | 337 | 485 | 1,208 | 8,810 | 2,164,300 |
+| i9-10900KF, Windows | HACL* | 284 | 550 | 1,913 | 16,948 | 4,424,700 |
+
+- CommonCrypto itself is not slow on small inputs. Its `CC_SHA256` one-shot is:
+  204 ns at 64 bytes, against 57 ns for the same library's
+  `Init`/`Update`/`Final`. Core uses the second form and adds about 45 ns of its
+  own: it prepares unused HACL* state and copies the context around each call.
+- The macOS feedback port uses `CC_SHA256`, so it is now slower than core:
+  9.2 ms against 7.9 ms for the 10k bodies (least of 5,
+  `application_feedback_counter_costs`, Release).
+- AWS-LC on the M4 equals CommonCrypto from 4 KiB up and saves about 10 to
+  20 ns a digest below that, compared with the leaner wrapper.
+- No available machine has SHA-NI, so no SHA-NI speed is claimed.
+
+### Correctness
+
+Zero mismatches in every completed row. Known answers (233 cases), chunking
+(335) and the seeded differential (4,602, without the large inputs) passed for
+AWS-LC AVX, SSSE3 and no-hardware code natively on both Intel CPUs. The SHA-NI
+code passed known answers and chunking under QEMU 11.1.2 (`-cpu max`), as did
+HACL*'s verified Vale assembly (`sha256-x86_64-linux.S`, a scratch arm that is
+not in the harness). AWS-LC's published proofs cover SHA-384 and SHA-512, not
+this SHA-256 code. The ARM hardware and no-hardware code passed the same three
+rows natively on the M4 Pro.
+
+### Real use
+
+Every CommonCrypto SHA-256 call was recorded in the Release large-review
+courses (515 files, 1,000 threads) on the M4 Pro. Hashing time is the call count
+at the measured cost of its size.
+
+| Course | Span | Window-thread digests | Repeats of an earlier digest | Window-thread hashing | Most in any 50 ms |
+|---|---|---|---|---|---|
+| `--first-tab` | 19.8 s | 104,341 | 100,711 | 7.4 ms | 0.9 ms |
+| `--responsiveness` | 31.4 s | 95,499 | 91,845 | 6.8 ms | 1.0 ms |
+| `--history` (log full after 78 s) | 78.1 s | 489,091 | 485,324 | 34.5 ms | 1.3 ms |
+
+Workers hashed 0.5, 0.3 and 3.0 ms. Over 98% of window-thread inputs are 55
+bytes or less. The responsiveness course and one of two first-tab runs passed;
+the other missed one input-gap limit (188 ms against 100 ms) on the loaded,
+traced machine. The history course was stopped at the time limit.
+
+**On this review hashing is far too small a share for a user to notice, on any
+backend.** The i9 takes up to about five times as long at these sizes, which is
+still near 6 ms in any 50 ms. Large single inputs are rare: the largest seen was 30 KB.
+
+Where the first-tab course's digests come from:
+
+- `file_identity_of` from `decide_generated_files` and `project_generated`:
+  67,980 of 104,341. They look each path up in the user's generated-file marks,
+  even when there are none.
+- `observe_read_state`: 20,000, or 4 per comment on each of 5 publishes. Each
+  publish hashes every body and identity again.
+- By inspection, `correlate_defects` hashes every thread's identity once for
+  each saved defect. The fixture has none, so this was not traced.
+
+**The largest case is modelled, not measured.** One read-state publish with
+10,000 threads and 20,000 posts of 400 bytes makes 70,000 digests on the window
+thread: about 8 ms on the M4, 41 ms on the i9 under Windows and 46 ms under
+Linux. AWS-LC would make the Linux figure about 27 ms. Not repeating the work
+would remove nearly all of it on every platform.

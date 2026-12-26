@@ -63,6 +63,10 @@ namespace bpr::hash_evaluation {
 	/// current core implementation, the baseline every other arm is compared to.
 	[[nodiscard]] auto make_arms(hash_algorithm aAlgorithm) -> std::vector<std::unique_ptr<hash_arm>>;
 
+	/// \brief Every SHA-256 arm, plus the one-shot calls. A one-shot arm takes
+	/// one update per message, so only the size sweep uses this list.
+	[[nodiscard]] auto make_size_arms() -> std::vector<std::unique_ptr<hash_arm>>;
+
 	/// \brief sha1collisiondetection as Git configures it, optionally also
 	/// detecting reduced-round collisions (its own test vector needs that).
 	[[nodiscard]] auto make_sha1dc(bool aDetectReducedRound) -> std::unique_ptr<hash_arm>;

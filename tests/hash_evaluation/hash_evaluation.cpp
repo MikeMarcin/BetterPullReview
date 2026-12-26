@@ -834,6 +834,76 @@ namespace {
 		return 0;
 	}
 
+	/// CPU time of one SHA-256 by input size, arms interleaved within each run.
+	/// `whole` is one update; `header` is a 12-byte update and then the rest, a
+	/// Git object's shape. The first digest of every size must match the core's.
+	auto run_sizes(std::size_t aRuns, std::uint64_t aSeed) -> int
+	{
+#if defined(__APPLE__)
+		static_cast<void>(pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0));
+#endif
+		constexpr std::array<std::size_t, 18> sizes{ 0U, 16U, 32U, 55U, 64U, 100U, 128U, 200U, 256U, 400U, 512U, 1024U, 2048U, 4096U, 8192U, 16384U, 65536U, mebibyte };
+		constexpr std::size_t                 header = 12U;
+		seeded_bytes                          random{ aSeed };
+		const auto                            input = random.make(4U * mebibyte);
+		volatile std::uint8_t                 sink  = 0U;
+		auto                                  arms  = make_size_arms();
+		bool                                  clean = true;
+		for (const bool split : { false, true }) {
+			for (const auto size : sizes) {
+				if (split && size <= header) {
+					continue;
+				}
+				// About a megabyte a sample, and at most 4,000 digests; distinct
+				// inputs, as real digests are.
+				const auto count  = std::clamp<std::size_t>(mebibyte / std::max<std::size_t>(size, 1U), 1U, 4000U);
+				const auto stride = std::min<std::size_t>(size + 1U, (input.size() - size) / count);
+				const auto hash   = [&](hash_arm& aArm, std::size_t aAt) {
+					const auto message = std::span{ input }.subspan(aAt * stride, size);
+					if (!split) {
+						return aArm.hash(message);
+					}
+					aArm.reset();
+					aArm.update(message.first(header));
+					aArm.update(message.subspan(header));
+					return aArm.finish();
+				};
+				const auto                              expected = hash(*arms.front(), 0U);
+				std::vector<std::vector<std::uint64_t>> cpu(arms.size());
+				for (std::size_t run = 0U; run <= aRuns; ++run) {
+					for (std::size_t turn = 0U; turn < arms.size(); ++turn) {
+						const auto index = (turn + run) % arms.size();
+						if (split && arms[index]->name().ends_with("one-shot")) {
+							continue;
+						}
+						const auto taken = measure([&] {
+							for (std::size_t at = 0U; at < count; ++at) {
+								sink = sink ^ hash(*arms[index], at).Bytes[0];
+							}
+						});
+						if (run != 0U) {
+							cpu[index].push_back(taken.Cpu);
+						}
+					}
+				}
+				for (std::size_t index = 0U; index < arms.size(); ++index) {
+					if (cpu[index].empty()) {
+						continue;
+					}
+					const auto matched = hash(*arms[index], 0U) == expected;
+					clean              = clean && matched;
+					const auto runs    = summarize(cpu[index]);
+					const auto each    = [&](std::uint64_t aTotal) { return static_cast<double>(aTotal) / static_cast<double>(count); };
+					std::printf("{\"command\":\"sizes\",\"shape\":%s,\"bytes\":%zu,\"arm\":%s,\"digests\":%zu,\"runs\":%zu,\"median_ns_each\":%.1f,\"min_ns_each\":%.1f,\"max_ns_each\":%.1f,\"matched\":%s}\n",
+								json_text(split ? "header" : "whole").c_str(), size, json_text(arms[index]->name()).c_str(), count, cpu[index].size(), each(runs.Median),
+								each(runs.Least), each(runs.Most), matched ? "true" : "false");
+				}
+			}
+		}
+		static_cast<void>(sink);
+		return clean ? 0 : 1;
+	}
+
 	/// [[BPR-1448]] The x86 SHA and SIMD extensions from CPUID, which the
 	/// Windows driver has no system query for. Elsewhere it reports none.
 	auto run_cpu() -> int
@@ -870,7 +940,7 @@ namespace {
 
 	auto usage() -> int
 	{
-		std::fputs("usage: hash_evaluation kat CAVP_DIR | chunking | differential SEED [--large] | object-ids FILE... | sweep sha1|sha256 | collision DIR | throughput RUNS SEED | cpu\n",
+		std::fputs("usage: hash_evaluation kat CAVP_DIR | chunking | differential SEED [--large] | object-ids FILE... | sweep sha1|sha256 | collision DIR | throughput RUNS SEED | sizes RUNS SEED | cpu\n",
 				   stderr);
 		return 2;
 	}
@@ -906,6 +976,9 @@ auto main(int aArgc, char** aArgv) -> int
 	}
 	if (command == "throughput" && arguments.size() == 3U) {
 		return run_throughput(std::stoull(arguments[1]), std::stoull(arguments[2]));
+	}
+	if (command == "sizes" && arguments.size() == 3U) {
+		return run_sizes(std::stoull(arguments[1]), std::stoull(arguments[2]));
 	}
 	return usage();
 }

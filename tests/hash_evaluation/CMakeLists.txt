@@ -28,6 +28,13 @@ endif()
 if(WIN32)
     target_link_libraries(bench_hash_evaluation PRIVATE bcrypt)
 endif()
+# AWS-LC's assembly as candidate arms, where the C toolchain can assemble it.
+if(NOT WIN32)
+    enable_language(ASM)
+    bpr_acquire_awslc_sha256(bpr_hash_evaluation_awslc)
+    target_link_libraries(bench_hash_evaluation PRIVATE bpr_hash_evaluation_awslc)
+    target_compile_definitions(bench_hash_evaluation PRIVATE BPR_HASH_EVALUATION_AWSLC)
+endif()
 bpr_enable_hardening(bench_hash_evaluation)
 bpr_enable_warnings(bench_hash_evaluation)
 
