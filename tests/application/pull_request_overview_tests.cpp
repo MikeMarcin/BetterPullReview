@@ -462,6 +462,11 @@ namespace {
 				projection.Files.push_back(std::move(row));
 			}
 			index.adopt(projection, false, false);
+			// A cleared index answers nothing until a projection is adopted,
+			// the same paths' or others', and then answers as before.
+			index.clear();
+			expect(!index.apply(projection, std::vector{ receipt("src/a.cpp", core::file_read_state::read) }), "a cleared index takes no receipt");
+			index.adopt(projection, false, false);
 			if (paths.empty()) {
 				expect(!index.apply(projection, std::vector{ receipt("src/a.cpp", core::file_read_state::read) }),
 					   "an empty readoption forgets removed paths");

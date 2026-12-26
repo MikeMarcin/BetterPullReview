@@ -92,6 +92,7 @@
 #include "bpr/core/explain_file.hpp"
 #include "bpr/core/filtered_comment.hpp"
 #include "bpr/core/github_model.hpp"
+#include "bpr/core/known_file_identities.hpp"
 #include "bpr/core/markdown_navigation.hpp"
 #include "bpr/core/model.hpp"
 #include "bpr/core/profile_window.hpp"
@@ -1857,18 +1858,27 @@ namespace bpr::app {
 		[[nodiscard]] static auto post_observation(const Post& aComment, const std::string_view aViewer)
 			-> core::conversation_post_observation
 		{
-			const auto id   = comment_projection_id(aComment);
 			const auto body = std::span{
 				reinterpret_cast<const std::uint8_t*>(aComment.Body.data()),
 				aComment.Body.size(),
 			};
+			return post_observation(aComment, aViewer, comment_projection_id(aComment), core::sha256(body),
+									aComment.Author.has_value() ? core::review_author_of(aComment.Author->Login) : core::review_author_id{ });
+		}
+
+		/// \brief The same observation from digests already taken.
+		template <typename Post>
+		[[nodiscard]] static auto post_observation(const Post& aComment, const std::string_view aViewer, const std::string_view aId,
+												   const std::array<std::uint8_t, 32>& aBodyDigest, const core::review_author_id aAuthor)
+			-> core::conversation_post_observation
+		{
 			return core::conversation_post_observation{
-				.Comment = core::review_comment_id{ defect_identity(id).Conversation },
-				.Edit    = core::comment_edit_version{ durable_identity_half(core::sha256(body), 8U) },
+				.Comment = core::review_comment_id{ defect_identity(aId).Conversation },
+				.Edit    = core::comment_edit_version{ durable_identity_half(aBodyDigest, 8U) },
 				.Mine    = aComment.Author.has_value() && !aViewer.empty()
 					&& aComment.Author->Login == aViewer,
 				// [[BPR-1699]]. Who wrote it, for Mark all from them as read.
-				.Author = aComment.Author.has_value() ? core::review_author_of(aComment.Author->Login) : core::review_author_id{ },
+				.Author = aAuthor,
 			};
 		}
 
@@ -1907,6 +1917,8 @@ namespace bpr::app {
 		std::map<std::string, bool, std::less<>>  OverviewResolutions;
 		std::optional<core::provider_snapshot_id> OverviewResolutionsSnapshot;
 		application::overview_receipt_index       OverviewReceipts;
+		/// The overview's files, hashed once however often it is published.
+		core::known_file_identities OverviewFiles;
 		/// [[BPR-1089]]. The accepted snapshot's label buckets ([[BPR-1087]]),
 		/// the snapshot they hold, the Overview's request for them, and the
 		/// count Discuss lists with the request it was counted under.
@@ -2084,25 +2096,48 @@ namespace bpr::app {
 
 		[[nodiscard]] auto observe_read_state() -> std::optional<observed_read_state>;
 
-		/// \brief [[BPR-0972]]. The snapshot's thread observations and read
-		/// state, as the last complete observation left them. A newly accepted
-		/// snapshot or a retired ledger drops it.
-		struct read_state_cache
+		/// \brief The accepted snapshot's conversations under their durable
+		/// identities: its threads, then its review summaries and top-level
+		/// comments.
+		/// \details Every identity is a SHA-256, so they are derived once for
+		/// each accepted conversation and shared by the read state, the bulk
+		/// reads and the defect join. No ledger state is in here. A newly
+		/// accepted snapshot or a refreshed conversation drops it.
+		struct accepted_conversations
 		{
 			core::provider_snapshot_id                                    Snapshot;
 			std::size_t                                                   ThreadCount = 0U;
-			std::vector<std::uint32_t>                                    Unread;
-			std::uint32_t                                                 ConversationUnreadPosts = 0U;
-			std::vector<std::uint32_t>                                    Counted;
 			std::vector<application::conversation_thread_observation>     Threads;
 			std::vector<std::pair<std::string, std::vector<std::string>>> Names;
-			std::vector<std::pair<std::string, std::size_t>>              ByIdentity;
-			std::uint32_t                                                 UnreadPosts = 0U;
-			bool                                                          Unique      = false;
+			/// Each in order of its first member, with an index into `Threads`.
+			std::vector<std::pair<std::string, std::size_t>>                  ByIdentity;
+			std::vector<std::pair<core::review_conversation_id, std::size_t>> ByConversation;
+			std::vector<std::pair<local_defect_identity, std::size_t>>        ByDefect;
+			/// No two conversations share a durable identity.
+			bool Unique = false;
+
+			/// \brief How many threads carry a defect's identity, and the
+			/// first one's index.
+			[[nodiscard]] auto defect_thread(const application::durable_defect_record& aDefect) const -> std::pair<std::size_t, std::size_t>;
 		};
-		std::optional<read_state_cache>                             ReadStateCache;
-		std::optional<std::map<local_defect_identity, std::string>> DefectThreadNames;
-		std::uint64_t                                               ReadStateUpdates = 0U;
+
+		/// \brief The accepted snapshot's conversations, derived on first use;
+		/// null when no snapshot is accepted.
+		[[nodiscard]] auto conversations() -> const accepted_conversations*;
+
+		/// \brief [[BPR-0972]]. The read state of the accepted conversations,
+		/// as the last complete observation left it. Dropped with them, and
+		/// when the ledger has no answer or is retired.
+		struct read_state_cache
+		{
+			std::vector<std::uint32_t> Unread;
+			std::uint32_t              ConversationUnreadPosts = 0U;
+			std::vector<std::uint32_t> Counted;
+			std::uint32_t              UnreadPosts = 0U;
+		};
+		std::optional<accepted_conversations> AcceptedConversations;
+		std::optional<read_state_cache>       ReadStateCache;
+		std::uint64_t                         ReadStateUpdates = 0U;
 
 		[[nodiscard]] auto cached_conversation(const std::string_view aIdentity) const -> std::optional<std::size_t>;
 
@@ -2127,7 +2162,7 @@ namespace bpr::app {
 
 		void mark_conversation_read(const std::string& aThread);
 
-		[[nodiscard]] auto accepted_read_conversations() const
+		[[nodiscard]] auto accepted_read_conversations()
 			-> std::optional<std::vector<application::conversation_thread_observation>>;
 
 		void mark_conversations_read(const std::optional<std::string>& aAuthor);

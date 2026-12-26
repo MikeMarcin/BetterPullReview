@@ -416,7 +416,8 @@ namespace bpr::application {
 				   bool                                    aLastReviewedKnown,
 				   bool                                    aAnyReceipt);
 
-		/// \brief Forgets the adopted projection.
+		/// \brief Forgets the adopted projection, keeping only its paths'
+		/// identities for the next one.
 		void clear() noexcept;
 
 		/// \brief Applies durable receipts to the adopted projection.

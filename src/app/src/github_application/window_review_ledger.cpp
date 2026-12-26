@@ -964,7 +964,7 @@ namespace bpr::app {
 			present_local_comments();
 		}
 		ReadStateCache.reset();
-		DefectThreadNames.reset();
+		AcceptedConversations.reset();
 		OverviewReceiptRevision.reset();
 		OverviewReceipts.clear();
 		DurableDefects.clear();

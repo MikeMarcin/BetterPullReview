@@ -6,6 +6,7 @@
 
 #include "diff_step_meter.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -25,16 +26,15 @@ namespace bpr::core {
 		public:
 			void append_domain(const std::string_view aDomain) noexcept
 			{
-				for (const auto character : aDomain) {
-					append_u8(static_cast<std::uint8_t>(character));
-				}
+				append(std::span{ reinterpret_cast<const std::uint8_t*>(aDomain.data()), aDomain.size() });
 			}
 
 			void append(const std::span<const std::uint8_t> aValues) noexcept
 			{
-				for (const auto value : aValues) {
-					append_u8(value);
-				}
+				const auto taken = std::min(aValues.size(), Bytes.size() - Size);
+				std::copy_n(aValues.begin(), taken, Bytes.begin() + static_cast<std::ptrdiff_t>(Size));
+				Size += taken;
+				Overflow = Overflow || taken != aValues.size();
 			}
 
 			void append_u8(const std::uint8_t aValue) noexcept
@@ -380,14 +380,18 @@ namespace bpr::core {
 		// identity from colliding with another kind derived from the same
 		// bytes; the length keeps two different paths from encoding
 		// identically once the domain prefix is fixed.
-		auto encoder = canonical_encoder<
-			maximum_identified_path_bytes + 64U>{ };
-		encoder.append_domain("BPR-file-identity-v1");
-		encoder.append_u32(static_cast<std::uint32_t>(aPath.size()));
-		for (const auto character : aPath) {
-			encoder.append_u8(static_cast<std::uint8_t>(character));
-		}
-		return identity_from<file_identity>(encoder);
+		const auto identify = [aPath]<std::size_t PathBytes>(std::integral_constant<std::size_t, PathBytes>) noexcept {
+			auto encoder = canonical_encoder<PathBytes + 64U>{ };
+			encoder.append_domain("BPR-file-identity-v1");
+			encoder.append_u32(static_cast<std::uint32_t>(aPath.size()));
+			encoder.append(std::span{ reinterpret_cast<const std::uint8_t*>(aPath.data()), aPath.size() });
+			return identity_from<file_identity>(encoder);
+		};
+		// Clearing a buffer for the longest path would cost more than the
+		// digest of an ordinary one.
+		constexpr auto ordinary = std::size_t{ 256U };
+		return aPath.size() <= ordinary ? identify(std::integral_constant<std::size_t, ordinary>{ })
+										: identify(std::integral_constant<std::size_t, maximum_identified_path_bytes>{ });
 	}
 
 	auto filtered_receipt_file(const file_identity& aFile, const filtered_diff_endpoints& aEndpoints) noexcept -> file_identity

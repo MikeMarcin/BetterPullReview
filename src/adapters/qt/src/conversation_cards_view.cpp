@@ -1159,7 +1159,7 @@ namespace bpr::qt {
 		RepliesIndex.reset();
 		PostedIn.reset();
 		PullRequestCounts.reset();
-		RetainedFiles = detail::conversation_file_identities(Retained);
+		RetainedFiles = detail::conversation_file_identities(Retained, KnownFiles);
 		RetainedById.clear();
 		PullRequestRoots.clear();
 		ThreadOrigins.clear();

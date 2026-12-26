@@ -6,6 +6,7 @@
 #include "bpr/core/conversation_reply.hpp"
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/discuss_bar.hpp"
+#include "bpr/core/known_file_identities.hpp"
 #include "bpr/core/view_filter_memory.hpp"
 #include "bpr/qt/conversation_cards_view.hpp"
 #include "bpr/qt/feedback_label_marks.hpp"
@@ -540,7 +541,9 @@ namespace bpr::qt {
 		std::vector<application::github_conversation_projection> Retained;
 		/// [[BPR-0673]]. The file identity of each retained node's path, index
 		/// for index. Derived once per adopted forest.
-		std::vector<core::file_identity>                         RetainedFiles;
+		std::vector<core::file_identity> RetainedFiles;
+		/// Path identities already derived, kept between conversation lists.
+		core::known_file_identities                              KnownFiles;
 		std::vector<application::github_conversation_projection> Shown;
 		/// [[BPR-1841]]. The core's projected resolution per thread, laid over
 		/// the retained read whenever the shown forest is made.

@@ -565,7 +565,7 @@ namespace bpr::application {
 
 	auto commit_filter_model::generated_row(const commit_filter_file& aFile) const -> generated_file_row
 	{
-		const auto* mark = core::find_generated_mark(GeneratedMarks, core::file_identity_of(aFile.Record.Path));
+		const auto* mark = core::find_generated_mark(GeneratedMarks, aFile.Record.Path);
 		auto        row  = generated_file_row{
 			.Path         = aFile.Record.Path,
 			.Reason       = aFile.Generated.Reason,
@@ -588,7 +588,7 @@ namespace bpr::application {
 	{
 		aProjection.OrdinaryGestures = generated_row(commit_filter_file{ }).Gestures;
 		const auto marked            = [this](const commit_filter_file& aFile) {
-			return aFile.Generated.Generated || core::find_generated_mark(GeneratedMarks, core::file_identity_of(aFile.Record.Path)) != nullptr;
+			return aFile.Generated.Generated || core::find_generated_mark(GeneratedMarks, aFile.Record.Path) != nullptr;
 		};
 		const auto filtered = files();
 		if (!filtered) {
@@ -838,7 +838,7 @@ namespace bpr::application {
 
 	auto commit_filter_model::generated_decision_of(const std::string_view aPath) const -> core::generated_decision
 	{
-		const auto* mark      = core::find_generated_mark(GeneratedMarks, core::file_identity_of(aPath));
+		const auto* mark      = core::find_generated_mark(GeneratedMarks, aPath);
 		const auto  attribute = AttributeRules != nullptr ? AttributeRules->linguist_generated(aPath) : core::git_attribute_state{ };
 		return core::decide_generated(mark, attribute);
 	}

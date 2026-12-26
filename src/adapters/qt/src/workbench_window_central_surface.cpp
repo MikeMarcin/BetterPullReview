@@ -1,5 +1,6 @@
 #include "bpr/core/agent_report.hpp"
 #include "bpr/core/file_progress_mark.hpp"
+#include "bpr/core/known_file_identities.hpp"
 #include "bpr/core/prompt_surfaces.hpp"
 #include "bpr/core/review_comment_range.hpp"
 #include "bpr/core/suggestion_draft.hpp"
@@ -1156,13 +1157,21 @@ namespace bpr::qt {
 				}
 			});
 		ConversationPanel->cards()->set_excerpt_locator(
-			[this](const QString& aPath, const core::diff_side aSide, const std::uint32_t aLine)
+			// Every layout asks about every thread's file, so each path's
+			// identity is kept.
+			[this, known = core::known_file_identities{ }](const QString& aPath, const core::diff_side aSide, const std::uint32_t aLine) mutable
 				-> std::optional<QString> {
 				// Only the compared file's text is on hand: one line each
 				// side of the thread's, from the pane on the thread's side.
 				if (ComparisonSurface == nullptr || ComparisonSurface->current_result() == nullptr
-					|| !ComparisonSurface->current_context().has_value()
-					|| ComparisonSurface->current_context()->Key.File != core::file_identity_of(aPath.toStdString())) {
+					|| !ComparisonSurface->current_context().has_value()) {
+					return std::nullopt;
+				}
+				constexpr auto mostKnown = std::size_t{ 4096U };
+				if (known.size() >= mostKnown) {
+					known.clear();
+				}
+				if (ComparisonSurface->current_context()->Key.File != core::file_identity_of(aPath.toStdString(), known)) {
 					return std::nullopt;
 				}
 				auto* const pane = aSide == core::diff_side::left ? ComparisonSurface->left_pane()

@@ -1654,7 +1654,7 @@ namespace bpr::qt {
 		PlacedStale = true;
 		EarlierRetained.clear();
 		CurrentThreadCounts.clear();
-		RetainedFiles = detail::conversation_file_identities(Retained);
+		RetainedFiles = detail::conversation_file_identities(Retained, KnownFiles);
 		RetainedRoot.clear();
 		RetainedByRootFile.clear();
 		auto byId = std::unordered_map<std::string_view, std::size_t>{ };

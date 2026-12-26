@@ -1418,7 +1418,7 @@ if (QueueHost && WindowRead->state().PendingPullRequest && QueueFactRequest != W
 // changes the bodies and threads these were taken from, under the same snapshot.
 if (aUpdate.Transition.AcceptedSnapshot.has_value() || aUpdate.Presentation.ConversationRefreshed) {
 ReadStateCache.reset();
-DefectThreadNames.reset();
+AcceptedConversations.reset();
 }
 				publish_review_conversations(aUpdate.Presentation);
 				// [[BPR-2191]]. The read ended with no review: nothing waits for a

@@ -52,24 +52,12 @@ namespace bpr::app {
 			histories.push_back(defect.History);
 		}
 		auto threads = std::map<core::defect_id, std::string>{ };
-		// Retain the identity join per accepted immutable snapshot. Ordinary
-		// defect updates visit only the retained defect records.
-		if (!DurableDefects.empty() && !DefectThreadNames && WindowRead->accepted_snapshot()) {
-			DefectThreadNames.emplace();
-			for (const auto& thread : WindowRead->accepted_snapshot()->ReviewThreads) {
-				++ConversationThreadsVisited;
-				const auto identity          = thread_identity(thread);
-				const auto [entry, inserted] = DefectThreadNames->emplace(defect_identity(identity), identity);
-				if (!inserted) {
-					entry->second.clear();
-				} // Ambiguous identities have no thread-specific controls.
-			}
-		}
-		if (DefectThreadNames) {
+		// Ordinary defect updates visit only the retained defect records.
+		if (const auto* const accepted = DurableDefects.empty() ? nullptr : conversations(); accepted != nullptr) {
 			for (const auto& defect : DurableDefects) {
-				const auto at = DefectThreadNames->find({ defect.Conversation.value(), defect.History.Defect.Id.value() });
-				if (at != DefectThreadNames->end() && !at->second.empty()) {
-					threads.emplace(defect.History.Defect.Id, at->second);
+				// An ambiguous identity has no thread-specific controls.
+				if (const auto [matching, index] = accepted->defect_thread(defect); matching == 1U) {
+					threads.emplace(defect.History.Defect.Id, accepted->Names[index].first);
 				}
 			}
 		}
@@ -136,25 +124,17 @@ namespace bpr::app {
 		auto changedAnchors = std::vector<core::source_line_ref>{
 			aChangedAnchors.begin(), aChangedAnchors.end()
 		};
+		const auto* const accepted = DurableDefects.empty() ? nullptr : conversations();
 		for (auto& durable : DurableDefects) {
-			const application::github_review_thread_record* found     = nullptr;
-			bool                                            collision = false;
-			for (const auto& thread : snapshot.ReviewThreads) {
-				const auto identity = defect_identity(thread_identity(thread));
-				if (identity.Conversation != durable.Conversation.value()
-					|| identity.Defect != durable.History.Defect.Id.value()) {
-					continue;
-				}
-				if (found != nullptr) {
-					collision = true;
-					break;
-				}
-				found = &thread;
+			if (accepted == nullptr) {
+				return;
 			}
-			if (collision) {
+			const auto [matching, index] = accepted->defect_thread(durable);
+			if (matching > 1U) {
 				records.push_back(durable.History.Defect);
 				continue;
 			}
+			const auto* const found = matching == 1U ? &snapshot.ReviewThreads[index] : nullptr;
 			if (found == nullptr) {
 				const auto history = core::lose_anchor(
 					durable.History,

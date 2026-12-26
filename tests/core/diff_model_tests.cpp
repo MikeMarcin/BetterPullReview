@@ -1,4 +1,5 @@
 #include "bpr/core/diff_model.hpp"
+#include "bpr/core/known_file_identities.hpp"
 
 #include "bpr/core/anonymous_read_policy.hpp"
 #include "bpr/core/diff_compute.hpp"
@@ -1389,6 +1390,26 @@ namespace {
 				   std::string(maximum_identified_path_bytes, 'p'))
 				   .valid(),
 			   "the published bound itself is usable, so it is inclusive");
+
+		// The encoding does not depend on the path's length: recorded values,
+		// made outside this program, for "abc...z" repeated to each length.
+		const auto lettered = [](const std::size_t aSize) {
+			auto path = std::string{ };
+			for (std::size_t index = 0U; index < aSize; ++index) {
+				path.push_back(static_cast<char>('a' + static_cast<int>(index % 26U)));
+			}
+			return path;
+		};
+		auto known = known_file_identities{ };
+		for (const auto size : { 41U, 1U, 41U, 0U }) {
+			expect(file_identity_of(lettered(size), known) == file_identity_of(lettered(size)), "a kept identity is the path's own");
+		}
+		expect(known.size() == 3U, "each path is kept once");
+		expect(file_identity_of(lettered(1U)).bytes() == digest_bytes("6c157c4215929c15a305d3bfa8c2d6cc71a85fe6e661ff2e5693f3f8144460bb"), "a one-byte path's recorded identity");
+		expect(file_identity_of(lettered(41U)).bytes() == digest_bytes("36c4c7bf55324879c76609492eb5cf347adfe60fd1b85b1407fd7faa6045080f"), "a 41-byte path's recorded identity");
+		expect(file_identity_of(lettered(256U)).bytes() == digest_bytes("4f49f2d0f2f3c59d13658a132347241a5254fc6fd017e730af7f1278ba34e9ff"), "a 256-byte path's recorded identity");
+		expect(file_identity_of(lettered(257U)).bytes() == digest_bytes("9f20b7b88553c6572cadcf192d0932038a0097280f593d96a0ab7da59cf927fa"), "a 257-byte path's recorded identity");
+		expect(file_identity_of(lettered(4096U)).bytes() == digest_bytes("8e7bdd9be73e5273ff9a1da5749591a89fc5d8cae6ba7f01691c42063a39f7fe"), "the longest path's recorded identity");
 	}
 
 	auto test_a_rename_produces_a_new_identity() -> void

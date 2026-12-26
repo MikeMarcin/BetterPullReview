@@ -113,6 +113,10 @@ namespace {
 		marks      = marks_after(marks, "a.min.js", core::generated_gesture::treat_as_generated);
 		expect(marks.Marks.size() == 2U, "two marks are kept");
 		expect(core::find_generated_mark(marks, core::file_identity_of("a.min.js")) != nullptr, "a mark is found by file");
+		expect(core::find_generated_mark(marks, "a.min.js") == core::find_generated_mark(marks, core::file_identity_of("a.min.js"))
+				   && core::find_generated_mark(marks, "other.js") == nullptr && core::find_generated_mark(marks, "") == nullptr
+				   && core::find_generated_mark(core::generated_file_marks{ }, "a.min.js") == nullptr,
+			   "a path finds its file's mark, and nothing without one");
 
 		marks            = marks_after(marks, "a.min.js", core::generated_gesture::review_anyway);
 		const auto* kept = core::find_generated_mark(marks, core::file_identity_of("a.min.js"));

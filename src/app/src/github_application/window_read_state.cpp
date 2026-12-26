@@ -7,6 +7,10 @@
 #include "github_application/queue_notifications.hpp"
 
 #include <algorithm>
+#include <array>
+#include <span>
+#include <string_view>
+#include <unordered_map>
 
 namespace bpr::app {
 	/// \brief RFC-BPR-0089. The ledger file a selected diff's receipt is
@@ -15,6 +19,152 @@ namespace bpr::app {
 	{
 		return aPublication.Key.Filter ? core::filtered_receipt_file(aPublication.Request.File.File, *aPublication.Key.Filter)
 									   : aPublication.Request.File.File;
+	}
+
+	namespace {
+		/// \brief The body digests the snapshot carries, taken off the window
+		/// thread ([[BPR-1447]]), for posts asked for in roughly their order.
+		class carried_body_digests
+		{
+		public:
+			explicit carried_body_digests(const application::github_pull_request_snapshot& aSnapshot)
+			{
+				if (aSnapshot.FeedbackBodyDigests.Entries) {
+					Entries = *aSnapshot.FeedbackBodyDigests.Entries;
+				}
+			}
+
+			/// \brief \p aBody's SHA-256: the carried digest of that post at
+			/// that length, else computed here.
+			[[nodiscard]] auto of(const std::string_view aPost, const std::string_view aBody) -> std::array<std::uint8_t, 32>
+			{
+				for (std::size_t step = 0U; step < Entries.size(); ++step) {
+					const auto  index = (Next + step) % Entries.size();
+					const auto& entry = Entries[index];
+					if (entry.Post == aPost) {
+						Next = index + 1U;
+						if (entry.Bytes == aBody.size()) {
+							return entry.Digest;
+						}
+						return hashed(aBody);
+					}
+				}
+				// Not carried. Looking for each later post would walk them all
+				// again, so the rest are computed.
+				Entries = { };
+				return hashed(aBody);
+			}
+
+		private:
+			[[nodiscard]] static auto hashed(const std::string_view aBody) -> std::array<std::uint8_t, 32>
+			{
+				return core::sha256(std::span{ reinterpret_cast<const std::uint8_t*>(aBody.data()), aBody.size() });
+			}
+
+			std::span<const application::github_feedback_body_digest> Entries;
+			std::size_t                                               Next = 0U;
+		};
+	}
+
+	auto github_application::implementation::accepted_conversations::defect_thread(const application::durable_defect_record& aDefect) const
+		-> std::pair<std::size_t, std::size_t>
+	{
+		const auto identity = local_defect_identity{ .Conversation = aDefect.Conversation.value(), .Defect = aDefect.History.Defect.Id.value() };
+		const auto matching = std::ranges::equal_range(ByDefect, identity, { }, &std::pair<local_defect_identity, std::size_t>::first);
+		return { matching.size(), matching.empty() ? 0U : matching.front().second };
+	}
+
+	auto github_application::implementation::conversations() -> const accepted_conversations*
+	{
+		if (!WindowRead || !WindowRead->accepted_snapshot().has_value()) {
+			return nullptr;
+		}
+		const auto& snapshot = *WindowRead->accepted_snapshot();
+		if (AcceptedConversations.has_value() && AcceptedConversations->Snapshot == snapshot.Snapshot
+			&& AcceptedConversations->ThreadCount == snapshot.ReviewThreads.size()) {
+			return &*AcceptedConversations;
+		}
+		auto        accepted = accepted_conversations{ .Snapshot = snapshot.Snapshot, .ThreadCount = snapshot.ReviewThreads.size() };
+		auto        bodies   = carried_body_digests{ snapshot };
+		auto        authors  = std::unordered_map<std::string_view, core::review_author_id>{ };
+		const auto  count    = snapshot.ReviewThreads.size() + snapshot.Reviews.size() + snapshot.IssueComments.size();
+		const auto& viewer   = snapshot.Viewer.Login;
+		accepted.Threads.reserve(count);
+		accepted.Names.reserve(count);
+		accepted.ByDefect.reserve(snapshot.ReviewThreads.size());
+		const auto observe = [&](const auto& aPost, const std::string& aId) {
+			++ConversationPostsVisited;
+			auto author = core::review_author_id{ };
+			if (aPost.Author.has_value()) {
+				const auto [known, added] = authors.try_emplace(aPost.Author->Login);
+				if (added) {
+					known->second = core::review_author_of(aPost.Author->Login);
+				}
+				author = known->second;
+			}
+			return post_observation(aPost, viewer, aId, bodies.of(aId, aPost.Body), author);
+		};
+		for (const auto& thread : snapshot.ReviewThreads) {
+			++ConversationThreadsVisited;
+			auto       name        = thread_identity(thread);
+			const auto identity    = defect_identity(name);
+			auto       observation = application::conversation_thread_observation{ .Conversation = core::review_conversation_id{ identity.Conversation } };
+			auto       posts       = std::vector<std::string>{ };
+			for (const auto& comment : thread.Comments) {
+				if (comment.Deleted) {
+					++ConversationPostsVisited;
+					continue;
+				}
+				auto id = comment_projection_id(comment);
+				observation.Posts.push_back(observe(comment, id));
+				posts.push_back(std::move(id));
+			}
+			accepted.ByDefect.emplace_back(identity, accepted.Threads.size());
+			accepted.Names.emplace_back(std::move(name), std::move(posts));
+			accepted.Threads.push_back(std::move(observation));
+		}
+		const auto appendPost = [&](const auto& aPost) {
+			auto post = observe(aPost, comment_projection_id(aPost));
+			// The one post's identity is its conversation's too.
+			accepted.Threads.push_back(application::conversation_thread_observation{
+				.Conversation = core::review_conversation_id{ post.Comment.value() },
+				.Posts        = { post },
+			});
+			accepted.Names.emplace_back(comment_projection_id(aPost), std::vector<std::string>{ comment_projection_id(aPost) });
+		};
+		for (const auto& review : snapshot.Reviews) {
+			// [[BPR-1779]]. A review with no body is no comment: it is
+			// never unread content, so no count can hold what no gesture
+			// reaches.
+			if (core::review_body_is_comment(review.Body)) {
+				appendPost(review);
+			}
+		}
+		for (const auto& comment : snapshot.IssueComments) {
+			if (!comment.Deleted) {
+				appendPost(comment);
+			}
+		}
+		// [[BPR-0972]]. Each unread conversation finds its threads, each
+		// identity its conversation and each defect its thread by binary
+		// search, where each was a walk of every thread.
+		accepted.ByConversation.reserve(accepted.Threads.size());
+		accepted.ByIdentity.reserve(accepted.Threads.size());
+		for (std::size_t index = 0U; index < accepted.Threads.size(); ++index) {
+			accepted.ByConversation.emplace_back(accepted.Threads[index].Conversation, index);
+			accepted.ByIdentity.emplace_back(accepted.Names[index].first, index);
+		}
+		std::ranges::sort(accepted.ByConversation);
+		std::ranges::sort(accepted.ByIdentity);
+		std::ranges::sort(accepted.ByDefect);
+		// A conversation shared by two threads is joined as a cross product;
+		// a single thread's change cannot be told apart from it, so such a
+		// review keeps the complete observation.
+		accepted.Unique = std::ranges::adjacent_find(accepted.ByConversation, { }, &std::pair<core::review_conversation_id, std::size_t>::first) == accepted.ByConversation.end();
+		// The read state is held by index into the conversations it was taken
+		// from, so it never outlives them.
+		ReadStateCache.reset();
+		return &AcceptedConversations.emplace(std::move(accepted));
 	}
 
 	auto github_application::implementation::observe_read_state() -> std::optional<observed_read_state>
@@ -28,82 +178,27 @@ namespace bpr::app {
 				return std::nullopt;
 			}
 		}
-		const auto& snapshot = WindowRead->accepted_snapshot();
-		if (!snapshot.has_value()) {
+		const auto* const accepted = conversations();
+		if (accepted == nullptr) {
 			return std::nullopt;
 		}
-		auto threads = std::vector<application::conversation_thread_observation>{ };
-		auto names   = std::vector<std::pair<std::string, std::vector<std::string>>>{ };
-		threads.reserve(snapshot->ReviewThreads.size());
-		for (const auto& thread : snapshot->ReviewThreads) {
-			++ConversationThreadsVisited;
-			auto observation = application::conversation_thread_observation{
-				.Conversation = core::review_conversation_id{
-					defect_identity(thread_identity(thread)).Conversation },
-			};
-			auto posts = std::vector<std::string>{ };
-			for (const auto& comment : thread.Comments) {
-				++ConversationPostsVisited;
-				if (comment.Deleted) {
-					continue;
-				}
-				observation.Posts.push_back(post_observation(comment, snapshot->Viewer.Login));
-				posts.push_back(comment_projection_id(comment));
-			}
-			names.emplace_back(thread_identity(thread), std::move(posts));
-			threads.push_back(std::move(observation));
-		}
-		const auto appendPost = [&](const auto& aPost) {
-			++ConversationPostsVisited;
-			const auto id = comment_projection_id(aPost);
-			threads.push_back(application::conversation_thread_observation{
-				.Conversation = core::review_conversation_id{ defect_identity(id).Conversation },
-				.Posts        = { post_observation(aPost, snapshot->Viewer.Login) },
-			});
-			names.emplace_back(id, std::vector<std::string>{ id });
-		};
-		for (const auto& review : snapshot->Reviews) {
-			// [[BPR-1779]]. A review with no body is no comment: it is
-			// never unread content, so no count can hold what no gesture
-			// reaches.
-			if (core::review_body_is_comment(review.Body)) {
-				appendPost(review);
-			}
-		}
-		for (const auto& comment : snapshot->IssueComments) {
-			if (!comment.Deleted) {
-				appendPost(comment);
-			}
-		}
-		const auto state = ReviewLedgerHost->unread_conversations(threads);
+		const auto state = ReviewLedgerHost->unread_conversations(accepted->Threads);
 		if (!state.has_value()) {
 			ReadStateCache.reset();
-			DefectThreadNames.reset();
 			request_conversation_receipts();
 			return std::nullopt;
 		}
-		// [[BPR-0972]]. Each unread conversation finds its threads, and each
-		// unread post its names, by binary search over one ordering, where
-		// both were a walk of every thread and every post.
-		auto conversations = std::vector<std::pair<core::review_conversation_id, std::size_t>>{ };
-		conversations.reserve(threads.size());
-		for (std::size_t index = 0U; index < threads.size(); ++index) {
-			conversations.emplace_back(threads[index].Conversation, index);
-		}
-		std::ranges::sort(conversations);
 		auto  observed  = observed_read_state{ };
 		auto& presented = observed.Presented;
 		auto  cache     = read_state_cache{
-			.Snapshot    = snapshot->Snapshot,
-			.ThreadCount = snapshot->ReviewThreads.size(),
-			.Unread      = std::vector<std::uint32_t>(threads.size(), 0U),
-			.Counted     = std::vector<std::uint32_t>(threads.size(), 0U),
+			.Unread  = std::vector<std::uint32_t>(accepted->Threads.size(), 0U),
+			.Counted = std::vector<std::uint32_t>(accepted->Threads.size(), 0U),
 		};
 		for (const auto& projection : state->Threads) {
-			const auto matching = std::ranges::equal_range(conversations, projection.Conversation, { }, &std::pair<core::review_conversation_id, std::size_t>::first);
+			const auto matching = std::ranges::equal_range(accepted->ByConversation, projection.Conversation, { }, &std::pair<core::review_conversation_id, std::size_t>::first);
 			for (const auto& [conversation, index] : matching) {
-				auto entry = qt::thread_read_state{ .Thread = names[index].first };
-				append_unread_names(threads[index], names[index].second, projection.UnreadPosts, entry.UnreadPosts);
+				auto entry = qt::thread_read_state{ .Thread = accepted->Names[index].first };
+				append_unread_names(accepted->Threads[index], accepted->Names[index].second, projection.UnreadPosts, entry.UnreadPosts);
 				// The queue counts what is newer than what I read: a thread
 				// I never read has no cursor to be newer than.
 				if (projection.SeenBefore) {
@@ -111,24 +206,14 @@ namespace bpr::app {
 					cache.Counted[index] += static_cast<std::uint32_t>(entry.UnreadPosts.size());
 				}
 				cache.Unread[index] = static_cast<std::uint32_t>(entry.UnreadPosts.size());
-				if (index >= cache.ThreadCount) {
+				if (index >= accepted->ThreadCount) {
 					observed.ConversationUnreadPosts += cache.Unread[index];
 				}
 				presented.push_back(std::move(entry));
 			}
 		}
-		// A conversation shared by two threads is joined as a cross product
-		// above; a single thread's change cannot be told apart from it, so
-		// such a review keeps the complete observation.
-		cache.Unique = std::ranges::adjacent_find(conversations, { }, &std::pair<core::review_conversation_id, std::size_t>::first) == conversations.end();
-		for (std::size_t index = 0U; index < names.size(); ++index) {
-			cache.ByIdentity.emplace_back(names[index].first, index);
-		}
-		std::ranges::sort(cache.ByIdentity);
 		cache.ConversationUnreadPosts = observed.ConversationUnreadPosts;
 		cache.UnreadPosts             = observed.UnreadPosts;
-		cache.Threads                 = std::move(threads);
-		cache.Names                   = std::move(names);
 		ReadStateCache                = std::move(cache);
 		return observed;
 	}
@@ -138,11 +223,11 @@ namespace bpr::app {
 	auto github_application::implementation::cached_conversation(const std::string_view aIdentity) const -> std::optional<std::size_t>
 	{
 		const auto& snapshot = WindowRead->accepted_snapshot();
-		if (!ReadStateCache.has_value() || !snapshot.has_value()
-			|| ReadStateCache->Snapshot != snapshot->Snapshot) {
+		if (!ReadStateCache.has_value() || !AcceptedConversations.has_value() || !snapshot.has_value()
+			|| AcceptedConversations->Snapshot != snapshot->Snapshot) {
 			return std::nullopt;
 		}
-		const auto& byIdentity = ReadStateCache->ByIdentity;
+		const auto& byIdentity = AcceptedConversations->ByIdentity;
 		const auto  found      = std::ranges::equal_range(byIdentity, aIdentity, std::less<>{ }, &std::pair<std::string, std::size_t>::first);
 		return found.size() == 1U ? std::optional{ found.front().second } : std::nullopt;
 	}
@@ -153,26 +238,26 @@ namespace bpr::app {
 	/// observation must be made again.
 	auto github_application::implementation::publish_thread_read_state(const std::size_t aThread) -> std::optional<std::uint32_t>
 	{
-		if (!ReadStateCache.has_value() || !ReadStateCache->Unique || Window == nullptr) {
+		if (!ReadStateCache.has_value() || !AcceptedConversations.has_value() || !AcceptedConversations->Unique || Window == nullptr) {
 			return std::nullopt;
 		}
-		auto&      cache = *ReadStateCache;
-		const auto state = ReviewLedgerHost->unread_conversations(std::span{ &cache.Threads[aThread], 1U });
+		const auto& accepted = *AcceptedConversations;
+		auto&       cache    = *ReadStateCache;
+		const auto  state    = ReviewLedgerHost->unread_conversations(std::span{ &accepted.Threads[aThread], 1U });
 		if (!state.has_value()) {
 			ReadStateCache.reset();
-			DefectThreadNames.reset();
 			return std::nullopt;
 		}
 		++ConversationThreadsVisited;
-		ConversationPostsVisited += cache.Threads[aThread].Posts.size();
+		ConversationPostsVisited += accepted.Threads[aThread].Posts.size();
 		auto unread  = std::vector<std::string>{ };
 		auto counted = std::uint32_t{ 0U };
 		if (!state->Threads.empty()) {
 			const auto& projection = state->Threads.front();
-			append_unread_names(cache.Threads[aThread], cache.Names[aThread].second, projection.UnreadPosts, unread);
+			append_unread_names(accepted.Threads[aThread], accepted.Names[aThread].second, projection.UnreadPosts, unread);
 			counted = projection.SeenBefore ? static_cast<std::uint32_t>(unread.size()) : 0U;
 		}
-		if (aThread >= cache.ThreadCount) {
+		if (aThread >= accepted.ThreadCount) {
 			cache.ConversationUnreadPosts = cache.ConversationUnreadPosts - cache.Unread[aThread] + static_cast<std::uint32_t>(unread.size());
 		}
 		cache.Unread[aThread] = static_cast<std::uint32_t>(unread.size());
@@ -180,7 +265,7 @@ namespace bpr::app {
 		cache.UnreadPosts      = cache.UnreadPosts - cache.Counted[aThread] + counted;
 		cache.Counted[aThread] = counted;
 		++ReadStateUpdates;
-		Window->update_read_state(cache.Names[aThread].first, std::move(unread));
+		Window->update_read_state(accepted.Names[aThread].first, std::move(unread));
 		return cache.UnreadPosts;
 	}
 
@@ -356,42 +441,11 @@ namespace bpr::app {
 
 	/// \brief [[BPR-1699]]. Every conversation of the accepted
 	/// snapshot, as the read state observes them.
-	auto github_application::implementation::accepted_read_conversations() const
+	auto github_application::implementation::accepted_read_conversations()
 		-> std::optional<std::vector<application::conversation_thread_observation>>
 	{
-		if (!WindowRead || !WindowRead->accepted_snapshot()) {
-			return std::nullopt;
-		}
-		const auto& snapshot = *WindowRead->accepted_snapshot();
-		const auto& viewer   = snapshot.Viewer.Login;
-		auto        threads  = std::vector<application::conversation_thread_observation>{ };
-		threads.reserve(snapshot.ReviewThreads.size() + snapshot.Reviews.size() + snapshot.IssueComments.size());
-		for (const auto& thread : snapshot.ReviewThreads) {
-			auto& observation        = threads.emplace_back();
-			observation.Conversation = core::review_conversation_id{ defect_identity(thread_identity(thread)).Conversation };
-			for (const auto& comment : thread.Comments) {
-				if (!comment.Deleted) {
-					observation.Posts.push_back(post_observation(comment, viewer));
-				}
-			}
-		}
-		const auto appendPost = [&](const auto& aPost) {
-			threads.push_back(application::conversation_thread_observation{
-				.Conversation = core::review_conversation_id{ defect_identity(comment_projection_id(aPost)).Conversation },
-				.Posts        = { post_observation(aPost, viewer) },
-			});
-		};
-		for (const auto& review : snapshot.Reviews) {
-			if (core::review_body_is_comment(review.Body)) {
-				appendPost(review);
-			}
-		}
-		for (const auto& comment : snapshot.IssueComments) {
-			if (!comment.Deleted) {
-				appendPost(comment);
-			}
-		}
-		return threads;
+		const auto* const accepted = conversations();
+		return accepted == nullptr ? std::nullopt : std::optional{ accepted->Threads };
 	}
 
 	/// \brief [[BPR-1699]]. Mark all comments as read, or all from
@@ -597,9 +651,12 @@ namespace bpr::app {
 			if (ReviewLedgerAvailable && ReviewLedgerHost != nullptr) {
 				const auto revision = ReviewLedgerHost->durable_receipt_revision();
 				context.Receipts.reserve(snapshot->Files.size());
+				if (OverviewFiles.size() > snapshot->Files.size()) {
+					OverviewFiles.clear();
+				}
 				for (const auto& file : snapshot->Files) {
 					++OverviewReceiptVisits;
-					const auto identity = core::file_identity_of(file.Path);
+					const auto identity = core::file_identity_of(file.Path, OverviewFiles);
 					if (const auto split = filteredSegments.find(file.Path); split != filteredSegments.end()) {
 						auto parts = std::vector<std::optional<core::file_receipt>>{ };
 						for (const auto& segment : split->second) {

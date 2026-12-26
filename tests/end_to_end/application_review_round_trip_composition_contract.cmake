@@ -5108,8 +5108,23 @@ function(bpr_verify_app_source_tree app_source_root)
     # pull request's worktree is not called a draft. Words only: no GitHub
     # request, grant, provider, credential, transport, mutation or
     # publication path changes; the other two digests are unchanged.
+    # [[BPR-NNNN]] reseal over BPR-2691 (0b6744c6b, where the old value
+    # matched). The commit that carries this is the only change. The window
+    # derives each accepted conversation's durable identities once for each
+    # accepted snapshot and shares them (window_composition.hpp's
+    # accepted_conversations): the read state, the bulk reads and the defect
+    # join each hashed them again. Body digests come from those the read host
+    # took with the same snapshot (BPR-1447), which a refresh replaces with the
+    # bodies. The derived identities and the read state indexed by them are
+    # dropped where they were before: a newly accepted snapshot, a refreshed
+    # conversation or a retired ledger. An identity shared by two threads still
+    # joins no defect and still takes the complete observation. The overview
+    # keeps its file paths' identities between publishes. Read-only
+    # derivation: no GitHub request, grant, provider, credential, transport,
+    # mutation or publication path changes; no new src/app source; the other
+    # two digests are unchanged. Review is recorded on the card.
     set(bpr_expected_production_app_manifest_digest
-        "81238ca787bdf2f5541dc266638e5bb90ffc146c8a99827faa01395a707aa6f1"
+        "f845e796345844425630fc552457726e68cd00354bd519c4c60775fc577f9ba3"
 	)
     if(NOT bpr_production_app_manifest_digest STREQUAL
         bpr_expected_production_app_manifest_digest

@@ -11,6 +11,7 @@
 #include "bpr/qt/scoped_prose_editor.hpp"
 #include "bpr/qt/suggestion_mark.hpp"
 
+#include "../../src/adapters/qt/src/conversation_file_identities.hpp"
 #include "owner_186_fixture.hpp"
 
 #include "bpr/core/appearance_contrast.hpp"
@@ -78,6 +79,30 @@ namespace {
 			std::cerr << "FAILED: " << aMessage << '\n';
 			std::exit(EXIT_FAILURE);
 		}
+	}
+
+	// [[BPR-NNNN]]. A list indexed again derives no path's identity twice, and
+	// every identity is still the path's own.
+	void test_file_identities_are_kept_between_lists()
+	{
+		auto       known = core::known_file_identities{ };
+		const auto of    = [&known](const std::vector<std::string>& aPaths) {
+			auto list = std::vector<conversation>{ };
+			for (const auto& path : aPaths) {
+				list.emplace_back().Path = path;
+			}
+			return qt::detail::conversation_file_identities(list, known);
+		};
+		const auto first = core::file_identity_of("src/first.cpp");
+		const auto none  = core::file_identity_of("");
+		expect(of({ "src/first.cpp", "", "src/first.cpp" }) == std::vector{ first, none, first }, "each conversation has its path's identity, in list order");
+		expect(known.size() == 2U, "each path is kept once");
+		// A held identity that is not the path's shows whether it is used.
+		const auto marker         = core::file_identity_of("not that path");
+		known.at("src/first.cpp") = marker;
+		expect(of({ "src/first.cpp", "src/second.cpp" }) == std::vector{ marker, core::file_identity_of("src/second.cpp") }, "a held path is not hashed again");
+		expect(of({ }).empty() && known.contains("src/second.cpp"), "a cleared list keeps what it held");
+		expect(of({ "src/first.cpp" }) == std::vector{ first } && known.size() == 1U, "a shorter list drops what earlier lists held");
 	}
 
 	void test_wrapped_publication_status_is_fully_visible()
@@ -5753,6 +5778,7 @@ auto main(int argc, char** argv) -> int
 	}
 	test_pull_request_comments_live_at_the_edge();
 	test_discuss_notes_stand_in_their_files_place();
+	test_file_identities_are_kept_between_lists();
 	test_wrapped_publication_status_is_fully_visible();
 	test_replacing_a_forest_never_reads_the_last_one();
 	test_discuss_wheel_moves_readable_lines_without_changing_selection();

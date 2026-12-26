@@ -85,6 +85,12 @@ namespace bpr::core {
 		return found != aMarks.Marks.end() && found->File == aFile ? &*found : nullptr;
 	}
 
+	auto find_generated_mark(const generated_file_marks& aMarks, const std::string_view aPath) noexcept
+		-> const generated_file_mark*
+	{
+		return aMarks.Marks.empty() ? nullptr : find_generated_mark(aMarks, file_identity_of(aPath));
+	}
+
 	auto apply_generated_gesture(const generated_file_marks& aMarks, const file_identity& aFile,
 								 const generated_gesture aGesture) -> std::expected<generated_file_marks, generated_mark_refusal>
 	{
@@ -150,13 +156,11 @@ namespace bpr::core {
 	auto decide_generated_files(std::span<const std::string> aPaths, const generated_file_marks& aMarks,
 								const generated_attribute_rules* aRules) -> std::vector<generated_decision>
 	{
-		const auto marks     = valid(aMarks) ? std::span{ aMarks.Marks } : std::span<const generated_file_mark>{ };
+		const auto marked    = valid(aMarks);
 		auto       decisions = std::vector<generated_decision>{ };
 		decisions.reserve(aPaths.size());
 		for (const auto& path : aPaths) {
-			const auto  file      = file_identity_of(path);
-			const auto  found     = std::ranges::lower_bound(marks, file, { }, &generated_file_mark::File);
-			const auto* mark      = file.valid() && found != marks.end() && found->File == file ? &*found : nullptr;
+			const auto* mark      = marked ? find_generated_mark(aMarks, path) : nullptr;
 			const auto  attribute = aRules != nullptr ? aRules->linguist_generated(path) : git_attribute_state{ };
 			decisions.push_back(decide_generated(mark, attribute));
 		}

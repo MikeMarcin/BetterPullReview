@@ -1325,8 +1325,8 @@ namespace bpr::application {
 
 	void overview_receipt_index::clear() noexcept
 	{
-		Paths.clear();
-		Rows.clear();
+		// The paths and their identities stay for the next projection, which
+		// usually lists the same files; nothing reads them until then.
 		NotDone.clear();
 		FirstChanged.reset();
 		Adopted = false;

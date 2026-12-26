@@ -83,6 +83,12 @@ namespace bpr::core {
 	[[nodiscard]] auto find_generated_mark(const generated_file_marks& aMarks, const file_identity& aFile) noexcept
 		-> const generated_file_mark*;
 
+	/// \brief The reviewer's mark for the file at `aPath`.
+	/// \details A path's identity is a SHA-256, so it is derived only when
+	/// there is a mark it could match: most reviews hold none.
+	[[nodiscard]] auto find_generated_mark(const generated_file_marks& aMarks, std::string_view aPath) noexcept
+		-> const generated_file_mark*;
+
 	/// \brief A gesture from a file's context menu.
 	enum class generated_gesture : std::uint8_t {
 		/// Show as normal: the file is not generated in this review.

@@ -7,6 +7,7 @@
 #include "bpr/core/diff_model.hpp"
 #include "bpr/core/discuss_layout.hpp"
 #include "bpr/core/discuss_preferences.hpp"
+#include "bpr/core/known_file_identities.hpp"
 #include "bpr/core/pull_request_suggestion.hpp"
 #include "bpr/core/reference_page.hpp"
 #include "bpr/core/replies_to_me.hpp"
@@ -1535,6 +1536,8 @@ namespace bpr::qt {
 		/// The file identity of each retained node's path, index for index,
 		/// derived once per adopted forest rather than once per relayout.
 		std::vector<core::file_identity> RetainedFiles;
+		/// Path identities already derived, kept between conversation lists.
+		core::known_file_identities KnownFiles;
 		/// [[BPR-0972]]. Per adopted forest: the first node for each identity,
 		/// each node's root and depth, and every node by its root's file, so a
 		/// layout scoped to one file visits that file's conversations only.
