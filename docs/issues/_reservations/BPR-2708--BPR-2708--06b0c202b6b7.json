@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2708"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "AWS-LC SHA-256 in core and fewer repeated digests",
+  "created": "2026-12-26T07:08:13.430434+00:00",
+  "base": "1922eaacf66df5e7f7edc879b5b9f85aa315ba3b"
+}
