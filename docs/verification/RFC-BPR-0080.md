@@ -982,7 +982,7 @@ would remove nearly all of it on every platform.
 
 ## AWS-LC in core and fewer repeated digests (2026-12-25)
 
-Card: [[BPR-NNNN]]. The owner answered the investigation above:
+Card: [[BPR-2708]]. The owner answered the investigation above:
 
 > Yes AWS-LC is fine to take as a dependency
 
@@ -1085,7 +1085,7 @@ On the adopted tree, macOS, Release, except where a row says otherwise.
 | `architecture_boundary_tests.py` (190), `core_boundary_tests.py`, both source gates | pass |
 | `dependency_modernization_tests.py` (32, 1 skipped), `package_runtime_tests.py` (38, 2 skipped), `binary_dependency_audit_contract` | pass |
 | clang-format 22 and clang-tidy 22 on every changed C++ file | pass |
-| Documentation gate and its tests | pass, with a stand-in for the card ID that `main` still has to allocate |
+| Documentation gate and its tests | pass |
 | Linux, GCC, core-only CMake build | builds. Its SHA-256, CNG stub, diff and generated-file tests pass when started directly; CTest reported them as not run there, cause not found |
 | Windows, MSVC | core's SHA-256 sources and tests, built by a script. The CMake build was not run |
 | Debug build | not run |

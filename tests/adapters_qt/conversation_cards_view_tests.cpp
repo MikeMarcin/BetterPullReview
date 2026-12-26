@@ -81,7 +81,7 @@ namespace {
 		}
 	}
 
-	// [[BPR-NNNN]]. A list indexed again derives no path's identity twice, and
+	// [[BPR-2708]]. A list indexed again derives no path's identity twice, and
 	// every identity is still the path's own.
 	void test_file_identities_are_kept_between_lists()
 	{

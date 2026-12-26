@@ -99,7 +99,7 @@ for the macOS feedback port, r6 supersedes it.
 - [[BPR-1449]] (done 2026-12-12): the Linux station measured system libcrypto,
   the owner answered Q3 **Accept**, and the GitHub adapter uses it for feedback
   body digests.
-- [[BPR-NNNN]] (done 2026-12-25): core SHA-256 on macOS and Linux is AWS-LC's
+- [[BPR-2708]] (done 2026-12-25): core SHA-256 on macOS and Linux is AWS-LC's
   assembly (r6), macOS feedback bodies use core, and the window thread no longer
   hashes the same paths, bodies and identities again and again.
 - [[BPR-1453]] reconciles all seven criteria with the

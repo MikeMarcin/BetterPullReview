@@ -110,7 +110,7 @@ namespace bpr::hash_evaluation {
 		/// HACL*'s SHA-2 behind the core wrapper, so this arm measures the
 		/// product path and the "hacl" arm below the library called directly;
 		/// the two must agree everywhere, and their gap is the wrapper's cost.
-		/// Since [[BPR-NNNN]] the wrapper uses AWS-LC's blocks on macOS and Linux
+		/// Since [[BPR-2708]] the wrapper uses AWS-LC's blocks on macOS and Linux
 		/// and CNG on Windows, and HACL* where neither exists or starts.
 		class core_sha256 final : public hash_arm
 		{

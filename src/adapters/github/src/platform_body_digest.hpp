@@ -7,7 +7,7 @@
 #include <string_view>
 
 /// \file
-/// \brief [[BPR-1447]] [[BPR-1449]] [[BPR-NNNN]]. Feedback SHA-256 on the
+/// \brief [[BPR-1447]] [[BPR-1449]] [[BPR-2708]]. Feedback SHA-256 on the
 /// provider's worker: system libcrypto on Linux, and core SHA-256 elsewhere.
 namespace bpr::adapters::github {
 	class platform_body_digest final : public application::body_digest_port

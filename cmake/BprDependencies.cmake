@@ -135,7 +135,7 @@ function(bpr_configure_dependencies)
     bpr_require_dependency_target(BetterPullReview::HaclSha2 hacl-star)
     list(APPEND records "hacl-star|PINNED_ARCHIVE|BetterPullReview::HaclSha2")
 
-    # [[BPR-NNNN]]. The core's SHA-256 blocks on macOS and Linux.
+    # [[BPR-2708]]. The core's SHA-256 blocks on macOS and Linux.
     if(NOT WIN32 AND NOT BPR_CORE_SHA256_PORTABLE)
         bpr_acquire_awslc_sha256()
         bpr_require_dependency_target(BetterPullReview::AwsLcSha256 aws-lc)

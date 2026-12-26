@@ -5108,7 +5108,7 @@ function(bpr_verify_app_source_tree app_source_root)
     # pull request's worktree is not called a draft. Words only: no GitHub
     # request, grant, provider, credential, transport, mutation or
     # publication path changes; the other two digests are unchanged.
-    # [[BPR-NNNN]] reseal over BPR-2691 (0b6744c6b, where the old value
+    # [[BPR-2708]] reseal over BPR-2691 (0b6744c6b, where the old value
     # matched). The commit that carries this is the only change. The window
     # derives each accepted conversation's durable identities once for each
     # accepted snapshot and shares them (window_composition.hpp's

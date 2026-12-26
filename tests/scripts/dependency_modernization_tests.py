@@ -58,7 +58,7 @@ def copy_core_archives(cache: Path) -> None:
     sha1collisiondetection ([[BPR-1450]]), HACL* ([[BPR-1451]]),
     rapidfuzz-cpp ([[BPR-1480]]), Git's xdiff ([[BPR-1485]]) and dtl
     ([[BPR-1481]]), plus RE2/Abseil ([[BPR-1618]]) and, except on Windows,
-    AWS-LC's SHA-256 files ([[BPR-NNNN]])."""
+    AWS-LC's SHA-256 files ([[BPR-2708]])."""
     cache.mkdir(parents=True, exist_ok=True)
     for archive in (
         "zlib-1.3.2.tar.gz",
@@ -597,7 +597,7 @@ class DependencyModernizationTests(unittest.TestCase):
         )
         # [[BPR-1451]]. And its portable SHA-256, HACL*'s generated SHA-2.
         self.assertIn("hacl-star|PINNED_ARCHIVE|BetterPullReview::HaclSha2", records)
-        # [[BPR-NNNN]]. And AWS-LC's SHA-256 blocks, which Windows does not build.
+        # [[BPR-2708]]. And AWS-LC's SHA-256 blocks, which Windows does not build.
         self.assertEqual(
             "aws-lc|PINNED_ARCHIVE|BetterPullReview::AwsLcSha256" in records,
             sys.platform != "win32",

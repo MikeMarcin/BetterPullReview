@@ -1,7 +1,7 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/AitoCpm.cmake")
 
-# RFC-BPR-0080 r6 ([[BPR-NNNN]]). AWS-LC v5.19.0's generated SHA-256 assembly
+# RFC-BPR-0080 r6 ([[BPR-2708]]). AWS-LC v5.19.0's generated SHA-256 assembly
 # for the core on macOS and Linux: an owner-approved core library (2026-12-25).
 # The upstream archive is 160 MB, so the nine files used are fetched by
 # themselves at the pinned commit, each checked against its own SHA-256 on

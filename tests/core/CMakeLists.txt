@@ -1243,7 +1243,7 @@ target_link_libraries(test_better_pull_review_core_sha256_tests PRIVATE BetterPu
 bpr_enable_hardening(test_better_pull_review_core_sha256_tests)
 bpr_enable_warnings(test_better_pull_review_core_sha256_tests)
 
-# [[BPR-NNNN]]. Every accelerated block function this CPU has, against HACL*.
+# [[BPR-2708]]. Every accelerated block function this CPU has, against HACL*.
 bpr_add_executable(
     test_better_pull_review_core_sha256_backend_tests
     sha256_backend_tests.cpp
