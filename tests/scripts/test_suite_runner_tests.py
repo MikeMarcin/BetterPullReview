@@ -28,34 +28,6 @@ class SuiteRunnerTests(unittest.TestCase):
         self.inputs.start()
         self.addCleanup(self.inputs.stop)
 
-    @unittest.skipIf(sys.platform == "win32", "the dev jobserver uses Unix file locks")
-    def test_inherited_jobserver_still_locks_the_tree_and_drops_jobs(self):
-        with ContainedTemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            ninja = root / "ninja"
-            ninja.write_text(f"""#!{sys.executable}
-import fcntl, os, sys
-from pathlib import Path
-assert sys.argv[1:] == ["-C", str(Path.cwd()), "target"]
-assert os.environ["BPR_BUILD_LOCK_HELD"] == str(Path.cwd())
-assert os.environ["MAKEFLAGS"] == "--jobserver-auth=fifo:parent"
-with open(".bpr-build.lock", "a") as lock:
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        sys.exit(0)
-    sys.exit("the build ran without holding the lock")
-""")
-            ninja.chmod(0o755)
-            env = {**os.environ, "MAKEFLAGS": "--jobserver-auth=fifo:parent", "BPR_NINJA": str(ninja)}
-            env.pop("BPR_BUILD_LOCK_HELD", None)
-            command = [sys.executable, str(ROOT / "scripts/jobserver_ninja.py"), "-C", str(root), "-j", "8", "-j4", "target"]
-            subprocess.run(command, cwd=root, env=env, check=True, timeout=10)
-            import fcntl
-            with (root / ".bpr-build.lock").open("a") as held:
-                fcntl.flock(held, fcntl.LOCK_EX)
-                subprocess.run(command, cwd=root, env={**env, "BPR_BUILD_LOCK_HELD": str(root)}, check=True, timeout=10)
-
     def test_source_only_request_validation_never_invokes_native_work(self):
         with patch.object(suite, "run_suite", side_effect=AssertionError("native work started")), \
              patch.object(suite.subprocess, "run", side_effect=AssertionError("child started")):

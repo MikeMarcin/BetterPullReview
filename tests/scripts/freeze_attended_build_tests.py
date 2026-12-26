@@ -186,26 +186,26 @@ WINDOWS_ROOT = Path("C:\\Users\\mikem\\bpr-x.abcdefgh")
 def windows_and_remove(script: str) -> None:
     """A Windows freeze, and `remove` of a root that failed partway.
 
-    `freeze --live` on Windows configured `app-release` with the jobserver
-    wrapper as its make program; Windows cannot run a `.py` there ("inappropriate
+    `freeze --live` on Windows configured `app-release` with a Python script
+    as its make program; Windows cannot run a `.py` there ("inappropriate
     file type or format") and configure failed with no compiler set, leaving
     a root `remove` refused as "not a frozen attended build".
     """
     for live in (False, True):
         plan = freeze.layout("win32", live=live)
-        expect(plan.preset == "windows-qualification-release" and not any("jobserver" in option for option in plan.configure)
+        expect(plan.preset == "windows-qualification-release" and not any("MAKE_PROGRAM" in option for option in plan.configure)
                and plan.build_options == ("--config", "Release", "--parallel", "4")
                and plan.executable == f"{plan.build}/src/app/Release/better_pull_review.exe"
                and ("-DBUILD_TESTING=OFF" if live else "-DBUILD_TESTING=ON") in plan.configure,
-               f"a Windows freeze builds the Visual Studio Release tree at four projects, without the wrapper ({live}): {plan!r}")
+               f"a Windows freeze builds the Visual Studio Release tree at four projects ({live}): {plan!r}")
         mac = freeze.layout("darwin", live=live)
-        expect(mac.preset == "app-release" and any(option.endswith("/scripts/jobserver_ninja.py") for option in mac.configure)
-               and mac.executable == (freeze.LIVE_EXECUTABLE if live else freeze.EXECUTABLE) and mac.build_options == (),
-               f"a macOS freeze is unchanged: app-release through the jobserver ({live}): {mac!r}")
+        expect(mac.preset == "app-release" and not any("MAKE_PROGRAM" in option for option in mac.configure)
+               and mac.executable == (freeze.LIVE_EXECUTABLE if live else freeze.EXECUTABLE) and mac.build_options == ("--parallel", "8"),
+               f"a macOS freeze builds app-release with the Ninja on PATH, at most eight jobs ({live}): {mac!r}")
     linux = freeze.layout("linux", live=False)
     expect(linux.executable == "build/app-release-tests/src/app/better_pull_review"
            and "-DBUILD_TESTING=ON" in linux.configure
-           and any(option.endswith("/scripts/jobserver_ninja.py") for option in linux.configure),
+           and linux.build_options == ("--parallel", "8"),
            f"the Linux fixture launcher needs the native executable in the tests-on tree: {linux!r}")
     expect(freeze.layout("win32", live=True).build != freeze.layout("win32", live=False).build,
            "a Windows live tree and a tests-on tree are apart")

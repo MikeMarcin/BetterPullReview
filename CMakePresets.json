@@ -49,8 +49,8 @@
         "BPR_BUILD_QT": "ON",
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_MAKE_PROGRAM": {
-          "type": "FILEPATH",
-          "value": "${sourceDir}/scripts/jobserver_ninja.py"
+          "type": "STRING",
+          "value": "ninja"
         }
       }
     },
