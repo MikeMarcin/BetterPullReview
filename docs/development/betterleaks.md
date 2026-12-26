@@ -61,8 +61,7 @@ History keeps findings for an old loopback review URL in
 `docs/issues/_checkpoints/BPR-1576/handoff.json`. It is one retired session
 credential in two historical blobs, and it has no exception, so a history scan
 returns 1. The [remediation record](betterleaks-history-remediation.md) documents
-its retirement and a separately verified clean-history candidate. That candidate
-is in the ignored `.cache/betterleaks/`, so do not delete the folder as old cache.
+its retirement and a past history-cleanup rehearsal, whose files no longer exist.
 
 The separate [GitHub hosted-content audit](../security/github-content-audit-2026-10-19.md)
 covers release assets and hosted metadata. It does not clear publication.

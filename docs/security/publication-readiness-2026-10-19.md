@@ -237,18 +237,6 @@ v0.3.0 evidence from historical unsigned and unpublished candidates.
 
 ## Local commands
 
-From this checkout or the main checkout:
-
-```sh
-python3 scripts/betterleaks.py setup
-python3 scripts/betterleaks.py staged
-python3 scripts/betterleaks.py tracked
-python3 scripts/betterleaks.py history
-python3 scripts/betterleaks.py hook-status
-```
-
-Only `setup` downloads anything. Scans and commits do not fetch repositories,
-download dependencies or validate credentials. See the
-[tooling guide](../development/betterleaks.md) for opt-in installation/removal,
-recovery and the explicit local integration-test command. The active managed
-hooks preserve other hooks and repository/worktree configuration boundaries.
+The `scripts/betterleaks.py` wrapper used for this assessment has been replaced
+by the shared `secret-scan` skill. The [tooling guide](../development/betterleaks.md)
+has the current setup, scan and hook commands.
