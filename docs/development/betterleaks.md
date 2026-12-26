@@ -60,11 +60,11 @@ means findings, **2** means an unavailable/incompatible dependency,
 configuration conflict or incomplete scan. Interrupted scans return 130. A file
 the scanner cannot read, such as a damaged archive, is named and makes the scan
 incomplete; findings from the rest of the scan are still reported. History scans
-read archives as raw bytes and do not open them, so a secret inside an archive
-that was later deleted is not found. Errors are never converted into a clean
-result. Findings retain file, line, rule and history commit; values are reported
-as `REDACTED`. Commit messages, authors, source lines, captures and match
-context are omitted. Child error text is withheld because errors can contain
+also open every archive version found in history, including deleted ones, and
+report the commit that added it. Errors are never converted into a clean result.
+Findings retain file, line, rule and history commit; values are reported as
+`REDACTED`. Commit messages, authors, source lines, captures and match context
+are omitted. Child error text is withheld because errors can contain
 credentials.
 
 Scans and hooks contain no dependency installation, repository fetch or

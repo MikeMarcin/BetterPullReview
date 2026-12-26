@@ -25,6 +25,8 @@ import zipfile
 SUPPORT = Path(__file__).resolve().with_suffix("")
 CACHE = ".cache/betterleaks"
 LEAK_EXIT = 10
+# File names the pinned scanner opens as archives. Matching a few more is harmless.
+ARCHIVE_NAME = re.compile(rb"\.(?:7z|br|bz2|gz|lz|lz4|mz|rar|s2|sz|tar|tgz|xz|zip|zst|zz)(?:\.[^/]*)?$", re.I)
 PATH_PREFIX = "__BPR_PATH_PREFIX__"
 # Do not serialize Match, Line, Secret, captures, messages or author metadata.
 REPORT = ('{{range .}}{{dict "file" .File "rule" .RuleID "line" .StartLine '
@@ -279,6 +281,29 @@ def history_view(repo, destination):
     return bool(updates)
 
 
+def history_archives(view, destination):
+    """Copy every archive-named file version out of history, once each.
+
+    The history scan reads diffs as text, so it never opens an archive. Returns
+    the commit that added each numbered copy.
+    """
+    listing = git(view, "log", "--all", "--full-history", "--root", "-m", "--raw",
+                  "--no-renames", "--no-abbrev", "-z", "--format=%H").stdout
+    commits, commit, fields = {}, "", iter(listing.split(b"\0"))
+    for field in fields:
+        field = field.lstrip(b"\n")
+        if field.startswith(b":"):
+            _, file_mode, _, oid, _ = field.split()
+            name = next(fields)
+            if file_mode.startswith(b"100") and ARCHIVE_NAME.search(name):
+                commits[oid, name] = commit  # Newest first, so the oldest commit stays.
+        elif field:
+            commit = field.decode("ascii")
+    copy_index(view, [(None, oid, str(number).encode() + b"/" + name)
+                      for number, (oid, name) in enumerate(commits)], destination)
+    return list(commits.values())
+
+
 def unread_inputs(stderr):
     """Return inputs the scanner skipped; None marks one it did not name.
 
@@ -342,21 +367,41 @@ def scan(repo, mode):
                     print(f"Coverage: {missing} tracked paths absent on disk (deleted or sparse); use staged/history for stored blobs.")
             print(f"BetterLeaks {mode}: {len(entries)} selected tracked files.")
             command = ["dir", "input"]
-        args = [str(binary), *command, "--config", str(scratch / "config.toml"),
-                "--gitleaks-ignore-path", str(scratch / "empty.ignore"),
-                "--ignore-gitleaks-allow", "--validation=false", "--redact=100",
-                "--max-decode-depth=5", "--max-archive-depth=8", "--max-target-megabytes=0",
-                "--report-format=template", "--report-template", str(scratch / "report.tmpl"),
-                "--report-path=-", "--exit-code=" + str(LEAK_EXIT),
-                "--no-banner", "--no-color", "--log-level=warn"]
-        result = run(args, cwd=scratch, env=environment(scratch), allowed=(0, 1, LEAK_EXIT))
-        if result.returncode not in (0, LEAK_EXIT):
-            raise ToolError("BetterLeaks could not complete the scan. Raw diagnostics withheld. "
-                            "Check local Git objects and file permissions, then verify the installation with setup.")
-        unread = unread_inputs(result.stderr)
-        findings = [json.loads(line) for line in result.stdout.splitlines()]
-        if bool(findings) != (result.returncode == LEAK_EXIT):
-            raise ToolError("BetterLeaks returned an inconsistent report; no pass recorded. " + RECOVERY)
+        options = ["--config", str(scratch / "config.toml"),
+                   "--gitleaks-ignore-path", str(scratch / "empty.ignore"),
+                   "--ignore-gitleaks-allow", "--validation=false", "--redact=100",
+                   "--max-decode-depth=5", "--max-archive-depth=8", "--max-target-megabytes=0",
+                   "--report-format=template", "--report-template", str(scratch / "report.tmpl"),
+                   "--report-path=-", "--exit-code=" + str(LEAK_EXIT),
+                   "--no-banner", "--no-color", "--log-level=warn"]
+        commands, commits = [command], []
+        if mode == "history":
+            commits = history_archives(source, scratch / "archives")
+            if commits:
+                print(f"Coverage: {len(commits)} archive versions in history are opened.")
+                commands.append(["dir", "archives"])
+
+        def original(name):
+            _, number, path = Path(name).as_posix().split("/", 2)
+            return path, commits[int(number)]
+
+        findings, unread = [], []
+        for command in commands:
+            result = run([str(binary), *command, *options], cwd=scratch, env=environment(scratch), allowed=(0, 1, LEAK_EXIT))
+            if result.returncode not in (0, LEAK_EXIT):
+                raise ToolError("BetterLeaks could not complete the scan. Raw diagnostics withheld. "
+                                "Check local Git objects and file permissions, then verify the installation with setup.")
+            skipped = unread_inputs(result.stderr)
+            found = [json.loads(line) for line in result.stdout.splitlines()]
+            if bool(found) != (result.returncode == LEAK_EXIT):
+                raise ToolError("BetterLeaks returned an inconsistent report; no pass recorded. " + RECOVERY)
+            if command == ["dir", "archives"]:
+                for finding in found:
+                    finding["file"], finding["commit"] = original(finding["file"])
+                found = [finding for finding in found if finding not in findings]
+                skipped = [name and original(name)[0] for name in skipped]
+            findings += found
+            unread += skipped
         for finding in sorted(findings, key=lambda f: (f["file"], f["line"], f["rule"], f["commit"])):
             path = finding["file"]
             prefix = "input/files/"

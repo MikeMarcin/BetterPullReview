@@ -397,6 +397,35 @@ def unread_inputs(parent):
     for mode in ("staged", "tracked"):
         require(b"finding.txt" in r.scan(mode, 2).stdout, "Incomplete scan withheld its findings")
 
+
+def deleted_archives(parent):
+    """History scans open archives that no longer exist in the checkout."""
+    r = Repository(parent)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.writestr("inner.txt", CANARY + "\n")
+
+    def add_then_delete(name, content):
+        (r.path / name).write_bytes(content)
+        r.git("add", ".")
+        r.git("commit", "--quiet", "-m", "add")
+        added = r.git("rev-parse", "HEAD").stdout.strip()
+        r.git("rm", "--quiet", name)
+        r.git("commit", "--quiet", "-m", "delete")
+        return added
+
+    # The same bytes under a name that is not an archive must not hide the zip.
+    add_then_delete("same bytes.bin", archive.getvalue())
+    r.scan("history")
+    added = add_then_delete("old \u00e9.zip", archive.getvalue())
+    output = r.scan("history", 1).stdout
+    require(b"old \\u00e9.zip" in output and added in output, "Deleted archive or its commit was not reported")
+    require(b"archives/" not in output, "Report shows a scratch path")
+    add_then_delete("damaged.zip", archive.getvalue()[:-30])
+    output = r.scan("history", 2).stdout
+    require(b"damaged.zip" in output and b"old \\u00e9.zip" in output, "Damaged archive in history was not reported")
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS"):
         print("This scanner course is local-only; it must not run in GitHub Actions.")
@@ -419,7 +448,7 @@ def main():
     tool.verify_binary(ROOT)
     courses = (staged_and_commits, initial_and_paths, suppressions_and_refs,
                missing_and_conflicts, linked_worktree, fixture_exceptions,
-               missing_objects_and_index, unread_inputs, setup_checksum_refusal, review_session_urls)
+               missing_objects_and_index, unread_inputs, deleted_archives, setup_checksum_refusal, review_session_urls)
     for course in courses:
         with tempfile.TemporaryDirectory(prefix="bpr-betterleaks-course-") as directory:
             course(Path(directory).resolve())
