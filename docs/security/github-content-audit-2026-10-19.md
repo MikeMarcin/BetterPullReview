@@ -50,6 +50,7 @@ actual response-header rate-limit checks. No new Actions run was started.
 Downloaded inputs and unpacked bytes stayed in the ignored, owner-private
 `.cache/betterleaks/github-audit-20261019/` directory. Input copies can contain
 unreviewed content; they are not reports and must not be committed or uploaded.
+On 2026-12-25 that directory was absent from the main checkout.
 
 GitHub's repository API supplied a `temp_clone_token`. The scanner detected it
 in the private acquisition input. It is an API-generated temporary access
@@ -161,9 +162,9 @@ The only previously established BPR credential is the retired local review
 token retained in two historical Git blobs. Its live risk was resolved by
 session retirement; original history intentionally still fails the local
 scanner. The separate cleanup rehearsal has not been applied to shared refs
-or GitHub. If byte removal is chosen, regenerate the rehearsal after a
-coordinated freeze and reconcile signed release provenance before any
-explicitly authorized push.
+or GitHub, and its files no longer exist. If byte removal is chosen, build and
+verify a new candidate after a coordinated freeze and reconcile signed release
+provenance before any explicitly authorized push.
 
 [GitHub's removal guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)
 limits Support assistance to sensitive exposure whose risk cannot be mitigated

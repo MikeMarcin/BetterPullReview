@@ -50,7 +50,7 @@ the retired value found. It records its own remaining coverage limits.
 ## Prevention and local verification
 
 The managed pre-commit hook remains enabled in the integration checkout.
-The local policy now has a dedicated `bpr-review-session-url` rule, and the
+The local policy now has a dedicated `local-review-session-url` rule, and the
 agent guide prohibits authenticated URLs in tracked handoffs. Record session
 IDs, external state directories and lifecycle status instead.
 
@@ -62,10 +62,14 @@ session metadata. The existing courses still check partial staging,
 `commit -a`, dependency/hook conflicts and all 35 narrow exception groups.
 Current tracked files pass. Nothing was added to CI or normal test discovery.
 
-## Optional history-cleanup candidate
+## History-cleanup rehearsal
+
+The rehearsal files no longer exist: on 2026-12-25 their directory was absent
+from the main checkout. This section records what was done and verified. To
+consider a rewrite, build and verify a new candidate.
 
 The ignored, owner-private directory
-`.cache/betterleaks/remediation-20261019/` contains the local rehearsal:
+`.cache/betterleaks/remediation-20261019/` contained:
 
 - `candidate.git`: independent bare repository, with no remote or alternates.
 - `source-refs.txt` and `candidate-refs.txt`: captured and rewritten ref maps.
@@ -84,10 +88,10 @@ wheel:  2cd04929b9024e83e65db571cbe36aec65ead0cb5f9ec5abe42158654af5ad83
 module: 67447413e273fc76809289111748870b6f6072f08b17efe94863a92d810b7d94
 ```
 
-The callback replaces the authenticated URL with
+The callback replaced the authenticated URL with
 `retired-session-url-removed` only in the two exact original blobs above. It
-requires exactly one replacement per matching blob. No file, rule or history
-range is excluded from scanning. The rewrite used `--sensitive-data-removal`,
+required exactly one replacement per matching blob. No file, rule or history
+range was excluded from scanning. The rewrite used `--sensitive-data-removal`,
 `--no-fetch`, preserved commit messages/encoding, and disabled pruning of
 empty and degenerate commits. It ran with networking denied.
 
@@ -95,27 +99,26 @@ The rehearsal preserved all **258 captured refs**, including local tracking
 refs and tooling snapshots. git-filter-repo's normalization of tracking refs
 was reconciled against that inventory; an older divergent tracking tip was
 restored unchanged. These local tooling refs are not a proposed publication
-set. Never mirror-push this rehearsal to GitHub.
+set. Never mirror-push such a rehearsal to GitHub.
 
-The rewrite changes **623 commit IDs and 25 refs**, including the `v0.3.0`
-tag. The first changed commit is
-`6c4e60cf3dafcc20f1eac903645b394964955c18`. The tag's source tree is unchanged,
-but its identity and commit ancestry change. Published provenance and
+The rewrite changed **623 commit IDs and 25 refs**, including the `v0.3.0`
+tag. The first changed commit was
+`6c4e60cf3dafcc20f1eac903645b394964955c18`. The tag's source tree was unchanged,
+but its identity and commit ancestry changed. Published provenance and
 references to old commit IDs need an explicit migration plan if a rewrite is
 chosen; this rehearsal did not edit release assets or their signatures.
 
-Verification checks the rewritten commits' messages, authors, timestamps and
-parent topology, restricts content changes to the two exact URL replacements,
-compares every release tag tree, checks object integrity, searches every
-stored candidate object for the retired value, and runs the pinned scanner
-across candidate history. The candidate has no remaining match for the
-retired value and its history scan exits 0.
+Verification checked the rewritten commits' messages, authors, timestamps and
+parent topology, restricted content changes to the two exact URL replacements,
+compared every release tag tree, checked object integrity, searched every
+stored candidate object for the retired value, and ran the pinned scanner
+across candidate history. The candidate had no remaining match for the
+retired value and its history scan exited 0.
 
-This is a frozen rehearsal from the ref inventory, including integration
-commit `abc56fc96a986c03f417a83bdd6a867e1e7fe150`. Other work continues in the
-shared repository. The candidate does not incorporate later work, including
-this remediation follow-up. Regenerate and reverify after a coordinated
-freeze before considering any remote update. There were 41 local worktrees
+The rehearsal was frozen from the ref inventory, including integration
+commit `abc56fc96a986c03f417a83bdd6a867e1e7fe150`, and did not incorporate later
+work. Build and verify a new candidate after a coordinated freeze before
+considering any remote update. There were 41 local worktrees
 at investigation time; none was reset or rewritten.
 
 ## GitHub Support and publication
@@ -131,7 +134,7 @@ Support can address retained PR references, cached views and server garbage
 collection. A request should include `MikeMarcin/BetterPullReview`, the
 reason rotation cannot mitigate the risk, the newly verified number of
 affected PRs, the final first-changed commits and any orphaned LFS report.
-Never include the credential itself. The current rehearsal has zero known
+Never include the credential itself. The rehearsal had zero known
 affected PRs; the tool reported LFS was not in use. Recheck these facts at
 execution time.
 

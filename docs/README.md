@@ -38,7 +38,7 @@ start. This index lists the rest of the documentation, grouped by who it is for.
 | [Build and test](development/build-and-test.md) | Prerequisites, first build, presets, tests and coding checks |
 | [Build and test reference](development/build-and-test-reference.md) | Dependency boundaries, test-harness rules, courses, fuzzing and per-RFC checks |
 | [Coding standard](../_coding-standard/STANDARD.md) | First-party C++ style and rules |
-| [Local secret scanning](development/betterleaks.md) | Optional BetterLeaks pre-commit scanning |
+| [Local secret scanning](development/betterleaks.md) | Optional pre-commit, tracked and history scanning |
 | [Remote stations](development/remote-stations.md) | Setting up other machines for platform-specific work |
 | [Tour terminal development](development/tour-cli.md) | Building and testing the `bpr` executable |
 | [Fixture catalog](verification/fixture-catalog.md) | Recorded and constructed test fixtures |

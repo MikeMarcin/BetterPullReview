@@ -170,6 +170,19 @@
       "source": "agentskills"
     },
     {
+      "commit": "6226948b10f5b224cd0752ffaf6a6996a7fe091d",
+      "git_object_format": "sha1",
+      "id": "secret-scan",
+      "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+      "path": "skills/secret-scan",
+      "payload_digest": "sha256:eb4e408b6507b8e504d7766b99547c8fa36ef42d14459b045d7d17ad5b730426",
+      "repository": "https://github.com/MikeMarcin/AgentSkills.git",
+      "selector": {
+        "ref": "refs/heads/main"
+      },
+      "source": "agentskills"
+    },
+    {
       "commit": "88bd643fc431999c29df599100e3306124154e72",
       "git_object_format": "sha1",
       "id": "sprite-sheet-animation-updater",
@@ -211,5 +224,5 @@
   ],
   "resolver": "mask-lock-v1",
   "schema_version": 1,
-  "selection_digest": "sha256:bb74eadb8f8a6b2864ddd02cb1e4a9341256cdd871feb62932b247e0a6b2d7ed"
+  "selection_digest": "sha256:50729306722bb0475fdf31720fa3d5f82e4efc8a74c2a3cd5ea9375294298d5a"
 }
