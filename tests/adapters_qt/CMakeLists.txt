@@ -144,7 +144,11 @@ set_tests_properties(
     PROPERTIES
         ENVIRONMENT
             "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=1.0;BPR_EXPECTED_QT_SCALE=1.0;BPR_QT_MIN_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-minimum-100.png;BPR_QT_MIN_LOWER_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-minimum-lower-100.png;BPR_QT_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-100.png"
-        TIMEOUT 120
+        # [[BPR-2707]]. Windows Debug (builds 190 to 193) needs about 112 to
+        # 120 s for this course, and scales 125 and 200 were cut off at 120 s.
+        # Under the standing Debug timing policy a bounded Debug-only watchdog
+        # lets it finish; every other configuration keeps 120 s.
+        TIMEOUT "$<IF:$<CONFIG:Debug>,600,120>"
 )
 
 bpr_add_network_isolated_test(
@@ -279,7 +283,8 @@ set_tests_properties(
     PROPERTIES
         ENVIRONMENT
             "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=1.25;BPR_EXPECTED_QT_SCALE=1.25;BPR_QT_MIN_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-minimum-125.png;BPR_QT_MIN_LOWER_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-minimum-lower-125.png;BPR_QT_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-125.png"
-        TIMEOUT 120
+        # [[BPR-2707]]. A Debug-only watchdog, as for scale 100 above.
+        TIMEOUT "$<IF:$<CONFIG:Debug>,600,120>"
 )
 
 bpr_add_network_isolated_test(
@@ -291,7 +296,8 @@ set_tests_properties(
     PROPERTIES
         ENVIRONMENT
             "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=2.0;BPR_EXPECTED_QT_SCALE=2.0;BPR_QT_MIN_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-minimum-200.png;BPR_QT_MIN_LOWER_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-minimum-lower-200.png;BPR_QT_RENDER_PATH=${CMAKE_CURRENT_BINARY_DIR}/composed-github-200.png"
-        TIMEOUT 120
+        # [[BPR-2707]]. A Debug-only watchdog, as for scale 100 above.
+        TIMEOUT "$<IF:$<CONFIG:Debug>,600,120>"
 )
 
 bpr_add_executable(
@@ -1736,7 +1742,11 @@ bpr_add_network_isolated_test(
 set_tests_properties(qt_workbench_conversation_reveal PROPERTIES
     ENVIRONMENT "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=1.0;BPR_EXPECTED_QT_SCALE=1.0"
     PASS_REGULAR_EXPRESSION "workbench-conversation-reveal:pass"
-    TIMEOUT 60
+    # [[BPR-2707]]. Windows Debug (builds 190 and 193) reached 60 s; alone,
+    # build 193 finished every check in 58.5 to 59.8 s. Under the standing
+    # Debug timing policy a bounded Debug-only watchdog lets them finish;
+    # every other configuration keeps 60 s.
+    TIMEOUT "$<IF:$<CONFIG:Debug>,600,60>"
 )
 
 # [[BPR-1212]]. Return and Shift+Return in the code: the status-line
@@ -3116,7 +3126,12 @@ foreach(bpr_drawer_fit_scale IN ITEMS 100 125 200)
             ENVIRONMENT
                 "${bpr_qt_github_common_environment};QT_SCALE_FACTOR=${bpr_drawer_fit_whole}.${bpr_drawer_fit_fraction}"
             PASS_REGULAR_EXPRESSION "drawer-surfaces-fit:pass"
-            TIMEOUT 300
+            # [[BPR-2705]]. Windows Debug (builds 183 to 192) reached 300 s,
+            # solo included; unbounded, every section finished and each scale
+            # passed, in about 460 s alone. Under the standing Debug timing
+            # policy a bounded Debug-only watchdog lets the sweep finish; every
+            # other configuration keeps 300 s.
+            TIMEOUT "$<IF:$<CONFIG:Debug>,1200,300>"
     )
 endforeach()
 

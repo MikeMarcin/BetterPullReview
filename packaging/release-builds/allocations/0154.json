@@ -1,0 +1,93 @@
+{
+  "configuration": {
+    "previousWindows": null,
+    "producers": {
+      "macos-universal": {
+        "architectures": [
+          "arm64",
+          "x86_64"
+        ],
+        "buildType": "Release",
+        "options": {
+          "BPR_BUILD_AGENT_INTEGRATIONS": "ON",
+          "BPR_BUILD_DESIGNATED_LIVE_MACOS_CAPSULE": "OFF",
+          "BPR_BUILD_FUZZERS": "OFF",
+          "BPR_BUILD_LOCAL_AUTOMATION": "ON",
+          "BPR_BUILD_QT": "ON",
+          "BPR_BUILD_SYNTAX_EVALUATION": "OFF",
+          "BPR_BUILD_TOUR_CLI": "ON",
+          "BPR_CORE_SHA256_PORTABLE": "OFF",
+          "BPR_DEPENDENCY_OFFLINE": "OFF",
+          "BPR_DISTRIBUTION_BUILD": "ON",
+          "BPR_ENABLE_CODING_TARGETS": "OFF",
+          "BPR_EXTERNAL_QT_RESOURCES": "OFF",
+          "BPR_QT_PROVIDER": "ON",
+          "BPR_USE_MIMALLOC": "ON",
+          "BUILD_TESTING": "OFF"
+        },
+        "platform": "Darwin",
+        "preset": "macos-release",
+        "settings": {
+          "CMAKE_BPR_RELEASE_COMPILER_SHA256": "b8763cf250e607a778bb4603cecb5b90338814d0a3dfcba0d57b1de242f610e9",
+          "CMAKE_BPR_RELEASE_SDK_VERSION": "26.5",
+          "CMAKE_CXX_COMPILER_TARGET": "",
+          "CMAKE_CXX_FLAGS": "",
+          "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+          "CMAKE_C_FLAGS": "",
+          "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+          "CMAKE_EXE_LINKER_FLAGS": "",
+          "CMAKE_EXE_LINKER_FLAGS_RELEASE": "",
+          "CMAKE_GENERATOR": "Ninja",
+          "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "",
+          "CMAKE_MSVC_RUNTIME_LIBRARY": "",
+          "CMAKE_OSX_DEPLOYMENT_TARGET": "14.4",
+          "CMAKE_OSX_SYSROOT": "",
+          "CMAKE_POSITION_INDEPENDENT_CODE": "",
+          "CMAKE_SHARED_LINKER_FLAGS": "",
+          "CMAKE_SHARED_LINKER_FLAGS_RELEASE": ""
+        },
+        "toolchain": {
+          "cmake": "4.4.4",
+          "compilerId": "AppleClang",
+          "compilerVersion": "21.0.0.21000101",
+          "qtVersion": "6.12.1"
+        }
+      }
+    },
+    "schema": "bpr.release-inputs.v1"
+  },
+  "configurationDigest": "bdf64cdf4b431848ecb7e476d31c8bcba9b4aac4fafd7c2369ca66a0361927b9",
+  "inputDigest": "771a4c30895b53489d09033539cecb6b6da483bc92c02d814e840d29e5f7ddaf",
+  "native": {
+    "assetVersion": "0.6.0-build.154",
+    "debianVersion": "0.6.0+build.154",
+    "displayVersion": "0.6.0 (build 154)",
+    "macBundleVersion": "154",
+    "msiProductCode": "{0754A850-9BEC-5F00-8AF3-98EE84DC09C6}",
+    "msiProductVersion": "0.6.154",
+    "releaseTag": "v0.6.0-build.154",
+    "windowsImageVersion": "0.6.0.154"
+  },
+  "number": 154,
+  "product": "BetterPullReview",
+  "schema": "bpr.release-allocation.v1",
+  "sourceBase": "538cbec12e41a8ab73aff9da95f53dbb4da1087e",
+  "sourceInputs": {
+    "CMakePresets.json": "39432d01927161164f39f48d47c77d3a70b54ac0f33df590856950a0b21b3624",
+    "packaging/dependencies.json": "3f8d54acb0a6c28be54d757f9491d5acebe4e3e4350642c050a43a8882101a39",
+    "packaging/release-builds/windows-upgrade-floor.json": "e70b1807c1309d8047f9c74c0cd2040b0bbea084df0429cc038dc346b043f765"
+  },
+  "sourceTree": "4205868b91cf32802ea9d65edfdf52f80aebeb4f",
+  "version": "0.6.0",
+  "windowsUpgradeFloor": {
+    "installerName": "BetterPullReview-0.5.5-build.151-windows-x64.msi",
+    "installerSHA256": "e993051125aa1b9ecc21607e1313e21f00de8ccf4b9b656a3ae08c17f531b1d7",
+    "marketingVersion": "0.5.5",
+    "msiProductVersion": "0.5.151",
+    "product": "BetterPullReview",
+    "releaseId": 472328725,
+    "releaseTag": "0.5.5",
+    "schema": "bpr.windows-upgrade-floor.v1",
+    "sourceCommit": "19acbfd0cb028cc6494214f7b01b76c60409d54b"
+  }
+}

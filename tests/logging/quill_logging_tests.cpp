@@ -305,34 +305,43 @@ namespace {
 		std::print(stderr, "sink-retirement:pass known_drops=1 unknown_drops=1 residual_events=0 residual_bytes=0 real_backend=1\n");
 	}
 
+	/// Stops Quill's backend, which first writes what is queued, so nothing
+	/// leaves a producer's queue until `restart` or the end of the scope.
+	class held_backend final
+	{
+	public:
+		held_backend() { quill::Backend::stop(); }
+		held_backend(const held_backend&)                    = delete;
+		auto operator=(const held_backend&) -> held_backend& = delete;
+		~held_backend() noexcept
+		{
+			if (Held) {
+				try {
+					quill::Backend::start();
+				} catch (...) {
+					std::terminate();
+				}
+			}
+		}
+		void restart()
+		{
+			quill::Backend::start();
+			Held = false;
+		}
+
+	private:
+		bool Held = true;
+	};
+
 	void physical_priority_reserve(const std::filesystem::path& aRoot)
 	{
 		using namespace bpr;
 		using status = application::diagnostic_log_status;
 		adapters::logging::quill_log log{ aRoot };
 		expect(log.status() == status::available, "sole priority-reserve logger pair is open");
-		struct restart_guard
-		{
-			bool Paused = true;
-			void restart()
-			{
-				quill::Backend::start();
-				Paused = false;
-			}
-			~restart_guard() noexcept
-			{
-				if (Paused) {
-					try {
-						quill::Backend::start();
-					} catch (...) {
-						std::terminate();
-					}
-				}
-			}
-		} restart;
-		quill::Backend::stop();
-		std::size_t normal = 0U, priority = 0U;
-		bool        normalRefused = false;
+		held_backend backend;
+		std::size_t  normal = 0U, priority = 0U;
+		bool         normalRefused = false;
 		for (std::size_t index = 0U; index < 4096U; ++index) {
 			const auto result = log.record({ .Request = 10000U + index });
 			if (result == status::available) {
@@ -351,7 +360,7 @@ namespace {
 		// only61bytes. This one extra priority enqueue MUST fail upstream,
 		// exercising the production charge rollback without a retry or wait.
 		const auto overflow = log.record({ .Outcome = application::diagnostic_outcome::failed, .Request = 30000U });
-		restart.restart();
+		backend.restart();
 		log.close();
 		const auto records           = tests::diagnostic_json_records(tests::read_diagnostic_logs(aRoot));
 		const auto priorityPersisted = std::ranges::count_if(records, [](const auto& aRecord) { return aRecord.value("severity").toString() == "error"; });
@@ -388,28 +397,9 @@ namespace {
 		}
 		adapters::logging::quill_log log{ aRoot };
 		expect(log.status() == application::diagnostic_log_status::available, "sole burst logger is open");
-		const auto generation = log.context_generation();
-		struct restart_guard
-		{
-			bool Paused = true;
-			void restart()
-			{
-				quill::Backend::start();
-				Paused = false;
-			}
-			~restart_guard() noexcept
-			{
-				if (Paused) {
-					try {
-						quill::Backend::start();
-					} catch (...) {
-						std::terminate();
-					}
-				}
-			}
-		} restart;
-		quill::Backend::stop();
-		std::size_t admitted = 0U, dropped = 0U, other = 0U;
+		const auto   generation = log.context_generation();
+		held_backend backend;
+		std::size_t  admitted = 0U, dropped = 0U, other = 0U;
 		for (std::size_t index = 0U; index < burstCount; ++index) {
 			const auto status = log.record(events[index % events.size()]);
 			if (status == application::diagnostic_log_status::available) {
@@ -420,7 +410,7 @@ namespace {
 				++other;
 			}
 		}
-		restart.restart();
+		backend.restart();
 		const auto state = log.capture_state();
 		log.close();
 		const auto  bytes                = tests::read_diagnostic_logs(aRoot);
@@ -679,8 +669,16 @@ namespace {
 		constexpr std::uint64_t      maximumBytes = 50U * 1024U * 1024U;
 		adapters::logging::quill_log log{ aRoot, { }, { .Privacy = application::diagnostic_privacy::include_locally } };
 		std::atomic<std::uint64_t>   dropped{ 0U };
+		std::atomic<std::size_t>     refusedWriters{ 0U };
 		std::barrier                 ready{ 8 };
-		std::vector<std::jthread>    writers;
+		// [[BPR-2706]]. Whether a running backend falls behind these writers is
+		// up to the scheduler: with producers taking turns, a loaded Mac
+		// admitted all 80000 records. So each writer's last records, one
+		// more than its whole 64 KiB queue holds, meet a held backend.
+		const std::size_t heldRecords = 64U * 1024U / adapters::logging::detail::queued_record_frame_bytes() + 1U;
+		expect(heldRecords < 10000U, "most of the pressure meets the running backend");
+		std::barrier              held{ 9 };
+		std::vector<std::jthread> writers;
 		writers.reserve(8U);
 		const auto started = clock::now();
 		for (std::size_t writer = 0U; writer < 8U; ++writer) {
@@ -690,14 +688,31 @@ namespace {
 				event.Summary.State = application::diagnostic_summary_state::sanitized;
 				event.Summary.Size  = static_cast<std::uint16_t>(event.Summary.Text.size());
 				ready.arrive_and_wait();
-				for (std::size_t index = 0U; index < 10000U; ++index) {
-					if (log.record(event) == status::dropped) {
-						++dropped;
+				const auto press = [&](const std::size_t aRecords) {
+					std::uint64_t refused = 0U;
+					for (std::size_t index = 0U; index < aRecords; ++index) {
+						if (log.record(event) == status::dropped) {
+							++refused;
+						}
 					}
+					dropped += refused;
+					return refused;
+				};
+				press(10000U - heldRecords);
+				held.arrive_and_wait();
+				held.arrive_and_wait();
+				if (press(heldRecords) != 0U) {
+					++refusedWriters;
 				}
 			});
 		}
+		held.arrive_and_wait();
+		const auto   runningDropped = dropped.load();
+		held_backend backend;
+		held.arrive_and_wait();
 		writers.clear();
+		backend.restart();
+		expect(refusedWriters == 8U, "every writer that outruns a held backend loses a record");
 		expect(dropped != 0U, "concurrent pressure produces observed loss");
 		const auto deadline    = clock::now() + std::chrono::seconds{ 5 };
 		auto       finalStatus = status::dropped;
@@ -720,7 +735,7 @@ namespace {
 		expect(count != std::string::npos && std::from_chars(bytes.data() + count + 10U, bytes.data() + bytes.size(), reported).ec == std::errc{ }, "final record carries a numeric loss count");
 		expect(reported == dropped.load(), "every observed drop is reported exactly once after pressure subsides");
 		expect(bytes.size() <= maximumBytes, "stress preserves the configured file ceiling");
-		std::cout << "logging-stress attempts=80000 dropped=" << reported << " bytes=" << bytes.size()
+		std::cout << "logging-stress attempts=80000 dropped=" << reported << " dropped_while_running=" << runningDropped << " bytes=" << bytes.size()
 				  << " elapsed_ms=" << std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - started).count()
 				  << " close_ms=" << closeMs << '\n';
 	}

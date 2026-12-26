@@ -3958,8 +3958,12 @@ bpr_add_network_isolated_test(
     WINDOWS_UNCONTAINED
     COMMAND test_setup_destination_public_path --discuss-top
 )
+# [[BPR-2705]]. Windows Debug (builds 183 to 192) reached 90 s, solo included;
+# unbounded, every look finished and the course passed in 94 s, most of it
+# applying themes. Under the standing Debug timing policy a bounded Debug-only
+# watchdog lets it finish; every other configuration keeps 90 s.
 set_tests_properties(application_discuss_top_public_path PROPERTIES
-    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT 90
+    ENVIRONMENT "${bpr_public_path_fixture_environment}" TIMEOUT "$<IF:$<CONFIG:Debug>,600,90>"
     PASS_REGULAR_EXPRESSION "discuss-top-public-path:pass")
 # [[BPR-1355]]. overview-labels-v1 in Overview, Review, Discuss, Threads and
 # Settings: no widget, action, item model or accessibility-tree string calls a

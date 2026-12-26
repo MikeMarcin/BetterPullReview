@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2706"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "logging stress course makes its own loss",
+  "created": "2026-12-22T11:35:38.363298+00:00",
+  "base": "51a29911672f3355f8272fa91232834d2d0dc0c4"
+}

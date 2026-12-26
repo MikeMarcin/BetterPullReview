@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2707"
+  ],
+  "reserve_for": "local-main",
+  "purpose": "Windows Debug: watchdogs for the composed GitHub and conversation-reveal courses",
+  "created": "2026-12-23T08:12:03.140855+00:00",
+  "base": "51a29911672f3355f8272fa91232834d2d0dc0c4"
+}
