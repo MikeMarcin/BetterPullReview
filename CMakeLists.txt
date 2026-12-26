@@ -148,6 +148,8 @@ set(BPR_VENDOR_NAME "GameCoreTech")
 # the graph compiles goes through the shared ccache when it is enabled.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/BprCompilerCache.cmake")
 bpr_configure_compiler_cache()
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/BprDebugInfo.cmake")
+bpr_configure_debug_info()
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Hardening.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Warnings.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/BprWindowsImage.cmake")

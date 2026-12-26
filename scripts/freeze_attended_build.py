@@ -56,9 +56,8 @@ owner's launch opens it on the root's home and leaves the window to them.
 
 On Windows a freeze configures `windows-qualification-release` instead (the
 Visual Studio generator, which finds MSVC itself, built Release at `--jobs`
-projects, default four): Windows cannot run the jobserver wrapper as
-`app-release`'s make program, and that Ninja graph has no compiler outside a
-developer prompt. Its launcher puts the Qt and xdiff DLL folders on PATH, gives
+projects, default four): `app-release` is a Ninja graph, which has no compiler
+outside a developer prompt. Its launcher puts the Qt and xdiff DLL folders on PATH, gives
 a live build its own profile by moving USERPROFILE (which every Windows known
 folder follows) to the root's home, with a junction to the person's own gh
 configuration so gh still finds their sign-in, and ends a start's process tree
@@ -126,6 +125,7 @@ WINDOWS_LIVE_BUILD = "build/live"
 WINDOWS_IMAGE = "src/app/Release/better_pull_review.exe"
 # MSBuild projects at once on a Windows freeze (`--jobs`); never above eight.
 WINDOWS_JOBS = 4
+NINJA_JOBS = 8  # A build that joins the build-jobserver pool ignores it.
 # Written when a freeze creates its root, before anything is exported, so a
 # freeze that fails partway leaves a root `remove` recognizes.
 PENDING = ".frozen-attended-build.pending.json"
@@ -802,8 +802,8 @@ class Layout(NamedTuple):
 def layout(platform: str, *, live: bool, jobs: int = WINDOWS_JOBS) -> Layout:
     """The preset, build tree, image and options a freeze uses on `platform`.
 
-    macOS (and Linux) configure the Ninja `app-release` preset through the
-    jobserver wrapper. Windows cannot run a `.py` as the make program, and
+    macOS (and Linux) build the Ninja `app-release` preset at eight jobs, or in
+    the machine's build-jobserver pool where one is installed. On Windows
     `app-release` is a Ninja graph with no compiler unless a Visual Studio
     developer prompt supplied one, so a Windows freeze configures
     `windows-qualification-release`: the Visual Studio generator, which finds
@@ -821,7 +821,7 @@ def layout(platform: str, *, live: bool, jobs: int = WINDOWS_JOBS) -> Layout:
     # platform-specific profile isolation, which this fixture path never uses.
     fixture_image = f"{BUILD}/src/app/better_pull_review" if platform.startswith("linux") else EXECUTABLE
     return Layout(preset="app-release", build=LIVE_BUILD if live else BUILD, executable=LIVE_EXECUTABLE if live else fixture_image,
-                  configure=(testing, "-DCMAKE_MAKE_PROGRAM={source}/scripts/jobserver_ninja.py"), build_options=())
+                  configure=(testing,), build_options=("--parallel", str(NINJA_JOBS)))
 
 
 def windows_runtime_path(build: Path) -> list[str] | str:
@@ -1434,7 +1434,7 @@ def main() -> int:
                              "ATTENDED_PULL_REQUEST_OPENED unless another ATTENDED_ line is named)")
     frozen.add_argument("--wait", type=int, default=60, help="seconds to wait for it")
     frozen.add_argument("--jobs", type=int, default=WINDOWS_JOBS,
-                        help="Windows: MSBuild projects built at once (1 to 8); elsewhere the build jobserver decides")
+                        help="Windows: MSBuild projects built at once (1 to 8); elsewhere eight jobs, or the build-jobserver pool")
     removed = commands.add_parser("remove")
     removed.add_argument("root")
     options = parser.parse_args()

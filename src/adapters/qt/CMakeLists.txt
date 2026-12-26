@@ -280,6 +280,7 @@ target_compile_features(better_pull_review_adapter_qt PUBLIC cxx_std_23)
 
 bpr_enable_hardening(better_pull_review_adapter_qt)
 bpr_enable_warnings(better_pull_review_adapter_qt)
+bpr_attach_debug_types(better_pull_review_adapter_qt src/debug_types.cpp)
 
 # [[BPR-0653]]. The Windows title row's caption buttons: a Windows-only
 # presenter; the host that answers the platform's hit test is in src/app.
