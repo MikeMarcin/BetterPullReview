@@ -35,4 +35,4 @@ never calls GitHub, Git, SQLite, AI, the filesystem, the network or a process.
 > [!WARNING]
 > Never commit screenshots, logs, build trees, credentials, private repository
 > content or anything that carries a secret. For optional pre-commit secret
-> scanning, see the [BetterLeaks guide](docs/development/betterleaks.md).
+> scanning, see the [secret scanning guide](docs/development/betterleaks.md).

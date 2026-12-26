@@ -43,6 +43,8 @@ __pycache__/
 /.claude/skills/writing-for-agents
 /.agents/skills/cpp-architecture-rules
 /.claude/skills/cpp-architecture-rules
+/.agents/skills/secret-scan
+/.claude/skills/secret-scan
 /.claude/agents/rfc-*.md
 /.codex/agents/rfc-*.toml
 /.mask/bootstrap-retired/
@@ -59,3 +61,5 @@ __pycache__/
 /docs/images/promo/*.m4a
 /docs/images/promo/*.aiff
 /docs/images/promo/frames/
+# MASK copies for Antigravity. Checkpoints of untracked files would put them in history scans.
+/.mask/antigravity/

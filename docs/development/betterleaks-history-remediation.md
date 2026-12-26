@@ -50,7 +50,7 @@ the retired value found. It records its own remaining coverage limits.
 ## Prevention and local verification
 
 The managed pre-commit hook remains enabled in the integration checkout.
-The local policy now has a dedicated `bpr-review-session-url` rule, and the
+The local policy now has a dedicated `local-review-session-url` rule, and the
 agent guide prohibits authenticated URLs in tracked handoffs. Record session
 IDs, external state directories and lifecycle status instead.
 

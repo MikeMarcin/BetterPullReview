@@ -34,6 +34,7 @@
       "agentskills/cpp-architecture-rules",
       "agentskills/implement-rfc",
       "agentskills/pr-tour",
+      "agentskills/secret-scan",
       "agentskills/sprite-sheet-animation-updater",
       "agentskills/wizard",
       "agentskills/writing-for-agents"
@@ -87,6 +88,10 @@
       "introduced_by": [
         "bundle:agentskills/rfc"
       ],
+      "source": "agentskills"
+    },
+    {
+      "id": "secret-scan",
       "source": "agentskills"
     },
     {
