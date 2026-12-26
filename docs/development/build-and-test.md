@@ -18,7 +18,7 @@ BetterPullReview.
 Install these before configuring:
 
 - CMake 4.4.2
-- Ninja; 1.13 or newer for a `dev` build to join the
+- Ninja; 1.13 or newer to join the optional
   [build jobserver](#build-jobserver)
 - A C++23 compiler
 - Python 3.13 or newer, for configure and the verification scripts. On
@@ -211,8 +211,7 @@ application code. Linking it statically puts a copy of that code and its
 symbol tables in each executable. The tests now load one
 `build/dev/src/app/libbetter_pull_review_test_composition.dylib` per build
 tree. Keep the build tree available when you run a test. The app still
-links the composition statically. Debug symbols and the test selection
-stay intact.
+links the composition statically. The test selection stays intact.
 
 This applies to single-configuration macOS Debug builds with Qt and tests
 enabled, excluding fuzz builds. To compare with static test executables,
@@ -223,6 +222,36 @@ old executables. A focused build only replaces the targets it relinks.
 To check logical sizes on macOS, run `du -Ahd 2 build` and
 `du -Ahd 1 build/dev/tests`. Each worktree and preset still has its own
 outputs. The compiler cache limit below applies only to the cache.
+
+### Compact debug information
+
+Apple's Clang describes every type a file uses inside that file's object
+(`-fstandalone-debug`), so the same window and Qt types were repeated in
+hundreds of `dev` objects. A macOS Debug development graph now compiles with
+`-fno-standalone-debug`, which leaves out descriptions another object is
+expected to hold. Objects, static archives and compiler-cache entries shrink
+together, so the same 20 GB cache holds more builds.
+
+Breakpoints, stepping, backtraces, line numbers and local variables keep
+working. Some types can show as `<incomplete type>` in `frame variable` or an
+editor's variables panel:
+
+- Qt types outside the common ones. Each program that links the Qt adapter
+  also links one small object that describes the usual Qt base types.
+- Project types defined on the other side of the shared test composition
+  library. `p value` or `p value.member` in LLDB still reads them.
+
+For complete descriptions, use a separate tree, which takes the larger size
+and a full compile:
+
+```sh
+cmake --preset dev -B build/dev-full-debug -DBPR_FULL_DEBUG_INFO=ON
+```
+
+The switch exists only in single-configuration macOS Debug graphs outside
+fuzz and distribution builds. Every other graph compiles as before and does
+not record it. An existing tree changes over at its next configure and then
+rebuilds once.
 
 ## Shared compiler cache
 
@@ -331,33 +360,26 @@ pre-warmed shared cache with `-DBPR_DEPENDENCY_OFFLINE=ON`, or pass an explicit
 ## Build jobserver
 
 When several builds share one machine, full-width Ninja builds side by side can
-exhaust its memory. A machine-wide GNU make jobserver caps them all. Start it
-once per login on macOS or Linux:
+exhaust its memory. [build-jobserver](https://github.com/MikeMarcin/build-jobserver)
+is an optional tool for macOS and Linux that caps them all. Install it once per
+machine by its README and put `~/.local/bin` first on `PATH`; it then starts at
+login.
 
-```sh
-python3 scripts/build_jobserver.py start     # 40 tokens; --tokens N to change
-python3 scripts/build_jobserver.py status
-python3 scripts/build_jobserver.py stop
-```
+This repository neither bundles nor requires it. The `dev` preset (and
+`qualification-release`, which inherits it) sets `CMAKE_MAKE_PROGRAM` to plain
+`ninja`, which `PATH` resolves at each build:
 
-`start` is idempotent, and `stop` signals only the process its own pidfile
-names. The `dev` preset (and `qualification-release`, which inherits it) sets
-`CMAKE_MAKE_PROGRAM` to `scripts/jobserver_ninja.py`, so every
-`cmake --build --preset dev` goes through that wrapper:
+- With the tool installed, `ninja` is its wrapper. All builds on the machine
+  together run at most N jobs, and a build waits when every token is in use.
+  Joining needs Ninja 1.13 or newer. A second build of the same tree waits for
+  the first.
+- Without it, `cmake --build --preset dev` runs at the preset's `-j 8`; give any
+  other tree `--parallel 8`. Do not run two builds in one tree at once: two
+  Ninjas overwrite each other's outputs.
 
-- With the server running, the wrapper drops `-j` (Ninja ignores a jobserver
-  whenever `-j` is given) and hands Ninja the server's FIFO. All joined builds
-  together run at most N jobs; when every token is in use, a build waits for
-  one. Joining needs Ninja 1.13 or newer.
-- With no server, or a stale FIFO left by a killed one, the build runs at the
-  preset's `-j 8`. A missing server never fails or stalls a build.
-- Each build holds a lock on `.bpr-build.lock` in its build directory. A second
-  build of the same tree prints which build it waits for and runs after it;
-  builds of different trees still run side by side.
-
-A tree configured before the wrapper existed joins after one
-`cmake --preset dev`. Do not run a bare `ninja` with a larger `-j` in a shared
-tree: it bypasses the wrapper and does not join the pool.
+An older tree names `scripts/jobserver_ninja.py`, which no longer exists. Run
+`cmake --preset dev` once to repair it. A program with a short `PATH`, such as an
+IDE, can set `CMAKE_MAKE_PROGRAM` to `~/.local/share/build-jobserver/ninja`.
 
 ## Presets
 

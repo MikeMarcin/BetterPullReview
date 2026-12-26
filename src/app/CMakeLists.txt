@@ -272,7 +272,7 @@ if(BPR_BUILD_QT)
     endif()
     # [[BPR-2631]]. More than a hundred macOS Debug test drivers would
     # otherwise each carry the same code and Mach-O symbol tables. Reuse
-    # the app's compiled objects, including their full debug information.
+    # the app's compiled objects and the debug information they hold.
     if(BPR_SHARE_TEST_COMPOSITION)
         add_library(better_pull_review_test_composition SHARED $<TARGET_OBJECTS:better_pull_review_composition>)
         target_link_libraries(better_pull_review_test_composition PUBLIC better_pull_review_composition)

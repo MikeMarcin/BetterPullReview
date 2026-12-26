@@ -234,29 +234,19 @@ status, not the gate's.
 ### Build jobserver
 
 Several agents build on one Mac at once, and full-width builds side by side
-have run it out of memory. One machine-wide GNU make jobserver caps them all.
-Start it once per login; `start` is idempotent and `stop` signals only the pid
-its own pidfile names:
+have run it out of memory. [build-jobserver](https://github.com/MikeMarcin/build-jobserver)
+caps every Ninja build on the machine. It is installed once per machine, starts
+at login, and is not part of this repository. `build-jobserver status` shows it.
 
-```sh
-python3 scripts/build_jobserver.py start     # 20 tokens; --tokens N to change
-python3 scripts/build_jobserver.py status
-python3 scripts/build_jobserver.py stop
-```
-
-- Every `cmake --build --preset dev` joins it: the dev preset's
-  `CMAKE_MAKE_PROGRAM` is `scripts/jobserver_ninja.py`, which hands Ninja the
-  FIFO and drops `-j` (Ninja ignores a jobserver whenever `-j` is given). All
-  builds together then run at most N jobs; one build may use all N, and when
-  every token is in use a build waits for one.
-- With no server, or a stale FIFO from a killed one, the same build runs at
-  the preset's `-j 8`. It never fails or waits for a missing server.
-- One build per tree: the wrapper locks `.bpr-build.lock` in the build
-  directory, so a second build of the same tree prints whom it waits for and
-  runs after the first (two Ninjas in one tree corrupt its static archives).
-  Builds of different trees still run side by side on the shared tokens.
-- A tree configured before the wrapper joins after one `cmake --preset dev`.
-- Never build wider than `-j 8`, and never run `ninja` directly in a shared
-  tree with a larger `-j`: a bare `ninja` outside the wrapper does not join.
+- A build joins when `ninja` on `PATH` is its wrapper (`~/.local/bin` first).
+  The `dev` preset names plain `ninja`, so nothing else is needed. A joined
+  build ignores `-j` and waits when every token is in use.
+- Where it is not installed, the same build runs plain Ninja at the preset's
+  `-j 8`. Then never run two builds in one tree at once: two Ninjas corrupt its
+  static archives. An installed wrapper runs them one after another.
+- An older tree names the deleted `scripts/jobserver_ninja.py` and fails with
+  "no such file". Run `cmake --preset dev` once.
+- Never build wider than `-j 8`, and never call Ninja by its full path: that
+  bypasses the wrapper.
 
 Before RFC closeout, run the documentation gate and focused acceptance/public-path checks. At pack or milestone integration, normally run one integration-focused pass; full relevant tests and critical review are appropriate when scope warrants them. Application-wide builds, exhaustive matrices, hermetic replay, repeated reviews and manual approvals are not defaults. Reuse unchanged passing evidence.

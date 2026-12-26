@@ -473,6 +473,20 @@ bpr_add_network_isolated_test(
 )
 set_tests_properties(compiler_cache_contract PROPERTIES TIMEOUT 60)
 
+# Compact debug information (cmake/BprDebugInfo.cmake): which graphs get it,
+# and that this graph's compile commands carry exactly what it decided.
+bpr_add_network_isolated_test(
+    NAME debug_info_contract
+    COMMAND
+        "${CMAKE_COMMAND}"
+        "-DBPR_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DBPR_CONFIGURED_BINARY_DIR=${PROJECT_BINARY_DIR}"
+        "-DBPR_CONFIGURED_COMPACT=${BPR_COMPACT_DEBUG_INFO}"
+        "-DBPR_CONFIGURED_QT=${BPR_BUILD_QT}"
+        -P "${PROJECT_SOURCE_DIR}/tests/cmake/debug_info_tests.cmake"
+)
+set_tests_properties(debug_info_contract PROPERTIES TIMEOUT 60)
+
 # [[RFC-BPR-0137]] [[BPR-2544]]. Shared per-user CPM_SOURCE_CACHE precedence
 # and platform default contract in cmake/AitoCpm.cmake.
 bpr_add_network_isolated_test(
