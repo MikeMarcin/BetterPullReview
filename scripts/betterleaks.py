@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shlex
 import shutil
 import stat
@@ -278,6 +279,28 @@ def history_view(repo, destination):
     return bool(updates)
 
 
+def unread_inputs(stderr):
+    """Return inputs the scanner skipped; None marks one it did not name.
+
+    The pinned scanner exits 0 after skipping an unreadable file or damaged
+    archive. Its warnings are the only sign, apart from the findings summary.
+    """
+    unread = []
+    for line in stderr.splitlines():
+        if re.fullmatch(rb"\S+ WRN leaks found: \d+", line):
+            continue
+        if not re.match(rb"\S+ WRN ", line):
+            raise ToolError("BetterLeaks could not complete the scan. Raw diagnostics withheld. "
+                            "Check local Git objects and file permissions, then verify the installation with setup.")
+        match = re.search(rb' path=("(?:[^"\\]|\\.)*"|[^\s"]+)$', line)
+        try:
+            path = match[1].decode() if match else None
+            unread.append(json.loads(path) if path and path.startswith('"') else path)
+        except ValueError:
+            unread.append(None)
+    return unread
+
+
 def scan(repo, mode):
     binary = verify_binary(repo)
     with tempfile.TemporaryDirectory(prefix="bpr-betterleaks-") as scratch_name:
@@ -307,7 +330,7 @@ def scan(repo, mode):
             if submodules:
                 print(f"Coverage: {submodules} submodule entries excluded; scan those repositories separately.")
             # Ignore/config files are scanned as content beneath files/, never
-            # interpreted at the scanner's source root (v1.9.0 loads that root
+            # interpreted at the scanner's source root (v1.10.1 loads that root
             # even when --gitleaks-ignore-path points somewhere else).
             files = source / "files"
             files.mkdir(parents=True)
@@ -325,11 +348,12 @@ def scan(repo, mode):
                 "--max-decode-depth=5", "--max-archive-depth=8", "--max-target-megabytes=0",
                 "--report-format=template", "--report-template", str(scratch / "report.tmpl"),
                 "--report-path=-", "--exit-code=" + str(LEAK_EXIT),
-                "--no-banner", "--no-color", "--log-level=error"]
+                "--no-banner", "--no-color", "--log-level=warn"]
         result = run(args, cwd=scratch, env=environment(scratch), allowed=(0, 1, LEAK_EXIT))
-        if result.returncode not in (0, LEAK_EXIT) or result.stderr:
+        if result.returncode not in (0, LEAK_EXIT):
             raise ToolError("BetterLeaks could not complete the scan. Raw diagnostics withheld. "
                             "Check local Git objects and file permissions, then verify the installation with setup.")
+        unread = unread_inputs(result.stderr)
         findings = [json.loads(line) for line in result.stdout.splitlines()]
         if bool(findings) != (result.returncode == LEAK_EXIT):
             raise ToolError("BetterLeaks returned an inconsistent report; no pass recorded. " + RECOVERY)
@@ -342,8 +366,14 @@ def scan(repo, mode):
                 path = path[len(prefix):]
             print(json.dumps({"file": path, "line": finding["line"], "rule": finding["rule"],
                               "commit": finding["commit"], "secret": "REDACTED"}, ensure_ascii=True))
+        if unread:
+            prefix = "" if mode == "history" else "input/files/"
+            names = sorted({json.dumps(Path(name).as_posix().removeprefix(prefix), ensure_ascii=True)
+                            for name in unread if name})
+            print(f"Coverage: {len(unread)} inputs could not be read by the scanner; scan is incomplete (status 2)."
+                  + (" Paths: " + ", ".join(names[:20]) if names else ""))
         print(f"BetterLeaks {mode}: {len(findings)} findings.")
-        return 1 if findings else 0
+        return 2 if unread else (1 if findings else 0)
 
 
 def config(repo, *args):

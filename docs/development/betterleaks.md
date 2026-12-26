@@ -16,17 +16,17 @@ python3 scripts/betterleaks.py hook-status
 ```
 
 Only `setup` can download anything. It installs
-[BetterLeaks v1.9.0](https://github.com/betterleaks/betterleaks/releases/tag/v1.9.0),
-the latest stable release selected on 2026-10-19; it does not select a moving
+[BetterLeaks v1.10.1](https://github.com/betterleaks/betterleaks/releases/tag/v1.10.1),
+the v1 release selected on 2026-12-25; it does not select a moving
 `latest` URL. The release's
-[published checksums](https://github.com/betterleaks/betterleaks/releases/download/v1.9.0/checksums.txt)
+[published checksums](https://github.com/betterleaks/betterleaks/releases/download/v1.10.1/checksums.txt)
 were checked against the GitHub asset digests. The committed
 [release manifest](../../scripts/betterleaks/release.json) pins both archive and
 executable SHA-256 values for macOS, Linux and Windows, arm64 and x64.
 
 Setup downloads the selected archive over HTTPS, verifies its SHA-256, reads
 only the executable member, verifies that member's SHA-256 and installs under
-the ignored `.cache/betterleaks/1.9.0/<platform>/` in this checkout. It does not
+the ignored `.cache/betterleaks/1.10.1/<platform>/` in this checkout. It does not
 install packages, run an installer, edit `PATH` or change global Git settings.
 Re-running setup verifies an existing installation without downloading. A
 conflicting directory or changed executable is refused, never overwritten.
@@ -55,13 +55,17 @@ the commit even when the working copy has been cleaned. An unstaged secret
 does not block a commit of clean staged content; `tracked` finds it, and
 `commit -a` includes it in the hook's input.
 
-Exit statuses: **0** means the selected scan completed without findings,
-**1** means findings, **2** means an unavailable/incompatible dependency,
-configuration conflict or incomplete scan. Interrupted scans return 130.
-Errors are never converted into a clean result. Findings retain file, line,
-rule and history commit; values are reported as `REDACTED`. Commit messages,
-authors, source lines, captures and match context are omitted. Child error
-text is withheld because errors can contain credentials.
+Exit statuses: **0** means the selected scan completed without findings, **1**
+means findings, **2** means an unavailable/incompatible dependency,
+configuration conflict or incomplete scan. Interrupted scans return 130. A file
+the scanner cannot read, such as a damaged archive, is named and makes the scan
+incomplete; findings from the rest of the scan are still reported. History scans
+read archives as raw bytes and do not open them, so a secret inside an archive
+that was later deleted is not found. Errors are never converted into a clean
+result. Findings retain file, line, rule and history commit; values are reported
+as `REDACTED`. Commit messages, authors, source lines, captures and match
+context are omitted. Child error text is withheld because errors can contain
+credentials.
 
 Scans and hooks contain no dependency installation, repository fetch or
 credential validation path. Scanner subprocesses get a minimal environment
@@ -79,10 +83,10 @@ release's detectors and content heuristics but overrides its broad default
 path prefilter. Source, tests, documentation, lockfiles and text in otherwise
 excluded filename extensions remain eligible. This is not a directory baseline.
 
-The integration was checked against the actual v1.9.0 CLI and source,
+The integration was checked against the actual v1.10.1 CLI and source,
 including its `dir`, `git`, `version`, `--report-format=template`,
 `--ignore-gitleaks-allow` and `--validation=false` behavior. In particular,
-v1.9.0 loads a source-root ignore file **even with an explicit empty
+v1.10.1 loads a source-root ignore file **even with an explicit empty
 `--gitleaks-ignore-path`**. The wrapper therefore scans isolated snapshots or
 the temporary bare history view. Snapshot configuration/ignore files are
 ordinary content below `input/files/`, never scanner-root configuration.

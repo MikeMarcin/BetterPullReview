@@ -20,6 +20,7 @@ import sys
 import tempfile
 import tomllib
 from unittest import mock
+import zipfile
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "betterleaks.py"
@@ -234,7 +235,7 @@ def setup_checksum_refusal(parent):
             require("SHA-256 mismatch" in str(error), "Corrupt archive had wrong failure")
         else:
             raise AssertionError("Setup accepted an invalid archive")
-        require("/download/v1.9.0/" in download.call_args.args[0], "Setup did not use a pinned URL")
+        require("/download/v1.10.1/" in download.call_args.args[0], "Setup did not use a pinned URL")
     require(not destination.exists(), "Checksum failure installed a destination")
 
 
@@ -373,6 +374,29 @@ def review_session_urls(parent):
     r.scan("tracked")
 
 
+def unread_inputs(parent):
+    """A skipped input must make the scan incomplete, never clean."""
+    r = Repository(parent)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
+        package.writestr("inner.txt", CANARY + "\n")
+    (r.path / "whole.zip").write_bytes(archive.getvalue())
+    r.git("add", ".")
+    for mode in ("staged", "tracked"):
+        require(b"whole.zip" in r.scan(mode, 1).stdout, "Intact archive was not scanned")
+    (r.path / "whole.zip").unlink()
+    r.git("add", ".")
+    (r.path / "damaged \u00e9.zip").write_bytes(archive.getvalue()[:-30])
+    r.git("add", ".")
+    for mode in ("staged", "tracked"):
+        output = r.scan(mode, 2).stdout
+        require(b"incomplete" in output and b"damaged \\u00e9.zip" in output, "Skipped archive was not identified")
+    # Findings elsewhere are still reported; incomplete coverage sets the status.
+    r.write("finding.txt", CANARY + "\n")
+    r.git("add", ".")
+    for mode in ("staged", "tracked"):
+        require(b"finding.txt" in r.scan(mode, 2).stdout, "Incomplete scan withheld its findings")
+
 def main():
     if os.environ.get("GITHUB_ACTIONS"):
         print("This scanner course is local-only; it must not run in GitHub Actions.")
@@ -395,7 +419,7 @@ def main():
     tool.verify_binary(ROOT)
     courses = (staged_and_commits, initial_and_paths, suppressions_and_refs,
                missing_and_conflicts, linked_worktree, fixture_exceptions,
-               missing_objects_and_index, setup_checksum_refusal, review_session_urls)
+               missing_objects_and_index, unread_inputs, setup_checksum_refusal, review_session_urls)
     for course in courses:
         with tempfile.TemporaryDirectory(prefix="bpr-betterleaks-course-") as directory:
             course(Path(directory).resolve())
