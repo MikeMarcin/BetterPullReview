@@ -9,12 +9,19 @@ include("${CMAKE_CURRENT_LIST_DIR}/BprUtf8procProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprFmtProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprSha1dcProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprHaclSha2Provider.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/BprAwsLcSha256Provider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprRapidFuzzProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprDtlProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprXdiffProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprSyntaxHighlightingProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprReleaseArchiveProvider.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/BprCodeFontProvider.cmake")
+
+# RFC-BPR-0080 r6. AWS-LC's SHA-256 blocks are assembly. CMake refuses to enable
+# a language inside a function, so including this file enables it.
+if(NOT WIN32 AND NOT BPR_CORE_SHA256_PORTABLE)
+    enable_language(ASM)
+endif()
 
 set(BPR_QT_MINIMUM_VERSION "6.8")
 set(BPR_LIBSECRET_MINIMUM_VERSION "0.20")
@@ -122,10 +129,18 @@ function(bpr_configure_dependencies)
     bpr_require_dependency_target(BetterPullReview::Sha1dc sha1collisiondetection)
     list(APPEND records "sha1collisiondetection|PINNED_ARCHIVE|BetterPullReview::Sha1dc")
 
-    # [[BPR-1451]]. The core's SHA-256 is HACL*'s generated SHA-2.
+    # [[BPR-1451]]. HACL*'s generated SHA-2: the core's portable SHA-256 and the
+    # reference its accelerated block functions are tested against.
     bpr_acquire_hacl_sha2()
     bpr_require_dependency_target(BetterPullReview::HaclSha2 hacl-star)
     list(APPEND records "hacl-star|PINNED_ARCHIVE|BetterPullReview::HaclSha2")
+
+    # [[BPR-NNNN]]. The core's SHA-256 blocks on macOS and Linux.
+    if(NOT WIN32 AND NOT BPR_CORE_SHA256_PORTABLE)
+        bpr_acquire_awslc_sha256()
+        bpr_require_dependency_target(BetterPullReview::AwsLcSha256 aws-lc)
+        list(APPEND records "aws-lc|PINNED_ARCHIVE|BetterPullReview::AwsLcSha256")
+    endif()
 
     # [[BPR-1480]]. The diff engine scores line pairs with rapidfuzz-cpp's
     # Indel distance.

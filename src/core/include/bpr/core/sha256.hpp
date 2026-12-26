@@ -7,9 +7,10 @@
 #include <span>
 
 /// \file
-/// \brief Deterministic SHA-256 through CommonCrypto on macOS, CNG on
-/// Windows, and pinned HACL* SHA-2 elsewhere (RFC-BPR-0080 r4). Every SHA-256 the core computes, Git
-/// identities in the SHA-256 object format included, goes through here.
+/// \brief Deterministic SHA-256 through AWS-LC's assembly on macOS and Linux
+/// and CNG on Windows, with pinned HACL* SHA-2 as the portable fallback
+/// (RFC-BPR-0080 r4 and r6). Every SHA-256 the core computes, Git identities
+/// in the SHA-256 object format included, goes through here.
 namespace bpr::core {
 	/// \brief Computes the sha256 result.
 	[[nodiscard]] auto sha256(std::span<const std::uint8_t> aBytes) noexcept
@@ -18,7 +19,7 @@ namespace bpr::core {
 	/// \brief SHA-256 over bytes delivered in pieces, so a large input is
 	/// hashed chunk by chunk without being held whole.
 	/// \details Copies retain independent prefixes. Updates allocate no
-	/// first-party memory. CommonCrypto and HACL allocate nothing; CNG may
+	/// first-party memory. AWS-LC and HACL allocate nothing; CNG may
 	/// allocate at construction/copy and releases its handle at destruction.
 	/// Failure to start a native stream selects HACL. A native failure after
 	/// starting (including duplication) terminates: noexcept never hides an
@@ -48,11 +49,9 @@ namespace bpr::core {
 		std::array<std::uint8_t, 64> Block{ };
 		std::size_t                  BlockSize = 0U;
 		std::uint64_t                ByteCount = 0U;
-		// Native types stay private to their implementation. CommonCrypto's
-		// trivially copyable context travels by memcpy, never type punning.
-		std::array<std::uint8_t, 128> PlatformState{ };
-		void*                         PlatformHandle = nullptr;
-		bool                          PlatformActive = false;
+		// Native types stay private to their implementation.
+		void* PlatformHandle = nullptr;
+		bool  PlatformActive = false;
 	};
 }
 

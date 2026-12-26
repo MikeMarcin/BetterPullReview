@@ -41,6 +41,7 @@ those records.
 - [Core fmt and shared byte helpers](#core-fmt-and-shared-byte-helpers)
 - [Core sha1collisiondetection](#core-sha1collisiondetection)
 - [Core HACL* SHA-2](#core-hacl-sha-2)
+- [Core AWS-LC SHA-256](#core-aws-lc-sha-256)
 - [Core rapidfuzz-cpp line-pair similarity](#core-rapidfuzz-cpp-line-pair-similarity)
 - [Linked xdiff primary line matcher](#linked-xdiff-primary-line-matcher)
 - [Core dtl intraline ranges](#core-dtl-intraline-ranges)
@@ -96,16 +97,28 @@ changed and retained checks.
 
 ## Core SHA-256 selection
 
-Core uses CommonCrypto on macOS, CNG (`bcrypt`) on Windows 10+ and pinned
-HACL SHA-2 elsewhere. `-DBPR_CORE_SHA256_PORTABLE=ON` selects HACL on every
-platform for a reproducible portable build. This setting does not change
-persisted identities. SHA-1 always keeps collision detection.
+Core uses AWS-LC's pinned assembly on macOS and Linux and CNG (`bcrypt`) on
+Windows 10+, with pinned HACL* SHA-2 as the fallback.
+`-DBPR_CORE_SHA256_PORTABLE=ON` selects HACL* on every platform for a
+reproducible portable build. This setting does not change persisted identities.
+SHA-1 always keeps collision detection.
+
+| CPU | Function |
+|---|---|
+| Apple silicon, or ARM Linux built for the SHA-2 instructions | AWS-LC `hw` |
+| x86-64 with SHA extensions | AWS-LC `hw` |
+| Intel with AVX and no SHA extensions | AWS-LC `avx` |
+| Other x86-64 with SSSE3 | AWS-LC `ssse3` |
+| Anything else | HACL* |
+
+The x86-64 choice is made once, on first use. On Windows a whole input of 55
+bytes or less goes to HACL*, which costs less there than creating a CNG hash.
 
 All SHA-256 calls remain noexcept and streams remain independently copyable.
-CommonCrypto/HACL allocate nothing; CNG owns a hash handle, may allocate on
+AWS-LC and HACL* allocate nothing; CNG owns a hash handle, may allocate on
 construction/copy and transfers ownership on move. Updates allocate no
-first-party memory. Native initialization failure selects HACL before any
-input; a subsequent native update/finalization/duplication failure terminates
+first-party memory. CNG's initialization failure selects HACL* before any
+input; a subsequent CNG update/finalization/duplication failure terminates
 instead of returning a digest for incomplete input. Native types stay private.
 
 ## Run budgets and row timeouts
@@ -1542,8 +1555,8 @@ configuration the harness was built in and the one `ctest -C` runs. The
 
 `bench_hash_evaluation sizes RUNS SEED` is run by hand: it prints the CPU time of
 one SHA-256 at 18 input sizes, as one update and as a short header followed by
-the rest. Off Windows the harness also acquires AWS-LC's generated SHA-256
-assembly, pinned file by file, as candidate arms. The product links none of it.
+the rest. Where the core builds [AWS-LC's SHA-256 assembly](#core-aws-lc-sha-256),
+each of its block functions that the CPU can run is an arm of its own.
 
 ## C++ parser evaluation
 
@@ -3753,8 +3766,9 @@ License and provenance are under `third_party/sha1collisiondetection/`.
 ## Core HACL* SHA-2
 
 [[BPR-1451]] builds HACL*'s generated, formally verified SHA-2 C at pinned
-commit `504c2987452f87fe44bce9b9f12e19d6e051761f` for every SHA-256 the core
-computes, Git identities in the SHA-256 object format included:
+commit `504c2987452f87fe44bce9b9f12e19d6e051761f`. It is the portable backend,
+every other backend's fallback and the reference they are tested against
+([Core SHA-256 selection](#core-sha-256-selection)):
 `cmake/BprHaclSha2Provider.cmake` checks archive SHA-256, size and the MIT
 license of the generated distribution (`dist/LICENSE.txt`), honors the offline
 cache, re-extracts only `dist/` under `build/_bpr/hacl-sha2`, and compiles only
@@ -3762,13 +3776,35 @@ cache, re-extracts only `dist/` under `build/_bpr/hacl-sha2`, and compiles only
 MSVC). It is part of the Qt-free core graph and on the owner's core allow-list
 as `BetterPullReview::HaclSha2`. `bpr/core/sha256.hpp` keeps its API; its
 implementation, `src/core/src/sha256_hacl.cpp`, calls only HACL*'s block-level
-init, update, last-block and finish functions, so a stream allocates nothing,
+init, update and finish functions, so a stream allocates nothing,
 and the first-party SHA-256 is gone. Digests are byte-identical, so stored
 digests still match. `architecture_boundaries` refuses any HACL* symbol or
 header, or a first-party SHA-2 constant, outside that file. The hash
 evaluation measures this same target: its `core` arm is the product wrapper and
 its `hacl` arm the library called directly. License and provenance are under
 `third_party/hacl-star/`.
+
+## Core AWS-LC SHA-256
+
+RFC-BPR-0080 r6 builds AWS-LC v5.19.0's generated SHA-256 assembly for the core
+on macOS and Linux. `cmake/BprAwsLcSha256Provider.cmake` fetches nine files at
+the pinned commit instead of the 160 MB archive, checks each against its own
+SHA-256 on every configure, honors the offline cache, and builds the static
+`BetterPullReview::AwsLcSha256` with the block functions renamed `bpr_awslc_*`.
+It needs CMake's ASM language, which the C compiler provides and
+`cmake/BprDependencies.cmake` enables. Windows builds and
+`BPR_CORE_SHA256_PORTABLE=ON` do not acquire it. `architecture_boundaries` keeps
+its functions to `src/core/src/sha256_awslc.cpp`.
+
+`core_sha256_backend` compares every function the running CPU supports, and the
+core's one-shot and streamed digests, with HACL*. No machine here has x86 SHA
+extensions, so that function needs an emulator:
+
+```sh
+qemu-x86_64 -cpu max build/<tree>/tests/core/<test binary>
+```
+
+License and provenance are under `third_party/aws-lc/`.
 
 ## Core rapidfuzz-cpp line-pair similarity
 

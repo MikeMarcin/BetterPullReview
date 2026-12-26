@@ -80,6 +80,9 @@ FORBIDDEN_PATTERNS = (
 # (dtl only for per-line intraline comparison and the Review Cycle suggestion
 # hunks' line edit bounded at 512 changes; architecture_boundaries keeps it to
 # those two sources).
+# Owner, 2026-12-25: AWS-LC's pinned SHA-256 assembly ("Yes AWS-LC is fine to
+# take as a dependency", RFC-BPR-0080 r6), its block functions only, called
+# from one private wrapper. HACL* stays its fallback and test reference.
 # Owner, 2026-10-18: Git xdiff may be privately called from core, but it
 # stays its own dynamically linked shared library (BPR-1619).
 # Owner, 2026-10-18: pinned RE2/Abseil may implement source matching with
@@ -92,6 +95,7 @@ CORE_ALLOWED_LINK_TARGETS = (
     "BetterPullReview::Fmt",
     "BetterPullReview::Sha1dc",
     "BetterPullReview::HaclSha2",
+    "BetterPullReview::AwsLcSha256",
     "BetterPullReview::RapidFuzz",
     "BetterPullReview::Dtl",
     "BetterPullReview::Xdiff",
@@ -188,10 +192,7 @@ def _normalize(g: Gate, core_file: str) -> str:
 def sha256_exempted(g: Gate, core_file: str) -> str:
     """The text after the approved platform SHA-256 wrappers' own names are removed."""
     contents = normalized(g, core_file)
-    if core_file == "src/core/src/sha256_commoncrypto.cpp":
-        contents = contents.replace("#include <CommonCrypto/CommonDigest.h>", "")
-        contents = g.replace(contents, "CC_SHA256_(CTX|DIGEST_LENGTH|Init|Update|Final)", "")
-    elif core_file == "src/core/src/sha256_cng.cpp":
+    if core_file == "src/core/src/sha256_cng.cpp":
         contents = contents.replace("#include <windows.h>", "")
         contents = contents.replace("#include <bcrypt.h>", "")
         contents = g.replace(

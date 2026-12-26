@@ -1243,6 +1243,23 @@ target_link_libraries(test_better_pull_review_core_sha256_tests PRIVATE BetterPu
 bpr_enable_hardening(test_better_pull_review_core_sha256_tests)
 bpr_enable_warnings(test_better_pull_review_core_sha256_tests)
 
+# [[BPR-NNNN]]. Every accelerated block function this CPU has, against HACL*.
+bpr_add_executable(
+    test_better_pull_review_core_sha256_backend_tests
+    sha256_backend_tests.cpp
+)
+target_link_libraries(test_better_pull_review_core_sha256_backend_tests PRIVATE BetterPullReview::Core BetterPullReview::HaclSha2)
+if(APPLE AND NOT BPR_CORE_SHA256_PORTABLE)
+    target_compile_definitions(test_better_pull_review_core_sha256_backend_tests PRIVATE BPR_TEST_ACCELERATED_SHA256)
+endif()
+bpr_enable_hardening(test_better_pull_review_core_sha256_backend_tests)
+bpr_enable_warnings(test_better_pull_review_core_sha256_backend_tests)
+bpr_add_network_isolated_test(
+    NAME core_sha256_backend
+    COMMAND test_better_pull_review_core_sha256_backend_tests
+)
+set_tests_properties(core_sha256_backend PROPERTIES PASS_REGULAR_EXPRESSION "core-sha256-backend-tests:pass")
+
 # Compile the exact CNG wrapper with a narrow API stub on every host. Native
 # Windows correctness is a separate station observation, never inferred here.
 add_library(bpr_test_sha256_cng_stub OBJECT

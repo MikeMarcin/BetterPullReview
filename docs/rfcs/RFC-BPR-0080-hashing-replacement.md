@@ -4,7 +4,7 @@ title: "Evaluate and replace the hand-written SHA-1 and SHA-256"
 status: "Auto-Verified"
 depends_on: []
 area: "BPR"
-metadata: {"mandate_revision":"hashing-replacement-r5","rfc_base_sha":"5620a9f15a391dde7750112294f7562f2f64a32f","source_draft":"RFC-DRAFT-0020","milestone_plan":{"id":"hashing-replacement-v1","path":"docs/rfcs/plans/hashing-replacement-v1/milestone-plan.json"}}
+metadata: {"mandate_revision":"hashing-replacement-r6","rfc_base_sha":"5620a9f15a391dde7750112294f7562f2f64a32f","source_draft":"RFC-DRAFT-0020","milestone_plan":{"id":"hashing-replacement-v1","path":"docs/rfcs/plans/hashing-replacement-v1/milestone-plan.json"}}
 ---
 
 # Evaluate and replace the hand-written SHA-1 and SHA-256
@@ -70,6 +70,14 @@ changed rationale and preserved obligations. [[BPR-1617]] and its
 own the platform backend milestone. [[BPR-1453]] reconciles the station,
 window-thread and release obligations against the original evaluation.
 
+## Owner amendment — 2026-12-25
+
+Mandate r6 replaces r4's macOS and Linux backends with AWS-LC's pinned SHA-256
+assembly, keeping HACL* as the fallback and test reference and CNG on Windows.
+The [adopted amendment](amendments/RFC-BPR-0080-aws-lc-r6.md) records the
+owner's words and what changed. Where text below names CommonCrypto for core or
+for the macOS feedback port, r6 supersedes it.
+
 ## Implementation progress
 
 - [[BPR-1446]] (done): the macOS arm64 evaluation and its
@@ -91,6 +99,9 @@ window-thread and release obligations against the original evaluation.
 - [[BPR-1449]] (done 2026-12-12): the Linux station measured system libcrypto,
   the owner answered Q3 **Accept**, and the GitHub adapter uses it for feedback
   body digests.
+- [[BPR-NNNN]] (done 2026-12-25): core SHA-256 on macOS and Linux is AWS-LC's
+  assembly (r6), macOS feedback bodies use core, and the window thread no longer
+  hashes the same paths, bodies and identities again and again.
 - [[BPR-1453]] reconciles all seven criteria with the
   [immutable baseline evidence](../verification/RFC-BPR-0080.md#baseline-reconciliation).
 
@@ -196,7 +207,7 @@ The core's blob identities equalled Git's in both object formats.
 | Role | Recommended | Why |
 |---|---|---|
 | SHA-1 Git identity and verification of fetched bytes, in every layer | **sha1dc**, pinned, in its own static C target linked by core, configured as Git configures it | Git's and GitHub's own SHA-1. Pure computation (state in a caller context, constant tables). Expected to be faster than today's byte-at-a-time code. Q1 accepted 2026-10-13. |
-| SHA-256 in core: identities, keys, record digests | **CommonCrypto / CNG**, with pinned HACL* generated SHA-2 as portable fallback (owner r4) | Identical deterministic SHA-256 bytes through system-maintained acceleration. HACL remains the approved portable MIT implementation. |
+| SHA-256 in core: identities, keys, record digests | **AWS-LC's assembly** on macOS and Linux (owner r6) and **CNG** on Windows (owner r4), with pinned HACL* generated SHA-2 as fallback and test reference | The same SHA-256 bytes, fastest at the small sizes core hashes most. HACL* remains the approved portable MIT implementation. |
 | SHA-256 over large content the host already holds | **Platform crypto behind a narrow host port**, adopted per site only if the evidence rules below pass: CommonCrypto (macOS), CNG `BCrypt*` (Windows), system libcrypto EVP (Linux) | Maintained and hardware-accelerated (7.6× the core on the M4 Pro), with no vendored code. The host port keeps bulk work off the window thread; the core now has its own narrow native SHA-256 implementation. |
 | Pack checksums | Keep `QCryptographicHash` | Not an identity; Git also uses a non-detecting SHA-1 here. |
 
@@ -229,6 +240,7 @@ nothing. The host's existing body-digest port and off-window scheduling remain.
 | CommonCrypto / CNG / libcrypto | system | yes where the CPU has it | r4 admits CommonCrypto/CNG for core SHA-256; Q3 admits Linux libcrypto for feedback body digests | CommonCrypto/CNG in core; libcrypto on Linux behind the feedback body digest port |
 | `QCryptographicHash` | Qt (shipped) | none in the pinned build | Qt is barred from core and application; SHA-256 measured slower than core | keep only the existing non-identity uses |
 | Botan 3 | BSD-2-Clause | yes | OS-based CPU detection; adds nothing over platform crypto in the host | reject |
+| AWS-LC's generated SHA-256 assembly | Apache-2.0 per file | yes | plain `.S` files and block functions; no perlasm, no global state; the caller picks a function for the CPU. Windows needs NASM | core SHA-256 on macOS and Linux (owner r6) |
 | OpenSSL or BoringSSL vendored subset | Apache-2.0 / ISC-style | yes | perlasm build, process-global state, heavy release burden | reject; Linux uses the system libcrypto through the port |
 | Crypto++ | BSL-1.0 | yes | large; runtime CPU probing | reject |
 | libsodium | ISC | no | SHA-256 only; library-wide initialization | reject; HACL\* fits better |
@@ -388,8 +400,8 @@ HMAC, key derivation and randomness.
   counters recorded. No adopted change makes a recorded row worse by more than
   its run-to-run spread.
 - **AC06:** `core-only` and `dev` build. The architecture checks admit only
-  the approved pure targets and the scoped CommonCrypto/CNG SHA-256 backend
-  in core (owner r4, 2026-10-18). Other OS crypto remains behind host ports.
+  the approved pure targets and the scoped CNG SHA-256 backend in core (owner
+  r4, 2026-10-18; r6 removed CommonCrypto from it, 2026-12-25). Other OS crypto remains behind host ports.
 - **AC07:** For each adopted library, the release inventory, provenance,
   notices, SPDX and corresponding source are complete, and the package audit
   passes on macOS. Unavailable stations are recorded explicitly.

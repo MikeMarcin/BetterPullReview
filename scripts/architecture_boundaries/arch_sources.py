@@ -726,6 +726,13 @@ effect_owner(
     "SHA-256 implementation",
     "src/core/src/sha256_hacl.cpp",
 )
+# RFC-BPR-0080 r6. AWS-LC's SHA-256 block functions, under the provider's prefix.
+effect_owner(
+    "awslc-sha256",
+    "(bpr_awslc_|sha256_block_data_order)",
+    "AWS-LC SHA-256 assembly",
+    "src/core/src/sha256_awslc.cpp",
+)
 # [[BPR-1480]] rapidfuzz-cpp's Indel distance, only where the engine scores line pairs.
 effect_owner(
     "rapidfuzz",
@@ -786,14 +793,13 @@ def xdiff_build_ownership(g: Gate) -> Iterator[str]:
             yield say(f"xdiff ownership violation in {path}: only core links the xdiff shared library")
 
 
-# RFC-BPR-0080 r4 admits deterministic SHA-256 in the core's one native
-# implementation; host digest and designated test tooling keep theirs.
+# RFC-BPR-0080 r4 admits CNG SHA-256 in the core's Windows wrapper. r6 took
+# CommonCrypto out of the core and the feedback port: only the designated test
+# tooling keeps it.
 effect_owner(
     "commoncrypto-sha2",
     "(CommonCrypto/|CC_SHA(224|256|384|512)[A-Za-z0-9_]*)",
     "platform crypto (CommonCrypto SHA-2)",
-    "src/core/src/sha256_commoncrypto.cpp",
-    "src/adapters/github/src/platform_body_digest.cpp",
     "src/app/src/designated_live_macos_capsule_identity.cpp",
     APP_DESIGNATED_LIVE_SUPERVISOR_IDENTITY,
 )

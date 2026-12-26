@@ -290,13 +290,12 @@ target_link_libraries(better_pull_review_core PRIVATE glaze::glaze BetterPullRev
 # Reproducible portable builds may explicitly keep the approved HACL backend.
 if(BPR_CORE_SHA256_PORTABLE)
     target_sources(better_pull_review_core PRIVATE src/sha256_portable.cpp)
-elseif(APPLE)
-    target_sources(better_pull_review_core PRIVATE src/sha256_commoncrypto.cpp)
 elseif(WIN32)
     target_sources(better_pull_review_core PRIVATE src/sha256_cng.cpp)
     target_link_libraries(better_pull_review_core PRIVATE bcrypt)
 else()
-    target_sources(better_pull_review_core PRIVATE src/sha256_portable.cpp)
+    target_sources(better_pull_review_core PRIVATE src/sha256_awslc.cpp)
+    target_link_libraries(better_pull_review_core PRIVATE BetterPullReview::AwsLcSha256)
 endif()
 
 bpr_enable_hardening(better_pull_review_core)

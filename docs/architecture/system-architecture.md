@@ -615,16 +615,15 @@ the core uses it instead of hashing, and hashes as before when a digest is
 absent or does not match. Snapshots compare without the digests, which are a
 derived cache of the bodies.
 
-The concrete backend is `adapters::github::platform_body_digest`. It uses
-CommonCrypto on macOS, system libcrypto's EVP SHA-256 on Linux ([[BPR-1449]]),
-and `application::core_body_digest` elsewhere (CNG on Windows, HACL on other
-platforms). A failed Linux batch is recomputed through the core digest port
+The concrete backend is `adapters::github::platform_body_digest`. It uses system
+libcrypto's EVP SHA-256 on Linux ([[BPR-1449]]) and
+`application::core_body_digest`, the core's own SHA-256, elsewhere. A failed Linux batch is recomputed through the core digest port
 on the provider's worker. Composition owns one port per profile and passes it
 to each window read host.
 
 `architecture_boundaries` restricts libcrypto to the Linux GitHub adapter
-and keeps CNG SHA-256 in the native core wrapper. CommonCrypto SHA-2 is scoped
-to the native core wrapper, this adapter and the designated test tools.
+and keeps CNG SHA-256 and AWS-LC's block functions in their core wrappers.
+CommonCrypto SHA-2 is scoped to the designated test tools.
 Application contracts stay free of OS types. The host supplies the feedback
 classifier's cache key and the core owns its derived identities.
 
@@ -909,7 +908,7 @@ review. Before hand-writing a major general-purpose system in core, ask the owne
 whether a suitable library should be allowed instead.
 
 - Approved pinned libraries are glaze, utf8proc, zlib, fmt,
-  sha1collisiondetection, HACL* generated SHA-2, rapidfuzz-cpp, dtl, RE2/Abseil
+  sha1collisiondetection, HACL* generated SHA-2, AWS-LC's SHA-256 assembly, rapidfuzz-cpp, dtl, RE2/Abseil
   and Git xdiff. Approval of one use does not admit arbitrary APIs from a
   library or its transitive dependencies.
 - zlib 1.3.2 is built from its pinned archive with `Z_PREFIX`, and only
@@ -920,13 +919,13 @@ whether a suitable library should be allowed instead.
   `compress`/`uncompress` helpers or other zlib API is adopted. The ZIP
   container is the core's own minimal writer (`write_cycle_zip`); no ZIP
   library is adopted, and LibArchive stays a macOS update-staging reader.
-- SHA-1 retains collision detection. Unkeyed SHA-256 uses CommonCrypto on macOS,
-  CNG on Windows and HACL as the portable backend (RFC-BPR-0080 r4,
-  [[BPR-1617]]). Native types/APIs stay private to `sha256_commoncrypto.cpp`
-  and `sha256_cng.cpp`; only the Windows branch links system `bcrypt`, while
-  CommonCrypto comes from libSystem. Initialization refusal selects HACL;
-  established native-state failure terminates rather than emitting a wrong
-  digest. [Build guidance](../development/build-and-test-reference.md#core-sha-256-selection)
+- SHA-1 retains collision detection. Unkeyed SHA-256 uses AWS-LC's pinned
+  assembly on macOS and Linux (RFC-BPR-0080 r6), CNG on Windows (r4,
+  [[BPR-1617]]) and HACL* as the fallback, the portable build and the reference
+  the others are tested against. AWS-LC's block functions stay private to
+  `sha256_awslc.cpp` and CNG to `sha256_cng.cpp`; only the Windows branch links
+  system `bcrypt`. CNG's refusal to start a hash selects HACL*; its failure
+  after that terminates rather than emitting a wrong digest. [Build guidance](../development/build-and-test-reference.md#core-sha-256-selection)
   records allocation and copy/move behavior. No other OS capability is adopted.
 - dtl is approved only for per-line intraline comparison and suggestion
   hunks' line edit bounded at 512 changes, never the diff engine's

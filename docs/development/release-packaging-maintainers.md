@@ -519,7 +519,8 @@ joins the selected Qt producer's SPDX graph with:
 - utf8proc,
 - pinned fmt, separate from Quill's copy,
 - sha1collisiondetection, for every SHA-1 Git identity,
-- HACL*'s generated SHA-2, for portable core SHA-256 and the macOS and Windows fallback,
+- HACL*'s generated SHA-2, for portable core SHA-256 and every platform's fallback,
+- AWS-LC's SHA-256 assembly, for core SHA-256 on macOS and Linux,
 - header-only rapidfuzz-cpp, for the diff engine's line-pair similarity,
 - header-only dtl, for intraline ranges and suggestion hunks,
 - RE2 with its Abseil LTS,
@@ -529,8 +530,10 @@ joins the selected Qt producer's SPDX graph with:
   own shared library (see [xdiff](#xdiff-a-dynamically-linked-lgpl-library)).
 
 `packaging/dependencies.json` pins their complete source archives; cached or
-downloaded mismatches are refused. ECM is identified as build-only.
-CommonCrypto comes from macOS libSystem and CNG from Windows bcrypt.
+downloaded mismatches are refused. ECM is identified as build-only. AWS-LC's
+archive is 160 MB for nine files, so its `sourceFiles` pin those, and the source
+asset carries them in place of the archive.
+CNG comes from Windows bcrypt.
 The Linux application's feedback digest port uses the distribution's
 `libcrypto.so.3`, required at startup. The Linux deployer records system
 SONAMEs in `runtime-closure.json`, which the installed SPDX file inventory
@@ -876,8 +879,8 @@ auditors and redistributors who need it.
 
 The full component list: Qt (QtBase, QtSvg and QtImageFormats), SQLite,
 KSyntaxHighlighting with its syntax and theme data, Quill, fmt, Glaze, zlib,
-utf8proc, sha1collisiondetection, HACL*'s SHA-2, rapidfuzz-cpp, dtl, RE2 with
-Abseil, Git's xdiff, the JetBrains Mono NL font (SIL OFL 1.1), LibArchive on
+utf8proc, sha1collisiondetection, HACL*'s SHA-2, AWS-LC's SHA-256 assembly on
+macOS and Linux, rapidfuzz-cpp, dtl, RE2 with Abseil, Git's xdiff, the JetBrains Mono NL font (SIL OFL 1.1), LibArchive on
 macOS and ICU 73.2 on Linux.
 
 `THIRD-PARTY-NOTICES.txt` includes the full syntax and theme attributions, the

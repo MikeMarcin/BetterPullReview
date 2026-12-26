@@ -7,8 +7,8 @@
 #include <string_view>
 
 /// \file
-/// \brief [[BPR-1447]] [[BPR-1449]]. Feedback SHA-256 on the provider's worker:
-/// CommonCrypto on macOS, system libcrypto on Linux, and core SHA-256 elsewhere.
+/// \brief [[BPR-1447]] [[BPR-1449]] [[BPR-NNNN]]. Feedback SHA-256 on the
+/// provider's worker: system libcrypto on Linux, and core SHA-256 elsewhere.
 namespace bpr::adapters::github {
 	class platform_body_digest final : public application::body_digest_port
 	{
@@ -17,7 +17,7 @@ namespace bpr::adapters::github {
 	};
 
 	/// \brief Which backend `platform_body_digest` uses on this build:
-	/// `CommonCrypto`, `libcrypto`, or `core`.
+	/// `libcrypto` or `core`.
 	[[nodiscard]] auto platform_body_digest_backend() noexcept -> std::string_view;
 }
 

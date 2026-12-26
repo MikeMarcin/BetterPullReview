@@ -1,5 +1,7 @@
 #include "bpr/core/sha256.hpp"
 
+#include "sha256_backend.hpp"
+
 #if !defined(NOMINMAX)
 	#define NOMINMAX
 #endif
@@ -16,6 +18,22 @@
 #include <limits>
 
 namespace bpr::core {
+	auto sha256_backend::accelerated() noexcept -> std::span<const accelerated_blocks> { return { }; }
+
+	void sha256_backend::hash_blocks(std::uint32_t* const aState, const std::uint8_t* const aData, const std::size_t aBlocks) noexcept
+	{
+		hacl_blocks(aState, aData, aBlocks);
+	}
+
+	auto sha256_backend::one_shot_through_platform(const std::size_t aBytes) noexcept -> bool
+	{
+		// Creating and destroying a CNG hash costs more than HACL*'s one block:
+		// 337 ns against 284 ns for 32 bytes, the reverse from two blocks up
+		// (docs/verification/RFC-BPR-0080.md).
+		constexpr auto mostInOneBlock = std::size_t{ 55U };
+		return aBytes > mostInOneBlock;
+	}
+
 	auto sha256_stream::start_platform() noexcept -> bool
 	{
 		// Windows 10+ pseudo-handle: no mutable provider cache or provider

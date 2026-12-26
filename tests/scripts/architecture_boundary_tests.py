@@ -1839,18 +1839,18 @@ class ArchitectureBoundaryTests(unittest.TestCase):
 
     def test_platform_sha256_has_exact_native_and_adapter_owners(self) -> None:
         result = self.run_check({
-            "src/adapters/github/src/platform_body_digest.cpp":
-                "#include <CommonCrypto/CommonDigest.h>\nCC_SHA256(data, size, digest);\n",
-            "src/core/src/sha256_commoncrypto.cpp":
-                "#include <CommonCrypto/CommonDigest.h>\nCC_SHA256_Update(&context, data, size);\n",
+            "src/core/src/sha256_awslc.cpp":
+                "bpr_awslc_sha256_block_data_order_hw(state, data, blocks);\n",
             "src/core/src/sha256_cng.cpp":
                 "BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &handle, nullptr, 0, nullptr, 0, 0);\n",
             "src/core/CMakeLists.txt":
-                "add_library(better_pull_review_core src/agent_profile.cpp src/sha256_commoncrypto.cpp src/sha256_cng.cpp)\n",
+                "add_library(better_pull_review_core src/agent_profile.cpp src/sha256_awslc.cpp src/sha256_cng.cpp)\n",
         })
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for path, expression in (
             ("src/core/src/feedback_convention.cpp", "#include <CommonCrypto/CommonDigest.h>\n"),
+            ("src/core/src/sha256_hacl.cpp", "CC_SHA256_Update(&context, data, size);\n"),
+            ("src/adapters/github/src/platform_body_digest.cpp", "CC_SHA256(data, size, digest);\n"),
             ("src/application/src/body_digest_port.cpp", "CC_SHA256(data, size, digest);\n"),
             ("src/application/src/feedback_sources.cpp", "CC_SHA256_Init(&context);\n"),
             ("src/adapters/github/src/github_provider.cpp", "CC_SHA512(data, size, digest);\n"),
@@ -1858,6 +1858,11 @@ class ArchitectureBoundaryTests(unittest.TestCase):
         ):
             with self.subTest(path=path, expression=expression):
                 self.assert_failure("platform crypto (CommonCrypto SHA-2) ownership violation", {path: expression})
+
+        for path in ("src/core/src/sha256_hacl.cpp", "src/adapters/github/src/platform_body_digest.cpp"):
+            with self.subTest(path=path):
+                self.assert_failure("AWS-LC SHA-256 assembly ownership violation",
+                                    {path: "bpr_awslc_sha256_block_data_order_avx(state, data, blocks);\n"})
 
         for path in ("src/core/src/other.cpp", "src/application/src/other.cpp",
                      "src/adapters/github/src/platform_body_digest.cpp"):
@@ -7263,7 +7268,7 @@ class ArchitectureBoundaryTests(unittest.TestCase):
             ("src/core/src/sha256_hacl.cpp", "better_pull_review_core"),
             ("src/core/src/diff_compute.cpp", "better_pull_review_core"),
             ("src/core/src/xdiff_line_matcher.cpp", "better_pull_review_core"),
-            ("src/core/src/sha256_commoncrypto.cpp", "better_pull_review_core"),
+            ("src/core/src/sha256_awslc.cpp", "better_pull_review_core"),
             ("src/core/src/sha256_cng.cpp", "better_pull_review_core"),
             ("src/adapters/git/src/installed_git_cache.cpp", "better_pull_review_adapter_git"),
             (

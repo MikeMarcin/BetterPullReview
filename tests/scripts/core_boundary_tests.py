@@ -45,10 +45,11 @@ class CoreBoundaryTests(unittest.TestCase):
         # sha1collisiondetection and HACL* SHA-2 (RFC-BPR-0080 Q1 and Q2),
         # then rapidfuzz-cpp (RFC-BPR-0082 Q2, [[BPR-1480]]) and dtl for
         # per-line intraline comparison ([[BPR-1481]]) and the bounded Review
-        # Cycle suggestion hunks ([[BPR-1498]]).
+        # Cycle suggestion hunks ([[BPR-1498]]), and on 2026-12-25 AWS-LC's
+        # SHA-256 assembly (RFC-BPR-0080 r6).
         approved = self.run_check(
             "struct identity {};\n",
-            "target_link_libraries(better_pull_review_core PRIVATE BetterPullReview::ZLib glaze::glaze BetterPullReview::Sha1dc BetterPullReview::HaclSha2 BetterPullReview::RapidFuzz BetterPullReview::Dtl BetterPullReview::RE2 BetterPullReview::Xdiff)\n",
+            "target_link_libraries(better_pull_review_core PRIVATE BetterPullReview::ZLib glaze::glaze BetterPullReview::Sha1dc BetterPullReview::HaclSha2 BetterPullReview::AwsLcSha256 BetterPullReview::RapidFuzz BetterPullReview::Dtl BetterPullReview::RE2 BetterPullReview::Xdiff)\n",
         )
         self.assertEqual(approved.returncode, 0, approved.stdout + approved.stderr)
         for library in ("re2::re2", "Qt6::Core", "BetterPullReview::SQLite3", "Threads::Threads"):
@@ -175,9 +176,10 @@ class CoreBoundaryTests(unittest.TestCase):
         self.assertNotEqual(refused.returncode, 0)
 
     def test_platform_sha256_exception_does_not_grant_other_capabilities(self) -> None:
-        for path in ("src/core/src/sha256_cng.cpp", "src/core/src/sha256_commoncrypto.cpp"):
+        for path in ("src/core/src/sha256_cng.cpp", "src/core/src/sha256_awslc.cpp"):
             for source in ("BCryptGenRandom(handle, bytes, count, 0);\n",
                            "CC_SHA1_Init(context);\n",
+                           "CC_SHA256_Init(context);\n",
                            "auto stamp = std::chrono::steady_clock::now();\n"):
                 with self.subTest(path=path, source=source):
                     result = self.run_check(source, source_path=path)

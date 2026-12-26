@@ -889,8 +889,8 @@ Qt and product revisions.
 ## Small inputs, AWS-LC and real use (2026-12-25)
 
 An investigation the owner asked for: can SHA-256 be faster without changing a
-digest? It changes no product code and no adopted rule. No card is allocated
-yet.
+digest? It changed no product code and no adopted rule. "Today" below is core
+before the [adoption that followed](#aws-lc-in-core-and-fewer-repeated-digests-2026-12-25).
 
 ### Speed by input size
 
@@ -979,3 +979,127 @@ Where the first-tab course's digests come from:
 thread: about 8 ms on the M4, 41 ms on the i9 under Windows and 46 ms under
 Linux. AWS-LC would make the Linux figure about 27 ms. Not repeating the work
 would remove nearly all of it on every platform.
+
+## AWS-LC in core and fewer repeated digests (2026-12-25)
+
+Card: [[BPR-NNNN]]. The owner answered the investigation above:
+
+> Yes AWS-LC is fine to take as a dependency
+
+> We should also address the repeat hashing issue
+
+The adopted rule is [amendment r6](../rfcs/amendments/RFC-BPR-0080-aws-lc-r6.md).
+On macOS and Linux core now runs AWS-LC's SHA-256 blocks, chosen once for the
+CPU, with HACL* as the fallback. On Windows it keeps CNG, and uses HACL* for a
+whole input of 55 bytes or less. No digest changes.
+
+### Core before and after
+
+The same harness built twice, with core at `0b6744c6b` and with the adopted
+core, run alternately: three sessions of 5 runs each, and three more of 9 runs
+on Linux and the Intel Mac. Nanoseconds of CPU time for one one-shot digest, the
+least of all sessions, before → after. The machines were in other use, so medians
+are higher; both are in the
+[raw results](RFC-BPR-0080/adopted-core-sizes.json), with the stream and all 18
+sizes.
+
+| Machine | Block function | 32 B | 64 B | 400 B | 4 KiB | 1 MiB |
+|---|---|---|---|---|---|---|
+| M4 Pro | ARM instructions | 66 → 20 | 92 → 35 | 185 → 140 | 1,452 → 1,392 | 353,375 → 353,292 |
+| i9-8950HK, macOS | AVX | 222 → 148 | 383 → 274 | 1,063 → 895 | 8,850 → 8,491 | 2,231,703 → 2,071,919 |
+| i9-10900KF, Linux | AVX | 233 → 138 | 447 → 256 | 1,495 → 830 | 13,450 → 7,498 | 3,426,100 → 1,868,000 |
+| i9-10900KF, Windows | HACL* to 55 B, then CNG | 336 → 285 | 479 → 469 | 1,185 → 1,185 | 8,630 → 8,489 | 2,146,100 → 2,027,400 |
+
+No size is slower on macOS or Linux, one-shot or streamed. On Windows some sizes
+above 55 bytes differ by up to 3% either way; that path calls the same CNG
+functions as before. The extra sessions were run because the first three showed
+one size on each of those two machines at the same speed or slower, with the
+unchanged HACL* rows slower beside them. The extra sessions did not repeat it.
+
+### Correctness of the adopted core
+
+`core_sha256_backend` checks known answers through every block function the CPU
+can run, then compares each with HACL* over seeded random states, data and
+alignments. It also compares core's one-shot and streamed digests with HACL*'s
+for every length to 1,024 bytes and random ones to 64 KiB. `core_sha256` checks
+the public API.
+
+| Block function | Where both ran | Result |
+|---|---|---|
+| ARM instructions | M4 Pro | pass |
+| SSSE3 | M4 Pro under Rosetta; i9-10900KF, Linux | pass |
+| AVX, GCC and Clang | i9-10900KF, Linux | pass |
+| x86 SHA instructions | QEMU `-cpu max` only | pass, no timing |
+| HACL* (portable build) | M4 Pro; i9-10900KF, Linux | pass |
+| CNG, with HACL* for one block | i9-10900KF, Windows, MSVC | pass |
+
+These were built from the adopted sources with a script, not by CMake, except
+where the checks below say so. No machine here has x86 SHA instructions.
+
+### Repeated digests removed
+
+Every SHA-256 call was recorded in the Release large-review courses (515 files,
+1,000 threads) on the M4 Pro, with CommonCrypto still in core so the same recorder
+saw both builds.
+
+| Course | Window-thread digests before | After | Most window-thread hashing in any 50 ms |
+|---|---|---|---|
+| `--first-tab` | 104,341 | 15,457 | 0.9 → 0.3 ms |
+| `--responsiveness` | 95,499 | 13,601 | 1.0 → 0.3 ms |
+| `--history` | over 489,091 (log full after 78 s) | 165,541 (whole course, 221 s) | 1.3 → 0.3 ms |
+
+All three courses passed. Most of what remains is taken once for each newly read
+snapshot: the history course reads the same review again many times, and each
+read derives its conversations' identities afresh.
+
+What changed:
+
+- `file_identity_of` for generated-file marks: the path is hashed only when the
+  user has marks.
+- `observe_read_state`: each accepted conversation's identities are derived once
+  for each accepted snapshot and shared with the bulk reads and the defect join.
+  Body digests come from those the worker already took with the snapshot
+  ([[BPR-1447]]). A refresh replaces the bodies and their digests together, and
+  drops the derived identities.
+- `correlate_defects` hashed every thread's identity for every saved defect; it
+  now looks each defect up in the same derived identities.
+- Conversation lists: a path's identity is kept while the list is indexed again.
+- The overview keeps its file paths' identities between publishes. [[BPR-1404]]
+  meant to, but each publish cleared them first.
+- The excerpt lookup of the comment cards, which every layout asks about every
+  thread's file, keeps each path's identity.
+- `file_identity_of` no longer allocates or builds its input byte by byte for a
+  path of up to 256 bytes.
+
+### Checks
+
+On the adopted tree, macOS, Release, except where a row says otherwise.
+
+| Check | Result |
+|---|---|
+| `core_sha256`, `core_sha256_backend`, the five CNG stub rows, `application_body_digest_port` | pass |
+| `hash_evaluation_{collisions,chunking,known_answers}` | pass |
+| Seeded differential, seed 20261225, 4,602 cases: core, HACL*, both AWS-LC arms, CommonCrypto, Qt | no mismatch |
+| Core, application, conversation, defect and composition tests the change touches | pass |
+| `application_composition_contract` | pass. It builds a second whole release application, so its first runs here, on a busy machine, needed longer than its 26-minute limit. The last run, over that build, passed inside it |
+| `architecture_boundary_tests.py` (190), `core_boundary_tests.py`, both source gates | pass |
+| `dependency_modernization_tests.py` (32, 1 skipped), `package_runtime_tests.py` (38, 2 skipped), `binary_dependency_audit_contract` | pass |
+| clang-format 22 and clang-tidy 22 on every changed C++ file | pass |
+| Documentation gate and its tests | pass, with a stand-in for the card ID that `main` still has to allocate |
+| Linux, GCC, core-only CMake build | builds. Its SHA-256, CNG stub, diff and generated-file tests pass when started directly; CTest reported them as not run there, cause not found |
+| Windows, MSVC | core's SHA-256 sources and tests, built by a script. The CMake build was not run |
+| Debug build | not run |
+
+`core_sha256_backend` and the seeded differential are the comparison with HACL*.
+A digest of the window's sources that a composition contract pins was reset after
+a review, which the card records.
+
+### Decisions
+
+| Question | Taken | Alternative |
+|---|---|---|
+| How to fetch AWS-LC | The nine files used, each pinned by SHA-256, at the release commit | The release archive, 160 MB |
+| Linux feedback bodies | Still the system libcrypto on the worker (Q3) | Core. AWS-LC is faster to about 1 KiB on the i9, libcrypto beyond |
+| macOS feedback bodies | Core. The CommonCrypto port was slower than core | Keep it |
+| Windows | CNG, no AWS-LC | AWS-LC's Windows files, which need NASM as a build tool |
+| ARM Linux | HACL*, unless the compiler targets SHA instructions | A run-time check. No ARM Linux build ships |

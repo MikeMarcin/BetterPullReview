@@ -10,6 +10,7 @@ extern "C" {
 #include <exception>
 #include <iostream>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -113,6 +114,19 @@ int main(int aCount, char** aArguments)
 	}
 	const auto abc = std::array<std::uint8_t, 32>{ 0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad };
 	expect(sha256(bytes("abc")) == abc);
+	// One block costs less in HACL* than one CNG object, so 55 bytes never
+	// reach CNG and 56 do.
+	{
+		const auto text = std::string(56, 'x');
+		for (const auto size : { std::size_t{ 55U }, std::size_t{ 56U } }) {
+			auto expected = std::array<std::uint8_t, 32>{ };
+			auto input    = std::vector<std::uint8_t>(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(size));
+			Hacl_Hash_SHA2_hash_256(expected.data(), input.data(), static_cast<std::uint32_t>(size));
+			const auto before = updates;
+			expect(sha256(bytes(std::string_view{ text }.substr(0U, size))) == expected);
+			expect((updates != before) == (size == 56U && failure != "create"));
+		}
+	}
 	{
 		auto stream = sha256_stream{ };
 		stream.update(bytes("a"));

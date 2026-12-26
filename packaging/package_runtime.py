@@ -91,7 +91,7 @@ NOTICE_FILES = (
 
 
 def notice_files(info: dict) -> tuple[str, ...]:
-    files = NOTICE_FILES + (("icu/LICENSE",) if info["platform"] == "Linux" else ())
+    files = NOTICE_FILES + (("aws-lc/LICENSE",) if info["platform"] != "Windows" else ()) + (("icu/LICENSE",) if info["platform"] == "Linux" else ())
     if info.get("layout") == "tour-cli":
         files = tuple(name for name in files if not name.startswith(("gemoji/", "jetbrains-mono/")))
     return files
@@ -224,15 +224,46 @@ def build_input_path(entry: dict) -> Path:
     return path
 
 
+def source_file_name(item: dict, entry: dict) -> str:
+    """One upstream file of a component whose archive is far larger than what
+    is compiled from it (AWS-LC's is 160 MB for nine files)."""
+    return f"{item['name']}-{item['version']}/{entry['path']}"
+
+
 def source_entries(items: list[dict]) -> dict[str, tuple[str, str]]:
     """Every entry the corresponding-source asset holds: name to (algorithm, digest)."""
     result = {}
     for item in items:
         algorithm = "sha256" if "sha256" in item else "sha3_256"
-        result[upstream_source_name(item)] = (algorithm, item[algorithm])
+        if "sourceFiles" in item:
+            result.update({source_file_name(item, entry): ("sha256", entry["sha256"]) for entry in item["sourceFiles"]})
+        else:
+            result[upstream_source_name(item)] = (algorithm, item[algorithm])
         for entry in item.get("buildInputs", []):
             result[build_input_name(item, entry)] = ("sha256", entry["sha256"])
     return result
+
+
+def pinned_source(url: str, path: Path, algorithm: str, checksum: str, name: str) -> Path:
+    """`path`, downloaded once; its digest is checked whether or not it was."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        descriptor, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".download", dir=path.parent)
+        os.close(descriptor)
+        temporary = Path(temporary_name)
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response, temporary.open("wb") as output:
+                if not response.url.startswith("https://"):
+                    raise ValueError("source redirect left HTTPS")
+                shutil.copyfileobj(response, output)
+            if digest(temporary, algorithm) != checksum:
+                raise ValueError(f"source digest mismatch: {name}")
+            temporary.rename(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    if digest(path, algorithm) != checksum:
+        raise ValueError(f"cached source digest mismatch: {name}")
+    return path
 
 
 def source_archives(build: Path, info: dict) -> dict[str, Path]:
@@ -240,25 +271,23 @@ def source_archives(build: Path, info: dict) -> dict[str, Path]:
     directory.mkdir(exist_ok=True)
     result = {}
     for item in components(info):
+        if "sourceFiles" in item:
+            continue
         algorithm = "sha256" if "sha256" in item else "sha3_256"
-        path = directory / upstream_source_name(item)
-        if not path.exists():
-            descriptor, temporary_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".download", dir=directory)
-            os.close(descriptor)
-            temporary = Path(temporary_name)
-            try:
-                with urllib.request.urlopen(item["url"], timeout=60) as response, temporary.open("wb") as output:
-                    if not response.url.startswith("https://"):
-                        raise ValueError("source redirect left HTTPS")
-                    shutil.copyfileobj(response, output)
-                if digest(temporary, algorithm) != item[algorithm]:
-                    raise ValueError(f"source digest mismatch: {item['name']}")
-                temporary.rename(path)
-            finally:
-                temporary.unlink(missing_ok=True)
-        if digest(path, algorithm) != item[algorithm]:
-            raise ValueError(f"cached source digest mismatch: {item['name']}")
-        result[item["name"]] = path
+        result[item["name"]] = pinned_source(item["url"], directory / upstream_source_name(item), algorithm, item[algorithm], item["name"])
+    return result
+
+
+def source_files(build: Path, info: dict) -> dict[str, Path]:
+    """The upstream files of each component the source asset carries by file."""
+    result = {}
+    for item in components(info):
+        for entry in item.get("sourceFiles", []):
+            relative = Path(entry["path"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError(f"unsafe source file path: {entry['path']}")
+            name = source_file_name(item, entry)
+            result[name] = pinned_source(item["sourceFilesRoot"] + entry["path"], build / "release-sources" / name, "sha256", entry["sha256"], name)
     return result
 
 
@@ -346,6 +375,7 @@ def prepare_source_asset(build: Path, info: dict, root: Path, archives: dict[str
         raise ValueError("corresponding source requires its versioned name outside the installed runtime")
     output.parent.mkdir(parents=True, exist_ok=True)
     entries = [(path.name, path) for path in archives.values()]
+    entries += source_files(build, info).items()
     entries += [(build_input_name(item, entry), build_input_path(entry))
                 for item in components(info) for entry in item.get("buildInputs", [])]
     # Fixed ZIP entry metadata makes the same upstream inputs byte-identical on

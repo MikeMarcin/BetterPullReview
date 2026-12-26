@@ -82,8 +82,9 @@ evidence may be reused only with its original scope and identity.
   with core/application include
   roots. Its digest uses the production SHA-256 composition from
   `src/core/CMakeLists.txt`: `sha256_hacl.cpp`, the selected platform backend
-  (`sha256_commoncrypto.cpp` on macOS), and the pinned HACL* SHA-2 dependency
-  with the include/link inputs declared by `cmake/BprHaclSha2Provider.cmake`.
+  (`sha256_awslc.cpp` on macOS and Linux), and the pinned HACL* SHA-2 and AWS-LC
+  dependencies with the include/link inputs declared by
+  `cmake/BprHaclSha2Provider.cmake` and `cmake/BprAwsLcSha256Provider.cmake`.
   Preserve those inputs when compiling the harness directly; one backend file
   alone does not provide the public hash implementation or its fallback.
   Record which dependency code the sanitizers instrument. Run each with

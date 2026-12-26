@@ -1,5 +1,7 @@
 #include "bpr/core/sha256.hpp"
 
+#include "sha256_backend.hpp"
+
 extern "C" {
 #include <internal/Hacl_Hash_SHA2.h>
 }
@@ -12,31 +14,73 @@ extern "C" {
 #include <utility>
 
 /// \file
-/// \brief The SHA-256 stream with a selected native backend and HACL fallback.
-/// \details [[BPR-1451]] supplies the portable state using HACL*'s generated SHA-2
-/// (cmake/BprHaclSha2Provider.cmake). Only the block-level calls are used, so
-/// the portable path allocates nothing; HACL*'s streaming API, which allocates, is
-/// never called. The first-party SHA-256 it replaces is gone.
+/// \brief The SHA-256 stream and one-shot digest over the build's backend, and
+/// HACL*'s blocks.
+/// \details [[BPR-1451]]. HACL*'s generated SHA-2
+/// (cmake/BprHaclSha2Provider.cmake) gives the initial state and the portable
+/// block function. Its streaming API, which allocates, is never called.
+/// Padding is here once for every block function.
 namespace bpr::core {
 	namespace {
 		constexpr std::size_t block_bytes = 64U;
 		// Hacl_Hash_SHA2_sha256_update_nblocks takes a 32-bit length, so whole
 		// blocks are handed over at most a gibibyte at a time.
-		constexpr std::size_t most_per_call = std::size_t{ 1 } << 30U;
-		static_assert(most_per_call % block_bytes == 0U);
+		constexpr std::size_t most_blocks_per_call = (std::size_t{ 1 } << 30U) / block_bytes;
+
+		/// \brief The digest of a message whose whole blocks are in \p aState
+		/// already: pads the fewer-than-64 bytes of \p aTail (FIPS 180-4, 5.1.1).
+		[[nodiscard]] auto finished(std::array<std::uint32_t, 8>& aState, const std::span<const std::uint8_t> aTail, const std::uint64_t aByteCount) noexcept
+			-> std::array<std::uint8_t, 32>
+		{
+			// The length's eight bytes and the marker may need a second block.
+			auto last                                   = std::array<std::uint8_t, 2U * block_bytes>{ };
+			*std::ranges::copy(aTail, last.begin()).out = 0x80U;
+			const auto blocks                           = aTail.size() < block_bytes - sizeof(std::uint64_t) ? std::size_t{ 1U } : std::size_t{ 2U };
+			const auto bitCount                         = aByteCount << 3U;
+			for (std::size_t index = 0U; index < sizeof(bitCount); ++index) {
+				last[blocks * block_bytes - 1U - index] = static_cast<std::uint8_t>(bitCount >> (8U * index));
+			}
+			sha256_backend::hash_blocks(aState.data(), last.data(), blocks);
+			auto result = std::array<std::uint8_t, 32>{ };
+			Hacl_Hash_SHA2_sha256_finish(aState.data(), result.data());
+			return result;
+		}
+	}
+
+	void sha256_backend::hacl_blocks(std::uint32_t* const aState, const std::uint8_t* const aData, const std::size_t aBlocks) noexcept
+	{
+		auto rest = std::span{ aData, aBlocks * block_bytes };
+		while (!rest.empty()) {
+			const auto taken = std::min(rest.size(), most_blocks_per_call * block_bytes);
+			// HACL* takes the input through a non-const pointer but only reads
+			// it, so the caller's const bytes are never written.
+			Hacl_Hash_SHA2_sha256_update_nblocks(static_cast<std::uint32_t>(taken), const_cast<std::uint8_t*>(rest.data()), aState);
+			rest = rest.subspan(taken);
+		}
 	}
 
 	auto sha256(const std::span<const std::uint8_t> aBytes) noexcept -> std::array<std::uint8_t, 32>
 	{
-		auto stream = sha256_stream{ };
-		stream.update(aBytes);
-		return stream.finish();
+		if (sha256_backend::one_shot_through_platform(aBytes.size())) {
+			auto stream = sha256_stream{ };
+			stream.update(aBytes);
+			return stream.finish();
+		}
+		auto state = std::array<std::uint32_t, 8>{ };
+		Hacl_Hash_SHA2_sha256_init(state.data());
+		const auto blocks = aBytes.size() / block_bytes;
+		if (blocks != 0U) {
+			sha256_backend::hash_blocks(state.data(), aBytes.data(), blocks);
+		}
+		return finished(state, aBytes.subspan(blocks * block_bytes), aBytes.size());
 	}
 
 	sha256_stream::sha256_stream() noexcept
 	{
-		Hacl_Hash_SHA2_sha256_init(State.data());
 		PlatformActive = start_platform();
+		if (!PlatformActive) {
+			Hacl_Hash_SHA2_sha256_init(State.data());
+		}
 	}
 
 	sha256_stream::sha256_stream(const sha256_stream& aOther) noexcept
@@ -44,7 +88,6 @@ namespace bpr::core {
 		, Block(aOther.Block)
 		, BlockSize(aOther.BlockSize)
 		, ByteCount(aOther.ByteCount)
-		, PlatformState(aOther.PlatformState)
 		, PlatformActive(aOther.PlatformActive)
 	{
 		if (PlatformActive) {
@@ -66,7 +109,6 @@ namespace bpr::core {
 		, Block(aOther.Block)
 		, BlockSize(aOther.BlockSize)
 		, ByteCount(aOther.ByteCount)
-		, PlatformState(aOther.PlatformState)
 		, PlatformHandle(std::exchange(aOther.PlatformHandle, nullptr))
 		, PlatformActive(std::exchange(aOther.PlatformActive, false))
 	{
@@ -94,7 +136,6 @@ namespace bpr::core {
 		std::swap(Block, aOther.Block);
 		std::swap(BlockSize, aOther.BlockSize);
 		std::swap(ByteCount, aOther.ByteCount);
-		std::swap(PlatformState, aOther.PlatformState);
 		std::swap(PlatformHandle, aOther.PlatformHandle);
 		std::swap(PlatformActive, aOther.PlatformActive);
 	}
@@ -117,15 +158,12 @@ namespace bpr::core {
 			if (BlockSize != Block.size()) {
 				return;
 			}
-			Hacl_Hash_SHA2_sha256_update_nblocks(static_cast<std::uint32_t>(block_bytes), Block.data(), State.data());
+			sha256_backend::hash_blocks(State.data(), Block.data(), 1U);
 			BlockSize = 0U;
 		}
-		while (rest.size() >= block_bytes) {
-			const auto whole = std::min(rest.size() - (rest.size() % block_bytes), most_per_call);
-			// HACL* takes the input through a non-const pointer but only reads
-			// it, so the caller's const bytes are never written.
-			Hacl_Hash_SHA2_sha256_update_nblocks(static_cast<std::uint32_t>(whole), const_cast<std::uint8_t*>(rest.data()), State.data());
-			rest = rest.subspan(whole);
+		if (const auto blocks = rest.size() / block_bytes; blocks != 0U) {
+			sha256_backend::hash_blocks(State.data(), rest.data(), blocks);
+			rest = rest.subspan(blocks * block_bytes);
 		}
 		std::ranges::copy(rest, Block.begin());
 		BlockSize = rest.size();
@@ -136,11 +174,6 @@ namespace bpr::core {
 		if (PlatformActive) {
 			return finish_platform();
 		}
-		// The padding and the bit length come from the total byte count and
-		// the fewer-than-64 bytes still held.
-		Hacl_Hash_SHA2_sha256_update_last(ByteCount, static_cast<std::uint32_t>(BlockSize), Block.data(), State.data());
-		std::array<std::uint8_t, 32> result{ };
-		Hacl_Hash_SHA2_sha256_finish(State.data(), result.data());
-		return result;
+		return finished(State, std::span{ Block }.first(BlockSize), ByteCount);
 	}
 }

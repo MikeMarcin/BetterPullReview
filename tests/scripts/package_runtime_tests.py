@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import subprocess
@@ -205,12 +206,12 @@ $tables | ConvertTo-Json -Depth 10 -Compress
 
     def test_declared_sources_are_closed_and_pinned(self):
         items = runtime.components({"platform": "Darwin"})
-        self.assertEqual({item["name"] for item in items}, {"QtBase", "QtSvg", "QtImageFormats", "KSyntaxHighlighting", "SQLite", "Quill", "Glaze", "JetBrains-Mono-NL", "LibArchive", "RE2", "Abseil", "zlib", "utf8proc", "gemoji", "fmt", "sha1collisiondetection", "hacl-star", "rapidfuzz-cpp", "dtl", "git-xdiff", "extra-cmake-modules", "mimalloc"})
+        self.assertEqual({item["name"] for item in items}, {"QtBase", "QtSvg", "QtImageFormats", "KSyntaxHighlighting", "SQLite", "Quill", "Glaze", "JetBrains-Mono-NL", "LibArchive", "RE2", "Abseil", "zlib", "utf8proc", "gemoji", "fmt", "sha1collisiondetection", "hacl-star", "aws-lc", "rapidfuzz-cpp", "dtl", "git-xdiff", "extra-cmake-modules", "mimalloc"})
         for item in items:
             self.assertTrue(item["url"].startswith("https://"))
             self.assertRegex(item.get("sha256", item.get("sha3_256")), r"^[0-9a-f]{64}$")
         self.assertNotIn("LibArchive", {item["name"] for item in runtime.components({"platform": "Windows"})})
-        for system, expected_count in (("Darwin", 29), ("Windows", 28), ("Linux", 32)):
+        for system, expected_count in (("Darwin", 38), ("Windows", 28), ("Linux", 41)):
             with self.subTest(system=system):
                 self.assertEqual(len(runtime.source_entries(runtime.components({"platform": system}))), expected_count)
 
@@ -224,6 +225,46 @@ $tables | ConvertTo-Json -Depth 10 -Compress
                 self.assertEqual({name: identity for name, identity in entries.items() if name.startswith("Quill-")}, expected)
                 notices = {name for name in runtime.notice_files(info) if name.startswith("quill/")}
                 self.assertEqual(notices, {"quill/LICENSE", "quill/FMT-LICENSE"})
+
+    def test_aws_lc_ships_its_nine_pinned_files_where_it_is_compiled(self):
+        # RFC-BPR-0080 r6. The upstream archive is 160 MB; the source asset
+        # carries the files the provider compiles, each at the provider's pin.
+        item = next(entry for entry in runtime.components({"platform": "Darwin"}) if entry["name"] == "aws-lc")
+        provider = (ROOT / "cmake/BprAwsLcSha256Provider.cmake").read_text(encoding="utf-8")
+        pins = {f'"{entry["sha256"]}|{entry["path"]}"' for entry in item["sourceFiles"]}
+        self.assertEqual(len(pins), 9)
+        self.assertEqual(pins, set(re.findall(r'"[0-9a-f]{64}\|[^"]+"', provider)))
+        revision = item["url"].rpartition("/")[2]
+        self.assertIn(revision, provider)
+        self.assertEqual(item["sourceFilesRoot"], f"https://raw.githubusercontent.com/aws/aws-lc/{revision}/")
+        licence = next(entry for entry in item["sourceFiles"] if entry["path"] == "LICENSE")
+        self.assertEqual(runtime.digest(ROOT / "third_party/aws-lc/LICENSE"), licence["sha256"])
+        for system in ("Darwin", "Linux"):
+            entries = runtime.source_entries(runtime.components({"platform": system}))
+            self.assertEqual(sum(name.startswith("aws-lc-5.19.0/") for name in entries), 9)
+            self.assertNotIn("aws-lc-5.19.0.tar.gz", entries)
+            self.assertIn("aws-lc/LICENSE", runtime.notice_files({"platform": system}))
+        self.assertFalse(any(name.startswith("aws-lc") for name in runtime.source_entries(runtime.components({"platform": "Windows"}))))
+        self.assertNotIn("aws-lc/LICENSE", runtime.notice_files({"platform": "Windows"}))
+
+    def test_source_files_are_checked_and_confined(self):
+        with ContainedTemporaryDirectory() as directory:
+            build = Path(directory)
+            cached = build / "release-sources/Example-1/a/b.S"
+            cached.parent.mkdir(parents=True)
+            cached.write_bytes(b"source")
+            item = {"name": "Example", "version": "1", "url": "https://example.invalid/a.tar.gz", "sha256": "0" * 64,
+                    "sourceFilesRoot": "https://example.invalid/", "sourceFiles": [{"path": "a/b.S", "sha256": runtime.digest(cached)}]}
+            with patch.object(runtime, "components", return_value=[item]), patch.object(runtime.urllib.request, "urlopen") as network:
+                self.assertEqual(runtime.source_archives(build, {}), {})
+                self.assertEqual(runtime.source_files(build, {}), {"Example-1/a/b.S": cached})
+                cached.write_bytes(b"tampered")
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    runtime.source_files(build, {})
+                item["sourceFiles"][0]["path"] = "../b.S"
+                with self.assertRaisesRegex(ValueError, "unsafe source file path"):
+                    runtime.source_files(build, {})
+                network.assert_not_called()
 
     def test_mimalloc_source_and_notice_match_provider(self):
         import hashlib
@@ -442,7 +483,7 @@ $tables | ConvertTo-Json -Depth 10 -Compress
             other_components = runtime.components({"platform": system})
             self.assertNotIn(item, other_components)
             self.assertFalse(any(name.startswith("ICU-") for name in runtime.source_entries(other_components)))
-            self.assertEqual(runtime.notice_files({"platform": system}), runtime.NOTICE_FILES)
+            self.assertNotIn("icu/LICENSE", runtime.notice_files({"platform": system}))
 
     def test_linux_icu_origin_version_name_and_bytes_fail_closed(self):
         import copy

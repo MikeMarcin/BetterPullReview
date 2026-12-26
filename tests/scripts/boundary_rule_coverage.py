@@ -7,6 +7,11 @@ naming a rule that does not exist, fails the contract.
 """
 
 EXEMPTIONS: dict[str, dict[str, str]] = {
-    "architecture": {},
+    "architecture": {
+        "effect.commoncrypto-sha2.owner-target": (
+            "RFC-BPR-0080 r6 left only the two designated live identity sources, "
+            "whose target the designated live supervisor rules check, so this rule always passes them"
+        ),
+    },
     "core": {},
 }
