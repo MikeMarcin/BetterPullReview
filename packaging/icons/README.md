@@ -15,13 +15,17 @@ tracked PNGs into the matching fixed-size `hicolor` directories. Those install
 rules remain part of RFC-BPR-0014 rather than being implied by the presence of
 the assets.
 
-Regenerate the platform files on macOS with Apple `sips` and `iconutil` plus
-ImageMagick 7:
+Run these commands from the repository root with uv and the AgentSkills
+`icon-design` package. The script looks for a project installation or a
+sibling AgentSkills checkout. Set `ICON_DESIGN_SKILL` to the package directory
+to use another location.
 
 ```sh
 packaging/icons/generate_app_icons.sh
+packaging/icons/generate_app_icons.sh --check
 ```
 
-The generator deliberately uses the native SVG renderer before resizing. The
-current ImageMagick built-in SVG reader does not preserve this source's filter
-stack.
+`icon-design.json` maps the SVG to each platform size. The pinned resvg
+renderer handles the wave filters. The Mac asset keeps the 128, 256 and 512
+point slots at both scales so Finder can downsample without adding a gray
+backing at 1×. Verify the resulting bundle on macOS at 16 and 32 points.

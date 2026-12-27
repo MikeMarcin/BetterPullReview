@@ -1,0 +1,17 @@
+{
+  "source": "better_pull_review.svg",
+  "icns": "macos/better_pull_review.icns",
+  "ico": {"windows/better_pull_review.ico": [16, 24, 32, 40, 48, 64, 128, 256]},
+  "png": {
+    "png/16x16/better_pull_review.png": 16,
+    "png/24x24/better_pull_review.png": 24,
+    "png/32x32/better_pull_review.png": 32,
+    "png/40x40/better_pull_review.png": 40,
+    "png/48x48/better_pull_review.png": 48,
+    "png/64x64/better_pull_review.png": 64,
+    "png/128x128/better_pull_review.png": 128,
+    "png/256x256/better_pull_review.png": 256,
+    "png/512x512/better_pull_review.png": 512,
+    "png/1024x1024/better_pull_review.png": 1024
+  }
+}

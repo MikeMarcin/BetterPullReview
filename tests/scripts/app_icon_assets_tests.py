@@ -120,19 +120,11 @@ class AppIconAssetsTests(unittest.TestCase):
         )
         self.assertIn('ICON "better_pull_review.ico"', resource)
 
-    def test_macos_icon_contains_standard_and_retina_entries(self) -> None:
-        self.assertTrue(
-            {
-                b"ic11",
-                b"ic12",
-                b"ic07",
-                b"ic13",
-                b"ic08",
-                b"ic14",
-                b"ic09",
-                b"ic10",
-            }.issubset(icns_types(ICON_ROOT / "macos/better_pull_review.icns"))
-        )
+    def test_macos_icon_uses_large_standard_and_retina_entries(self) -> None:
+        entries = icns_types(ICON_ROOT / "macos/better_pull_review.icns")
+        self.assertTrue({b"ic07", b"ic13", b"ic08", b"ic14", b"ic09", b"ic10"} <= entries)
+        # The small slots cause a pale system backing in Finder on macOS 27.
+        self.assertFalse(entries & {b"ic04", b"ic05", b"ic11", b"ic12"})
 
     def test_platform_and_runtime_bindings_are_complete(self) -> None:
         cmake = (REPOSITORY_ROOT / "src/app/CMakeLists.txt").read_text(
