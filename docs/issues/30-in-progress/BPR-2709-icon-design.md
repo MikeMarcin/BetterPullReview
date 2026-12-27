@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2709"
 title: "Keep the wave icon dark at small Finder sizes"
-status: "Ready"
+status: "In Progress"
 rfcs: []
 depends_on: []
 metadata: {"criterion_coverage":["AC01","AC02"]}
