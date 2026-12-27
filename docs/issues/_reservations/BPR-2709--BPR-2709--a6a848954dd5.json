@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2709"
+  ],
+  "reserve_for": "icon-design",
+  "purpose": "",
+  "created": "2026-12-27T04:42:37.763445+00:00",
+  "base": "1052517196da88286de0cf13944b7c36c0fb1380"
+}
