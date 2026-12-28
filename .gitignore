@@ -47,8 +47,12 @@ __pycache__/
 /.claude/skills/secret-scan
 /.agents/skills/author-spec
 /.claude/skills/author-spec
+/.agents/skills/design-spec
+/.claude/skills/design-spec
 /.agents/skills/author-issue
 /.claude/skills/author-issue
+/.agents/skills/implement-issue
+/.claude/skills/implement-issue
 /.agents/skills/implement-spec
 /.claude/skills/implement-spec
 /.agents/skills/agent-docs
