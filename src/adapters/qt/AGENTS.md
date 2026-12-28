@@ -31,9 +31,14 @@ themes, rendering mechanics, and event translation.
   GitHub projection. Its explicit unavailable facts and semantic gestures must
   not become provider, credential, transport, or effect access.
 - Do not place canonical GitHub, ledger, or semantic policy in Qt objects.
+  For Home's [Returned or Waiting?](../../../docs/architecture/home-next-move.md)
+  label, display the result of `core::next_move_for`.
 - Keep presentation wording and Qt-local state at this boundary.
 - Test QAction translation, focus, accessibility, sizing, high DPI, rendered
   state, and the absence of whole-model resets.
+
+## Layout, theme and interaction state
+
 - Inherit the application and operating-system palette, style, and font. Do
   not force a palette or style, and do not add QSS. Refresh derived
   presentation values when Qt reports application palette, font, style, or
@@ -148,6 +153,9 @@ themes, rendering mechanics, and event translation.
     takes the keyboard off its own leftovers (`leave_no_keyboard_behind`)
     and leaves it where the window itself puts it (a question's safe
     answer, a field opened to write in).
+
+## Agent sessions and chat
+
 - The application hands an agent only the environment names its profile
   allows (`HOME`, `PATH`, the temporary folder), so a `BPR_FIXTURE_AGENT_*`
   variable set in a composed course never reaches the Fixture agent. A state
@@ -222,6 +230,9 @@ themes, rendering mechanics, and event translation.
   its turn is reached by Tab where it stands. A turn's
   ending line is `core::chat_ending_words` in every chat: who, how long,
   what it cost.
+
+## Drawer tabs and document selection
+
 - The right drawer's tabs follow the document tab in front (owner,
   2026-12-01: "the drawer's tabs need to get swapped out depending on which
   document tab is active"; "there should be only tour when the tour document
@@ -290,6 +301,9 @@ themes, rendering mechanics, and event translation.
   find widget for a page of words. What is undecided, the next undecided
   item and the head's words are the core's (`undecided_feedback_items`,
   `next_undecided_feedback_item`, `undecided_feedback_words`).
+
+## Feedback and review tours
+
 - Implement on Feedback's report is the core's decision, and a disabled
   Implement always has its reason beside it ([[BPR-2683]]; owner,
   2026-12-18: "the implement button is disabled, not clickable. So I'm
@@ -345,6 +359,9 @@ themes, rendering mechanics, and event translation.
   height (`reader_host`). A word-wrapped label takes its size policy before
   `setWordWrap(true)`: a policy set after clears the height-for-width the
   wrap set, and the label is laid out at its unwrapped hint.
+
+## Authoring, reports and agent actions
+
 - Author's Edit view numbers its lines and finds and replaces in its file
   ([[BPR-2672]]; owner, 2026-12-18: "edit file on disk doesn't have line
   numbers. Doesn't have find and replace or just find in file").
@@ -417,6 +434,9 @@ themes, rendering mechanics, and event translation.
   question is refused in place and a suggested prompt is greyed with what to
   choose first as its tooltip (`agent_suggestion_list::set_usable`), never
   left enabled to be refused after the press.
+
+## Text, accessibility and diff rendering
+
 - A chat's conversation and question field, the comment cards, a report's
   page and the tour's tab are reading surfaces (`make_text_zoom_root`,
   `text_zoom.hpp`; the tour editor only while it is the tab's document,
@@ -468,6 +488,9 @@ themes, rendering mechanics, and event translation.
   project cached axis geometry and visible paths, but must not validate the
   full result, scan pane text, rebuild an unchanged axis, or sort all changed
   entries.
+
+## Rendering checks and platform constraints
+
 - Treat offscreen forced-style renders as deterministic layout evidence only;
   they do not verify system appearance integration.
 - A render shown to the owner is made the way main's `qt_button_faces_cocoa`

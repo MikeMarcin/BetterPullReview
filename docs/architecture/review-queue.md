@@ -578,6 +578,8 @@ create an actionable review queue or authorize publishing.
 
 ## Home waiting observations (RFC-BPR-0070)
 
+For who acts after a change request, see [Returned or Waiting?](home-next-move.md).
+
 Home retains a bounded typed summary independently of private activity. It names
 up to eight code-owner actors, eight other requested actors and eight failed
 checks, with separate people/team request totals and the server's review decision.

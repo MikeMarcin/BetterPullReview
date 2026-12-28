@@ -1,0 +1,19 @@
+{
+  "schema": "agent-docs.v1",
+  "budget": 20000,
+  "sources": [
+    {
+      "kind": "contract",
+      "status": "current",
+      "scope": "src/core",
+      "tasks": ["design"],
+      "path": "docs/architecture/home-next-move.md",
+      "anchors": [
+        {"path": "src/core/src/review_queue_attention.cpp", "text": "if (waiting_after_response(facts))"},
+        {"path": "src/core/src/address_feedback.cpp", "text": "aFacts.MoreConversations || aFacts.AwaitingReply != 0U"},
+        {"path": "src/adapters/qt/src/review_landing_model.cpp", "text": "if (const auto move = core::next_move_for(aItem); move)"},
+        {"path": "tests/core/home_next_move_tests.cpp", "text": "a partial thread list cannot clear my turn"}
+      ]
+    }
+  ]
+}
