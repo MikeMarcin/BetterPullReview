@@ -32,10 +32,6 @@
             "source": "agentskills"
           },
           {
-            "id": "remote-station",
-            "source": "agentskills"
-          },
-          {
             "id": "agent-docs",
             "source": "agentskills"
           },
@@ -143,13 +139,6 @@
     },
     {
       "id": "pr-tour",
-      "source": "agentskills"
-    },
-    {
-      "id": "remote-station",
-      "introduced_by": [
-        "bundle:agentskills/spec-toolkit"
-      ],
       "source": "agentskills"
     },
     {
