@@ -1,12 +1,12 @@
 {
   "packages": [
     {
-      "commit": "0ec99c860c9c964d92004e47455ccb76be497f59",
+      "commit": "5e782af17f3bf354ef4920b6ff66efb53a638a96",
       "git_object_format": "sha1",
       "id": "agent-docs",
       "metadata_digest": "sha256:74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
       "path": "skills/agent-docs",
-      "payload_digest": "sha256:1b657f711ac188500bab23d9f747b2ad448e0fc5eee6da93a6225e9ff48b3889",
+      "payload_digest": "sha256:7d8eaeb91dd2790be2fac8583349be3dc7f8f960c2d5e13162bcf4ad5272255a",
       "repository": "https://github.com/MikeMarcin/AgentSkills.git",
       "selector": {
         "ref": "refs/heads/main"
