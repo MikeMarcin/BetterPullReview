@@ -43,12 +43,16 @@ __pycache__/
 /.claude/skills/writing-for-agents
 /.agents/skills/cpp-architecture-rules
 /.claude/skills/cpp-architecture-rules
+/.agents/skills/cpp-contracts
+/.claude/skills/cpp-contracts
 /.agents/skills/secret-scan
 /.claude/skills/secret-scan
 /.agents/skills/author-spec
 /.claude/skills/author-spec
 /.agents/skills/design-spec
 /.claude/skills/design-spec
+/.agents/skills/formal-verification
+/.claude/skills/formal-verification
 /.agents/skills/author-issue
 /.claude/skills/author-issue
 /.agents/skills/implement-issue
