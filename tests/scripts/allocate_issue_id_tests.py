@@ -28,8 +28,8 @@ class SharedBoardWrapperTests(unittest.TestCase):
         ctx.mkdir(parents=True)
         (ctx / "project.json").write_text(json.dumps(self.config))
         (ctx / "project.md").write_text("Fixture repository, no product mutation.\n")
-        source = ROOT / ".agents/skills/implement-rfc"
-        target = self.repo / ".agents/skills/implement-rfc"
+        source = ROOT / ".agents/skills/spec-toolkit-core"
+        target = self.repo / ".agents/skills/spec-toolkit-core"
         for folder in ("scripts", "schemas"):
             shutil.copytree(source / folder, target / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         board = self.repo / "docs/issues"

@@ -622,7 +622,7 @@ outside the Visual Studio developer environment it is.
 
 The documentation gate is the last case in that list. What it depends on is
 not specific to Windows. `scripts/verify_documentation.py` imports
-`board_model` and `project_config` from `.agents/skills/implement-rfc/scripts`,
+`board_model` and `project_config` from `.agents/skills/spec-toolkit-core/scripts`,
 and `project_config` asks Git for the repository root. The repository does not
 track `.agents/`, which is the installed implement-rfc skill. Where skills are
 installed from the MASK store, `.agents/` is a symlink out of the checkout into

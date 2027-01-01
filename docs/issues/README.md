@@ -6,12 +6,12 @@ Cards use `schema: "implement-rfc.card.v1"`, `id`, `title`, `status`, `rfcs: []`
 Common lanes are 00-inbox, 10-backlog, 20-ready, 30-in-progress, 40-parked, 50-blocked and 60-done. Folder and status agree. Work the owner rejects (a Rejected RFC's cards, or a card made moot by one) closes in 60-done with `metadata.resolution: "rejected"` and a note quoting the owner; it was never delivered, so no card that claims delivery may depend on it, and the documentation gate refuses an open card naming a Rejected RFC. `platforms: ["win"]` (or mac/linux) filters eligibility; unmet dependencies belong in Backlog. Human waits use `parked_on: "human-review"`; `awaiting-live-github` remains a service wait. Required human acceptance remains open.
 
 ```sh
-python3 .agents/skills/implement-rfc/scripts/issue_board.py --repo-root . queue --rfc RFC-BPR-0008 --platform mac --json
-python3 .agents/skills/implement-rfc/scripts/issue_board.py --repo-root . queue --human-waiting --json
+python3 .agents/skills/spec-toolkit-core/scripts/issue_board.py --repo-root . queue --rfc RFC-BPR-0008 --platform mac --json
+python3 .agents/skills/spec-toolkit-core/scripts/issue_board.py --repo-root . queue --human-waiting --json
 python3 scripts/allocate_issue_id.py --count 1 --reserve-for local-main --json
 ```
 
-Allocation occurs on main and returns counter/immutable receipt paths to commit together. Workers consume reserved IDs; never recycle a reservation. Use shared `claim` and acceptance-driven `finish` for narrow explicit commits. See the shared bookkeeping contract at `.agents/skills/implement-rfc/references/bookkeeping.md`.
+Allocation occurs on main and returns counter/immutable receipt paths to commit together. Workers consume reserved IDs; never recycle a reservation. Use shared `claim` and acceptance-driven `finish` for narrow explicit commits. See the shared bookkeeping contract at `.agents/skills/spec-toolkit-core/references/bookkeeping.md`.
 
 Prepare attended sessions with shared attended-review. Review ready items immediately, save partial decisions and pause when needed. Pause retains relevant protection; explicit resume-development releases only selected resources. Prefer local HTML and practical agent-captured observations; pure HTML copy/paste remains supported. Wizard guides manual steps.
 

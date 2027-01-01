@@ -37,7 +37,7 @@ if sys.version_info < MINIMUM_PYTHON:
 
 # The portable board model owns card parsing and board invariants. RFC and
 # closeout callers consume decoded values, including canonical relationship arrays.
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agents/skills/implement-rfc/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agents/skills/spec-toolkit-core/scripts"))
 import board_model  # noqa: E402
 import project_config  # noqa: E402
 

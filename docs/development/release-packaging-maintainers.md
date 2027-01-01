@@ -798,7 +798,7 @@ repo=/absolute/path/to/BetterPullReview
 candidate="$repo/build/releases/local-candidate"
 producer_revision=REPLACE_WITH_EXACT_40_CHARACTER_SOURCE_COMMIT
 scratch=$(mktemp -d /Users/your-user/bpr-package-course.XXXXXX)
-python3 "$repo/.agents/skills/implement-rfc/scripts/qualification_guard.py" \
+python3 "$repo/.agents/skills/spec-toolkit-core/scripts/qualification_guard.py" \
   --allowed-root "$scratch" --target-root "$scratch" --live-root "$repo" \
   --live-file "$repo/.mask/skill-config/implement-rfc/project.json" \
   --live-file "$repo/.mask.lock.json" -- \

@@ -97,7 +97,7 @@ def run_as_python(version: tuple[int, int, int], script: str, *arguments: str, s
     Each name in `stub_modules` is bound to an empty module first, so a script
     whose imports past its guard live outside the checkout still reaches its
     argument parser. The documentation gate imports `board_model` and
-    `project_config` from the gitignored, MASK-deployed implement-rfc skill: a
+    `project_config` from the gitignored, MASK-deployed spec-toolkit-core skill: a
     fresh worktree has no copy, and on Windows the contained row is denied the
     symlink into the MASK store ([[BPR-0873]])."""
     path = str(REPOSITORY_ROOT / script)

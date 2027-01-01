@@ -431,13 +431,13 @@ def committed_tooling_pin(root: Path) -> dict:
             or not all(isinstance(row, dict) for row in value["packages"])):
         raise ValueError("Committed MASK lock has an invalid package inventory")
     rows = [row for row in value["packages"]
-            if row.get("source") == "agentskills" and row.get("id") == "implement-rfc"]
+            if row.get("source") == "agentskills" and row.get("id") == "spec-toolkit-core"]
     if len(rows) != 1:
-        raise ValueError("Committed MASK lock must select exactly one implement-rfc test dependency")
+        raise ValueError("Committed MASK lock must select exactly one spec-toolkit-core test dependency")
     row = rows[0]
     if (not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", row.get("commit", ""))
             or not re.fullmatch(r"sha256:[0-9a-f]{64}", row.get("payload_digest", ""))):
-        raise ValueError("Committed implement-rfc test dependency has an invalid pin")
+        raise ValueError("Committed spec-toolkit-core test dependency has an invalid pin")
     return {"lock_source": "HEAD:.mask.lock.json", "lock_sha256": hashlib.sha256(locked).hexdigest(),
             "source": row["source"], "id": row["id"], "commit": row["commit"],
             "payload_digest": row["payload_digest"]}
@@ -477,7 +477,7 @@ def bootstrap_inputs(root: Path, manifest: dict, ctest: str) -> str:
     names = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root).decode().split("\0")
     files = {root / name for name in names if name}
     # The three source gates import the actual pinned deployment, outside Git.
-    helper = root / ".agents/skills/implement-rfc"
+    helper = root / ".agents/skills/spec-toolkit-core"
     if not helper.is_dir():
         raise ValueError("Pinned bootstrap deployment is unavailable")
     files.update(path for path in helper.resolve().rglob("*")

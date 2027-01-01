@@ -59,6 +59,8 @@ __pycache__/
 /.claude/skills/implement-issue
 /.agents/skills/implement-spec
 /.claude/skills/implement-spec
+/.agents/skills/spec-toolkit-core
+/.claude/skills/spec-toolkit-core
 /.agents/skills/agent-docs
 /.claude/skills/agent-docs
 /.agents/skills/improve

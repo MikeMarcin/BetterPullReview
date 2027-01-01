@@ -522,7 +522,7 @@ if name == 'cleanup': (root/'fixture').unlink()
             (root / ".git/refs").mkdir()
             (root / ".git/HEAD").write_text("ref: refs/heads/main\n")
             (root / ".git/config").write_text("[core]\nrepositoryformatversion=0\nbare=false\n")
-            helper = root / ".agents/skills/implement-rfc/scripts"
+            helper = root / ".agents/skills/spec-toolkit-core/scripts"
             helper.mkdir(parents=True)
             (helper / "gate.py").write_text("gate-one")
             source = root / "source.py"
@@ -602,7 +602,7 @@ if name == "documentation_structure" and (root / "fail").exists():
                     self.assertGreaterEqual(report["total_runner_wall_seconds"], report["wall_seconds"] + preflight["wall_seconds"])
 
     def test_missing_or_invalid_committed_tooling_pin_stops_before_ctest(self):
-        valid = {"source": "agentskills", "id": "implement-rfc", "commit": "a" * 40,
+        valid = {"source": "agentskills", "id": "spec-toolkit-core", "commit": "a" * 40,
                  "payload_digest": "sha256:" + "b" * 64}
         for locked in ({"packages": []}, {"packages": [valid, valid]}, {"packages": [{}]},
                        {"packages": [{**valid, "payload_digest": "invalid"}]}, {"packages": "invalid"}):

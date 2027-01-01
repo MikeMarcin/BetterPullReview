@@ -72,7 +72,7 @@ WINDOWS_UNCONTAINED_LABEL = "bpr_windows_uncontained"
 #   Git hits *after* it starts; the pin names the first failure, not the second.
 # - `repository-content-outside-checkout`: the row reads content the repository
 #   points at but does not contain. `scripts/verify_documentation.py` imports
-#   `board_model` from `.agents/skills/implement-rfc/scripts`, which on the
+#   `board_model` from `.agents/skills/spec-toolkit-core/scripts`, which on the
 #   Windows station is a symlink out of the checkout into the MASK store under
 #   the user profile. The container is denied it, and a Git child lies behind
 #   that as well. Measured 2026-09-17 ([[BPR-0873]]). Unlike the others this is
