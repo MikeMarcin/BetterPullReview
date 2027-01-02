@@ -1,7 +1,7 @@
 {
- "at": 1798889203787,
+ "at": 1798889205536,
  "baseline": "69f78d64c800b17e8f8f8856d43c5a8d3186f074d20511294ab0792c933f9764",
- "chain": "f87d281e456544e766709954b8cdb8d8919dbab852179036be450e16cb61f855",
+ "chain": "fc6a360e4da15ea4fa7e96729ba79c77a6f4450a28ec5727ff91b1585b73a51f",
  "deferring": [
   "Inbox",
   "Backlog",
@@ -15,5 +15,5 @@
  "project": "betterpullreview",
  "reconciled": "5c89e4b6ddd8f62f75c1e4771d66d1dae184af60",
  "schema": "board-state.v1",
- "seq": 46
+ "seq": 47
 }
