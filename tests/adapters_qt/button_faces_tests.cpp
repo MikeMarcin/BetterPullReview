@@ -168,6 +168,26 @@ namespace {
 		faces::render(*host, QString::fromStdString(aSurface + "-" + aKey));
 	}
 
+	/// \brief The account setup at one step: the named copy icon on its plate.
+	auto sweep_account_setup(course& aCourse, const std::string& aSurface, const std::string& aKey, qt::appearance_profile& aProfile, const application::account_setup_projection& aProjection,
+							 const std::string& aCopy) -> void
+	{
+		auto  host  = host_window();
+		auto* setup = new qt::account_setup_view{ host.get() };
+		host->layout()->addWidget(setup);
+		host->resize(900, 640);
+		aProfile.apply_to(*host);
+		host->show();
+		setup->present(aProjection);
+		settle();
+		auto copy = faces::quiet_buttons(*setup);
+		std::erase_if(copy, [&aCopy](const QAbstractButton* const aButton) { return aButton->objectName().toStdString() != aCopy; });
+		auto report = faces::sweep(*host, copy, aSurface + " " + aKey, faces::floors_of(aProfile));
+		require(aCourse, report, aSurface + " " + aKey, { aCopy });
+		aCourse.Surfaces[aSurface].merge(report);
+		faces::render(*host, QString::fromStdString(aSurface + "-" + aKey));
+	}
+
 	void sweep_look(course& aCourse, const faces::look& aLook)
 	{
 		if (!faces::use(aLook)) {
@@ -267,32 +287,29 @@ namespace {
 				faces::render(*host, QStringLiteral("overview-%1").arg(QString::fromStdString(key)));
 			}
 
-			// The account setup's sign-in code: its copy icon on the code's
-			// own plate, whose ground no palette role holds ([[BPR-2710]]).
+			// The account setup's sign-in code and its gh command: each copy
+			// icon is on a plate whose ground no palette role holds
+			// ([[BPR-2710]], [[BPR-2711]]).
 			{
-				auto  host  = host_window();
-				auto* setup = new qt::account_setup_view{ host.get() };
-				host->layout()->addWidget(setup);
-				host->resize(900, 640);
-				profile.apply_to(*host);
-				host->show();
-				auto projection                            = application::account_setup_projection{ };
-				projection.State.Phase                     = core::account_setup_phase::awaiting_browser;
-				projection.State.Server                    = core::account_setup_server::github_com;
-				projection.State.Way                       = core::account_setup_way::browser;
-				projection.Step                            = core::account_setup_step::sign_in;
-				projection.Device.Stage                    = core::device_authorization_stage::awaiting_authorization;
-				projection.Device.UserCode                 = "WDJB-MJHT";
-				projection.Device.VerificationUri          = "https://github.com/login/device";
-				projection.Device.RemainingValiditySeconds = 893U;
-				setup->present(projection);
-				settle();
-				auto copy = faces::quiet_buttons(*setup);
-				std::erase_if(copy, [](const QAbstractButton* const aButton) { return aButton->objectName() != QStringLiteral("accountSetupCopyCode"); });
-				auto report = faces::sweep(*host, copy, "account-setup " + key, floors);
-				require(aCourse, report, "account-setup " + key, { "accountSetupCopyCode" });
-				aCourse.Surfaces["account-setup"].merge(report);
-				faces::render(*host, QStringLiteral("account-setup-%1").arg(QString::fromStdString(key)));
+				auto code                            = application::account_setup_projection{ };
+				code.State.Phase                     = core::account_setup_phase::awaiting_browser;
+				code.State.Server                    = core::account_setup_server::github_com;
+				code.State.Way                       = core::account_setup_way::browser;
+				code.Step                            = core::account_setup_step::sign_in;
+				code.Device.Stage                    = core::device_authorization_stage::awaiting_authorization;
+				code.Device.UserCode                 = "WDJB-MJHT";
+				code.Device.VerificationUri          = "https://github.com/login/device";
+				code.Device.RemainingValiditySeconds = 893U;
+				sweep_account_setup(aCourse, "account-setup", key, profile, code, "accountSetupCopyCode");
+
+				auto command             = application::account_setup_projection{ };
+				command.State.Phase      = core::account_setup_phase::choosing_account;
+				command.State.Problem    = core::account_setup_problem::gh_signed_out;
+				command.State.Server     = core::account_setup_server::github_com;
+				command.State.Way        = core::account_setup_way::github_cli;
+				command.Step             = core::account_setup_step::sign_in;
+				command.GithubCliOffered = true;
+				sweep_account_setup(aCourse, "account-setup-command", key, profile, command, "accountSetupCopyCommand");
 			}
 
 			sweep_small(aCourse, "conversation-finder", key, profile, [](QVBoxLayout& aColumn, QWidget& aHost) {

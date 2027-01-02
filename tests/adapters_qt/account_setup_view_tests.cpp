@@ -15,6 +15,7 @@
 #include "bpr/qt/anchored_tooltip.hpp"
 
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -227,24 +228,51 @@ namespace {
 
 	[[nodiscard]] auto begin() -> core::begin_account_setup { return core::begin_account_setup{ }; }
 
-	/// [[BPR-2710]]. The code's plate fits the code and its copy icon at any
-	/// window width, and saying "Copied" moves nothing (owner, 2027-01-01: "I
-	/// dont like how far my eyes have to move to copy that code").
-	void check_code_plate(harness& aSetup)
+	/// What the view has asked the platform to read out since it was cleared.
+	QStringList politelySaid;
+
+	void hear(QAccessibleEvent* const aEvent)
+	{
+		if (aEvent->type() == QAccessible::Announcement) {
+			const auto* const said = static_cast<const QAccessibleAnnouncementEvent*>(aEvent);
+			if (said->politeness() == QAccessible::AnnouncementPoliteness::Polite) {
+				politelySaid.append(said->message());
+			}
+		}
+	}
+
+	/// A plate of the setup, what it holds to copy, and its copy icon.
+	struct copy_plate
+	{
+		QString Plate;
+		QString Text;
+		QString Copy;
+		/// A line of the same step, whose left edge the plate shares.
+		const QWidget* Beside = nullptr;
+		/// What the copy icon is called: its accessible name and its tooltip.
+		QString Name;
+		/// What a press copies, exactly.
+		QString Copies;
+	};
+
+	/// [[BPR-2710]], [[BPR-2711]]. A plate fits what it holds and its copy icon
+	/// at any window width, and saying "Copied" moves nothing (owner,
+	/// 2027-01-01: "I dont like how far my eyes have to move to copy that
+	/// code"). `aWhileCopied` runs while Copied is said.
+	void check_copy_plate(harness& aSetup, const copy_plate& aCase, const std::function<void(QAbstractButton&)>& aWhileCopied = { })
 	{
 		auto       failed = false;
-		const auto check  = [&failed](const bool aCondition, const std::string& aMessage) {
+		const auto check  = [&failed, name = aCase.Plate.toStdString()](const bool aCondition, const std::string& aMessage) {
 			if (!aCondition) {
-				std::cerr << "FAILED: " << aMessage << '\n';
+				std::cerr << "FAILED: " << name << ": " << aMessage << '\n';
 				failed = true;
 			}
 		};
 		auto&       view  = aSetup.View;
-		auto* const plate = find<QWidget>(view, QStringLiteral("accountSetupCodePlate"));
-		auto* const code  = find<QLabel>(view, QStringLiteral("accountSetupCode"));
-		auto* const copy  = find<QAbstractButton>(view, QStringLiteral("accountSetupCopyCode"));
-		auto* const where = find<QLabel>(view, QStringLiteral("accountSetupAddress"));
-		expect(plate != nullptr && code != nullptr && copy != nullptr && where != nullptr, "the code, its plate, its copy button and the address are shown");
+		auto* const plate = find<QWidget>(view, aCase.Plate);
+		auto* const text  = find<QLabel>(view, aCase.Text);
+		auto* const copy  = find<QAbstractButton>(view, aCase.Copy);
+		expect(plate != nullptr && text != nullptr && copy != nullptr && aCase.Beside != nullptr, "the plate, its text, its copy button and the line beside it are shown");
 
 		const auto size = view.size();
 		for (const auto width : { 480, 1840 }) {
@@ -252,46 +280,71 @@ namespace {
 			QApplication::processEvents();
 			const auto at      = " in a window " + std::to_string(width) + " wide";
 			const auto margins = plate->layout()->contentsMargins();
-			const auto content = margins.left() + code->sizeHint().width() + plate->layout()->spacing() + copy->width() + margins.right();
-			check(plate->width() == content, "the plate is as wide as the code, its copy button and the padding" + at);
-			check(plate->mapTo(&view, QPoint{ }).x() == where->mapTo(&view, QPoint{ }).x(), "the plate starts where the text starts" + at);
-			check(copy->x() == code->geometry().right() + 1 + plate->layout()->spacing(), "the copy button is directly after the code" + at);
+			const auto content = margins.left() + text->sizeHint().width() + plate->layout()->spacing() + copy->width() + margins.right();
+			check(plate->width() == content, "the plate is as wide as its text, its copy button and the padding" + at);
+			check(plate->mapTo(&view, QPoint{ }).x() == aCase.Beside->mapTo(&view, QPoint{ }).x(), "the plate starts where the step's lines start" + at);
+			check(copy->x() == text->geometry().right() + 1 + plate->layout()->spacing(), "the copy button is directly after the text" + at);
 		}
 		check(copy->text().isEmpty() && !copy->icon().isNull(), "the copy button is an icon alone");
-		check(copy->accessibleName() == QStringLiteral("Copy code") && copy->toolTip() == QStringLiteral("Copy code"), "the copy icon is named Copy code, in its tooltip too");
+		check(copy->accessibleName() == aCase.Name && copy->toolTip() == aCase.Name, "the copy icon is named for what it copies, in its tooltip too");
 
 		view.activateWindow();
 		copy->setFocus(Qt::TabFocusReason);
 		QApplication::processEvents();
 		check(copy->hasFocus(), "the copy button takes the keyboard");
 		const auto plateBox = plate->geometry();
-		const auto codeBox  = code->geometry();
+		const auto textBox  = text->geometry();
 		const auto copyBox  = copy->geometry();
 		const auto resting  = copy->grab().toImage();
 		QApplication::clipboard()->clear();
-		auto space = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
-		auto up    = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
+		politelySaid.clear();
+		const auto previous = QAccessible::installUpdateHandler(hear);
+		auto       space    = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
+		auto       up       = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
 		QApplication::sendEvent(copy, &space);
 		QApplication::sendEvent(copy, &up);
 		QApplication::processEvents();
-		check(QApplication::clipboard()->text() == code->text(), "Space on the copy button copies only the code");
-		const auto unmoved = [&] { return plate->geometry() == plateBox && code->geometry() == codeBox && copy->geometry() == copyBox; };
-		check(copy->toolTip() == QStringLiteral("Copied") && copy->accessibleName() == QStringLiteral("Copy code"), "the button says Copied and keeps its name");
+		static_cast<void>(QAccessible::installUpdateHandler(previous));
+		check(politelySaid == QStringList{ QStringLiteral("Copied") }, "Copied is read out once, politely");
+		check(QApplication::clipboard()->text() == aCase.Copies && text->text() == aCase.Copies, "Space on the copy button copies only the text shown");
+		const auto unmoved = [&] { return plate->geometry() == plateBox && text->geometry() == textBox && copy->geometry() == copyBox; };
+		check(copy->toolTip() == QStringLiteral("Copied") && copy->accessibleName() == aCase.Name, "the button says Copied and keeps its name");
 		const auto* const tip = qobject_cast<QLabel*>(qt::anchored_tooltip());
 		check(copy->grab().toImage() != resting && tip != nullptr && tip->text() == QStringLiteral("Copied"), "and shows it, as a tick and in words");
 		check(unmoved(), "saying Copied moves and resizes nothing");
-
-		// A poll refreshes the time left while the code is shown.
-		aSetup.Host.observe_device(device(core::device_authorization_stage::awaiting_authorization, code->text().toStdString(), 888U));
-		QApplication::processEvents();
-		check(shows(view, QStringLiteral("14:48")), "the time left is refreshed");
-		const auto kept = find<QAbstractButton>(view, QStringLiteral("accountSetupCopyCode")) == copy;
-		check(kept && copy->hasFocus() && copy->toolTip() == QStringLiteral("Copied"), "refreshing the time left keeps Copied and the keyboard");
-		expect(!failed, "the code's plate fits the code and its copy icon");
-		bpr::tests::wait_for_state([&] { return copy->toolTip() == QStringLiteral("Copy code"); }, "Copied is said briefly");
+		expect(!failed, "the plate fits its text and its copy icon");
+		if (aWhileCopied) {
+			aWhileCopied(*copy);
+		}
+		bpr::tests::wait_for_state([&] { return copy->toolTip() == aCase.Name; }, "Copied is said briefly");
 		expect(copy->grab().toImage() == resting && qt::anchored_tooltip() == nullptr && unmoved(), "then the copy icon is back, and nothing has moved");
 		view.resize(size);
 		QApplication::processEvents();
+	}
+
+	void check_code_plate(harness& aSetup)
+	{
+		const auto code = copy_plate{ .Plate  = QStringLiteral("accountSetupCodePlate"),
+									  .Text   = QStringLiteral("accountSetupCode"),
+									  .Copy   = QStringLiteral("accountSetupCopyCode"),
+									  .Beside = find<QLabel>(aSetup.View, QStringLiteral("accountSetupAddress")),
+									  .Name   = QStringLiteral("Copy code"),
+									  .Copies = QStringLiteral("WDJB-MJHT") };
+		check_copy_plate(aSetup, code, [&aSetup, &code](const QAbstractButton& aCopy) {
+			// A poll refreshes the time left while the code is shown.
+			aSetup.Host.observe_device(device(core::device_authorization_stage::awaiting_authorization, code.Copies.toStdString(), 888U));
+			QApplication::processEvents();
+			expect(shows(aSetup.View, QStringLiteral("14:48")), "the time left is refreshed");
+			const auto kept = find<QAbstractButton>(aSetup.View, code.Copy) == &aCopy;
+			expect(kept && aCopy.hasFocus() && aCopy.toolTip() == QStringLiteral("Copied"), "refreshing the time left keeps Copied and the keyboard");
+		});
+	}
+
+	void check_command_plate(harness& aSetup)
+	{
+		auto* const problem = find<QLabel>(aSetup.View, QStringLiteral("accountSetupProblem"));
+		expect(problem != nullptr, "the step says gh is signed out");
+		check_copy_plate(aSetup, copy_plate{ .Plate = QStringLiteral("accountSetupCommandPlate"), .Text = QStringLiteral("accountSetupCommand"), .Copy = QStringLiteral("accountSetupCopyCommand"), .Beside = problem->parentWidget(), .Name = QStringLiteral("Copy command"), .Copies = QStringLiteral("gh auth login") });
 	}
 
 	void test_server_then_browser()
@@ -377,6 +430,9 @@ namespace {
 		answer_gh(setup, core::github_cli_inspection::read, { });
 		expect(find<QLabel>(setup.View, QStringLiteral("accountSetupCommand")) != nullptr, "a signed-out gh shows the command to run");
 		render(setup.View, QStringLiteral("09-cli-signed-out"));
+		render(setup.View, QStringLiteral("09-cli-signed-out-wide"), QSize{ 1840, 1100 });
+		setup.View.resize(720, 700);
+		check_command_plate(setup);
 		press(setup.View, QStringLiteral("accountSetupCopyCommand"));
 		expect(QApplication::clipboard()->text() == QStringLiteral("gh auth login"), "the command can be copied");
 		press(setup.View, QStringLiteral("accountSetupRetry"));

@@ -41,8 +41,8 @@ namespace bpr::qt {
 
 		[[nodiscard]] auto text_of(const std::string& aText) -> QString { return QString::fromUtf8(aText.data(), static_cast<qsizetype>(aText.size())); }
 
-		/// \brief The device code, large and spaced, on a plate of its own:
-		/// the one thing in the setup the reviewer has to carry elsewhere.
+		/// \brief A plate for what the reviewer has to carry elsewhere: the
+		/// device code, or the command that signs gh in.
 		class code_plate final : public QWidget
 		{
 		public:
@@ -68,6 +68,43 @@ namespace bpr::qt {
 				painter.drawRoundedRect(QRectF{ rect() }.adjusted(0.75, 0.75, -0.75, -0.75), 10.0, 10.0);
 			}
 		};
+
+		/// \brief [[BPR-2710]], [[BPR-2711]]. Ends a plate's row with the icon
+		/// that copies `aText`, named `aName`.
+		///
+		/// \details Right after what it copies, on a plate no wider than the
+		/// two: the eye stays on what is copied. "Copied" is a tick and a word
+		/// beside the button, so nothing on the plate moves. Its colours are
+		/// `aView`'s as it is built; a palette change builds the step again.
+		void add_copy_tool(QHBoxLayout& aRow, code_plate& aPlate, account_setup_view& aView, const QString& aText, const QString& aName, const QString& aObjectName)
+		{
+			auto* const view = &aView;
+			auto* const copy = make_drawer_tool(&aPlate, drawer_icon(drawer_glyph::copy, aView.palette()), aName, aObjectName);
+			copy->setIconSize(QSize{ 18, 18 });
+			copy->setFixedSize(30, 30);
+			copy->set_surface_colours(code_plate::ground(aView.palette()), aView.palette().color(QPalette::Active, QPalette::Text));
+			auto* const copiedFor = new QTimer{ copy };
+			copiedFor->setSingleShot(true);
+			copiedFor->setInterval(1600);
+			QObject::connect(copiedFor, &QTimer::timeout, copy, [view, copy, aName] {
+				copy->setIcon(drawer_icon(drawer_glyph::copy, view->palette()));
+				copy->setToolTip(aName);
+				if (const auto* const tip = qobject_cast<QLabel*>(anchored_tooltip()); tip != nullptr && tip->text() == account_setup_view::tr("Copied")) {
+					hide_anchored_tooltip();
+				}
+			});
+			QObject::connect(copy, &QToolButton::clicked, view, [view, copy, copiedFor, aText] {
+				QApplication::clipboard()->setText(aText);
+				copy->setIcon(drawer_icon(drawer_glyph::check, view->palette()));
+				copy->setToolTip(account_setup_view::tr("Copied"));
+				copiedFor->start();
+				show_anchored_tooltip(*copy, copy->rect(), copy->toolTip(), anchored_tooltip_hold::focus);
+				auto event = QAccessibleAnnouncementEvent{ view, copy->toolTip() };
+				event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+				QAccessible::updateAccessibility(&event);
+			});
+			aRow.addWidget(copy, 0, Qt::AlignVCenter);
+		}
 
 		/// \brief One line of the setup's checks: its mark, then its words.
 		[[nodiscard]] auto check_row(const core::setup_check_state aState, const QString& aText, QWidget* aParent, const QString& aName) -> QWidget*
@@ -714,35 +751,7 @@ namespace bpr::qt {
 			large.setLetterSpacing(QFont::PercentageSpacing, 112.0);
 			code->setFont(large);
 			plateRow->addWidget(code);
-			// [[BPR-2710]]. Right after the code, on a plate no wider than the
-			// two: the eye stays on what is copied.
-			auto* const copy = make_drawer_tool(plate, drawer_icon(drawer_glyph::copy, palette()), tr("Copy code"), QStringLiteral("accountSetupCopyCode"));
-			copy->setIconSize(QSize{ 18, 18 });
-			copy->setFixedSize(30, 30);
-			copy->set_surface_colours(code_plate::ground(palette()), palette().color(QPalette::Active, QPalette::Text));
-			auto* const copiedFor = new QTimer{ copy };
-			copiedFor->setSingleShot(true);
-			copiedFor->setInterval(1600);
-			connect(copiedFor, &QTimer::timeout, copy, [this, copy] {
-				copy->setIcon(drawer_icon(drawer_glyph::copy, palette()));
-				copy->setToolTip(tr("Copy code"));
-				if (const auto* const tip = qobject_cast<QLabel*>(anchored_tooltip()); tip != nullptr && tip->text() == tr("Copied")) {
-					hide_anchored_tooltip();
-				}
-			});
-			connect(copy, &QToolButton::clicked, this, [this, copy, copiedFor, codeText = text_of(device.UserCode)] {
-				QApplication::clipboard()->setText(codeText);
-				copy->setIcon(drawer_icon(drawer_glyph::check, palette()));
-				copy->setToolTip(tr("Copied"));
-				copiedFor->start();
-				// The word as well as the tick, beside the button, so nothing
-				// on the plate moves.
-				show_anchored_tooltip(*copy, copy->rect(), copy->toolTip(), anchored_tooltip_hold::focus);
-				auto event = QAccessibleAnnouncementEvent{ this, copy->toolTip() };
-				event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
-				QAccessible::updateAccessibility(&event);
-			});
-			plateRow->addWidget(copy, 0, Qt::AlignVCenter);
+			add_copy_tool(*plateRow, *plate, *this, text_of(device.UserCode), tr("Copy code"), QStringLiteral("accountSetupCopyCode"));
 			aBody.addWidget(plate, 0, Qt::AlignLeft);
 			auto* const where = muted(tr("The page is %1. You can open it on any device.").arg(text_of(device.VerificationUri)), parent);
 			where->setObjectName(QStringLiteral("accountSetupAddress"));
@@ -806,22 +815,14 @@ namespace bpr::qt {
 				plate->setObjectName(QStringLiteral("accountSetupCommandPlate"));
 				auto* const plateRow = new QHBoxLayout{ plate };
 				plateRow->setContentsMargins(14, 8, 8, 8);
+				plateRow->setSpacing(8);
 				auto* const command = new QLabel{ QStringLiteral("gh auth login"), plate };
 				command->setObjectName(QStringLiteral("accountSetupCommand"));
 				command->setFont(code_font(font()));
 				command->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 				plateRow->addWidget(command);
-				plateRow->addStretch(1);
-				auto* const copy = new QPushButton{ tr("Copy"), plate };
-				copy->setObjectName(QStringLiteral("accountSetupCopyCommand"));
-				copy->setAutoDefault(false);
-				connect(copy, &QPushButton::clicked, this, [copy] {
-					QApplication::clipboard()->setText(QStringLiteral("gh auth login"));
-					copy->setText(tr("Copied"));
-					QTimer::singleShot(1600, copy, [copy] { copy->setText(tr("Copy")); });
-				});
-				plateRow->addWidget(copy);
-				aBody.addWidget(plate);
+				add_copy_tool(*plateRow, *plate, *this, command->text(), tr("Copy command"), QStringLiteral("accountSetupCopyCommand"));
+				aBody.addWidget(plate, 0, Qt::AlignLeft);
 			}
 			auto [actions, actionRow] = action_row(parent);
 			auto* const again         = primary_button(tr("Check again"), actions, QStringLiteral("accountSetupRetry"));
