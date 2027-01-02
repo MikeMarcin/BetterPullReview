@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2711"
 title: "The gh auth login plate fits the command and its copy icon"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0032"]
 depends_on: ["BPR-2710"]
 priority: "P2"
