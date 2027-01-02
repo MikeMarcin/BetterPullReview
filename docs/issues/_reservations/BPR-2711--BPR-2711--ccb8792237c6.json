@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2711"
+  ],
+  "reserve_for": "account-setup-command-plate",
+  "purpose": "account setup gh auth login plate fits the command with an icon copy",
+  "created": "2027-01-02T01:39:35.596475+00:00",
+  "base": "dd9ae3fe6fed619c7ca9dcb1eac69b04898da86f"
+}
