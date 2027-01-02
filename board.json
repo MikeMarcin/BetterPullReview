@@ -1,7 +1,7 @@
 {
- "at": 1798849018245,
+ "at": 1798849018976,
  "baseline": "69f78d64c800b17e8f8f8856d43c5a8d3186f074d20511294ab0792c933f9764",
- "chain": "b4c0c24936e2c42847c211baa24e8b1668edf9ba6973fdd86048131c74cf5f9d",
+ "chain": "ea35e2e7f9fe2ea1eb2206613e4df0e3ba5ee3eb9b35cb571c961bd100ac7c5b",
  "deferring": [
   "Inbox",
   "Backlog",
@@ -10,10 +10,10 @@
  "epoch": "54155ec489214fd58fe638a8d03303f7",
  "log": "log/00000002.jsonl",
  "next": {
-  "BPR": 2710
+  "BPR": 2711
  },
  "project": "betterpullreview",
  "reconciled": "1e720c28264c65798ec2d36aee667b305191f9f7",
  "schema": "board-state.v1",
- "seq": 6
+ "seq": 7
 }
