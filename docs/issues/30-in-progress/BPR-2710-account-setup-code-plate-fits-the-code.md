@@ -2,7 +2,7 @@
 schema: "implement-rfc.card.v1"
 id: "BPR-2710"
 title: "The sign-in code's plate fits the code and its copy icon"
-status: "Ready"
+status: "In Progress"
 rfcs: ["RFC-BPR-0032"]
 depends_on: []
 priority: "P2"
