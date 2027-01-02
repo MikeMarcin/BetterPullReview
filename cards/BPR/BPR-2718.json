@@ -1,1 +1,1 @@
-{"at":1798896013878,"commit":null,"delivered":false,"generation":0,"id":"BPR-2718","owner":null,"seq":60,"status":"Ready","token":null,"version":1}
+{"at":1798896016730,"commit":"cb20b2e4af33641c6a4dc5bca1719173fa733bb6","delivered":false,"generation":1,"id":"BPR-2718","owner":{"machine":"80c78c6d6a05e70a","session":"34cf01569a6d8d3c","worktree":"ff97515f3eee975b"},"seq":62,"status":"In Progress","token":null,"version":2}
