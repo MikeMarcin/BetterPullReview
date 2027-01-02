@@ -1,0 +1,10 @@
+{
+  "schema": "implement-rfc.reservation.v1",
+  "ids": [
+    "BPR-2710"
+  ],
+  "reserve_for": "account-setup-code-plate",
+  "purpose": "account setup sign-in code plate fits the code with an icon copy",
+  "created": "2027-01-02T00:16:58.917247+00:00",
+  "base": "4eaf3658a107d3a3a40e9a272bfaa1e48d1e484d"
+}
