@@ -93,12 +93,14 @@ namespace bpr::qt {
 		/// keeps for the same step: the token itself, never a copy of it.
 		QPointer<QLineEdit> KeptToken;
 		QPointer<QLineEdit> KeptHost;
-		QPushButton*        Close = nullptr;
-		QLabel*             Title = nullptr;
-		QString             LastAnnouncement;
-		std::uint64_t       Announcements = 0U;
-		QVBoxLayout*        Steps         = nullptr;
-		QLabel*             Intro         = nullptr;
+		/// The shown code's time left, or null while no code is shown.
+		QPointer<QLabel> Expiry;
+		QPushButton*     Close = nullptr;
+		QLabel*          Title = nullptr;
+		QString          LastAnnouncement;
+		std::uint64_t    Announcements = 0U;
+		QVBoxLayout*     Steps         = nullptr;
+		QLabel*          Intro         = nullptr;
 	};
 } // namespace bpr::qt
 

@@ -1,7 +1,9 @@
 #include "bpr/qt/account_setup_view.hpp"
 
 #include "bpr/qt/agent_setup_view.hpp"
+#include "bpr/qt/anchored_tooltip.hpp"
 #include "bpr/qt/disclosure_button.hpp"
+#include "bpr/qt/drawer_parts.hpp"
 #include "bpr/qt/github_cli_consent.hpp"
 #include "bpr/qt/sensitive_text_input.hpp"
 
@@ -48,6 +50,12 @@ namespace bpr::qt {
 				: QWidget{ aParent }
 			{ }
 
+			/// \brief The plate's own ground, which no palette role holds.
+			[[nodiscard]] static auto ground(const QPalette& aPalette) -> QColor
+			{
+				return mixed(aPalette.color(QPalette::Active, QPalette::Base), aPalette.color(QPalette::Active, QPalette::Highlight), 0.05);
+			}
+
 		protected:
 			void paintEvent(QPaintEvent* /*aEvent*/) override
 			{
@@ -56,7 +64,7 @@ namespace bpr::qt {
 				const auto base   = palette().color(QPalette::Active, QPalette::Base);
 				const auto accent = palette().color(QPalette::Active, QPalette::Highlight);
 				painter.setPen(QPen{ mixed(base, accent, 0.55), 1.5 });
-				painter.setBrush(mixed(base, accent, 0.05));
+				painter.setBrush(ground(palette()));
 				painter.drawRoundedRect(QRectF{ rect() }.adjusted(0.75, 0.75, -0.75, -0.75), 10.0, 10.0);
 			}
 		};
@@ -201,6 +209,18 @@ namespace bpr::qt {
 
 	void account_setup_view::present(const application::account_setup_projection& aProjection)
 	{
+		// [[BPR-2710]]. Only the time left moved: it is said in place, so the
+		// step keeps its keyboard focus, its selection and a "Copied" it shows.
+		auto sameTime                            = aProjection;
+		sameTime.Generation                      = Projection.Generation;
+		sameTime.Device.RemainingValiditySeconds = Projection.Device.RemainingValiditySeconds;
+		if (Expiry != nullptr && sameTime == Projection) {
+			Projection = aProjection;
+			Expiry->setText(expiry_text(Projection.Device.RemainingValiditySeconds));
+			setAccessibleDescription(step_text().simplified());
+			announce();
+			return;
+		}
 		const auto wayChanged    = aProjection.State.Way != Projection.State.Way;
 		const auto serverChanged = aProjection.State.Server != Projection.State.Server || aProjection.State.Hostname != Projection.State.Hostname;
 		Projection               = aProjection;
@@ -306,6 +326,7 @@ namespace bpr::qt {
 		if (Projection.Step == account_setup_step::server && PickedServer == core::account_setup_server::enterprise) {
 			detail::keep_line(KeptHost, findChild<QLineEdit*>(QStringLiteral("accountSetupHostname")), *this);
 		}
+		Expiry = nullptr;
 		while (auto* const item = Steps->takeAt(0)) {
 			if (auto* const widget = item->widget()) {
 				// Out of the view at once; deleted once any press inside it returned.
@@ -681,7 +702,7 @@ namespace bpr::qt {
 			plate->setObjectName(QStringLiteral("accountSetupCodePlate"));
 			auto* const plateRow = new QHBoxLayout{ plate };
 			plateRow->setContentsMargins(18, 12, 12, 12);
-			plateRow->setSpacing(12);
+			plateRow->setSpacing(8);
 			auto* const code = new QLabel{ text_of(device.UserCode), plate };
 			code->setObjectName(QStringLiteral("accountSetupCode"));
 			code->setAccessibleName(tr("Sign-in code"));
@@ -693,17 +714,36 @@ namespace bpr::qt {
 			large.setLetterSpacing(QFont::PercentageSpacing, 112.0);
 			code->setFont(large);
 			plateRow->addWidget(code);
-			plateRow->addStretch(1);
-			auto* const copy = new QPushButton{ tr("Copy code"), plate };
-			copy->setObjectName(QStringLiteral("accountSetupCopyCode"));
-			copy->setAutoDefault(false);
-			connect(copy, &QPushButton::clicked, this, [copy, codeText = text_of(device.UserCode)] {
+			// [[BPR-2710]]. Right after the code, on a plate no wider than the
+			// two: the eye stays on what is copied.
+			auto* const copy = make_drawer_tool(plate, drawer_icon(drawer_glyph::copy, palette()), tr("Copy code"), QStringLiteral("accountSetupCopyCode"));
+			copy->setIconSize(QSize{ 18, 18 });
+			copy->setFixedSize(30, 30);
+			copy->set_surface_colours(code_plate::ground(palette()), palette().color(QPalette::Active, QPalette::Text));
+			auto* const copiedFor = new QTimer{ copy };
+			copiedFor->setSingleShot(true);
+			copiedFor->setInterval(1600);
+			connect(copiedFor, &QTimer::timeout, copy, [this, copy] {
+				copy->setIcon(drawer_icon(drawer_glyph::copy, palette()));
+				copy->setToolTip(tr("Copy code"));
+				if (const auto* const tip = qobject_cast<QLabel*>(anchored_tooltip()); tip != nullptr && tip->text() == tr("Copied")) {
+					hide_anchored_tooltip();
+				}
+			});
+			connect(copy, &QToolButton::clicked, this, [this, copy, copiedFor, codeText = text_of(device.UserCode)] {
 				QApplication::clipboard()->setText(codeText);
-				copy->setText(tr("Copied"));
-				QTimer::singleShot(1600, copy, [copy] { copy->setText(tr("Copy code")); });
+				copy->setIcon(drawer_icon(drawer_glyph::check, palette()));
+				copy->setToolTip(tr("Copied"));
+				copiedFor->start();
+				// The word as well as the tick, beside the button, so nothing
+				// on the plate moves.
+				show_anchored_tooltip(*copy, copy->rect(), copy->toolTip(), anchored_tooltip_hold::focus);
+				auto event = QAccessibleAnnouncementEvent{ this, copy->toolTip() };
+				event.setPoliteness(QAccessible::AnnouncementPoliteness::Polite);
+				QAccessible::updateAccessibility(&event);
 			});
 			plateRow->addWidget(copy, 0, Qt::AlignVCenter);
-			aBody.addWidget(plate);
+			aBody.addWidget(plate, 0, Qt::AlignLeft);
 			auto* const where = muted(tr("The page is %1. You can open it on any device.").arg(text_of(device.VerificationUri)), parent);
 			where->setObjectName(QStringLiteral("accountSetupAddress"));
 			where->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
@@ -722,6 +762,7 @@ namespace bpr::qt {
 			expiry->setObjectName(QStringLiteral("accountSetupExpiry"));
 			expiry->setWordWrap(false);
 			actionRow->addWidget(expiry);
+			Expiry = expiry;
 			aBody.addWidget(actions);
 			switch (device.Handoff) {
 			case application::device_authorization_handoff::not_attempted:

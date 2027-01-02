@@ -16,6 +16,7 @@
 /// set, each surface is saved there in every look and theme.
 
 #include "bpr/qt/about_window.hpp"
+#include "bpr/qt/account_setup_view.hpp"
 #include "bpr/qt/agent_launch_panel.hpp"
 #include "bpr/qt/agent_tab_view.hpp"
 #include "bpr/qt/appearance_profile.hpp"
@@ -264,6 +265,34 @@ namespace {
 				require(aCourse, report, "overview " + key, { "overviewFullView" });
 				aCourse.Surfaces["overview"].merge(report);
 				faces::render(*host, QStringLiteral("overview-%1").arg(QString::fromStdString(key)));
+			}
+
+			// The account setup's sign-in code: its copy icon on the code's
+			// own plate, whose ground no palette role holds ([[BPR-2710]]).
+			{
+				auto  host  = host_window();
+				auto* setup = new qt::account_setup_view{ host.get() };
+				host->layout()->addWidget(setup);
+				host->resize(900, 640);
+				profile.apply_to(*host);
+				host->show();
+				auto projection                            = application::account_setup_projection{ };
+				projection.State.Phase                     = core::account_setup_phase::awaiting_browser;
+				projection.State.Server                    = core::account_setup_server::github_com;
+				projection.State.Way                       = core::account_setup_way::browser;
+				projection.Step                            = core::account_setup_step::sign_in;
+				projection.Device.Stage                    = core::device_authorization_stage::awaiting_authorization;
+				projection.Device.UserCode                 = "WDJB-MJHT";
+				projection.Device.VerificationUri          = "https://github.com/login/device";
+				projection.Device.RemainingValiditySeconds = 893U;
+				setup->present(projection);
+				settle();
+				auto copy = faces::quiet_buttons(*setup);
+				std::erase_if(copy, [](const QAbstractButton* const aButton) { return aButton->objectName() != QStringLiteral("accountSetupCopyCode"); });
+				auto report = faces::sweep(*host, copy, "account-setup " + key, floors);
+				require(aCourse, report, "account-setup " + key, { "accountSetupCopyCode" });
+				aCourse.Surfaces["account-setup"].merge(report);
+				faces::render(*host, QStringLiteral("account-setup-%1").arg(QString::fromStdString(key)));
 			}
 
 			sweep_small(aCourse, "conversation-finder", key, profile, [](QVBoxLayout& aColumn, QWidget& aHost) {

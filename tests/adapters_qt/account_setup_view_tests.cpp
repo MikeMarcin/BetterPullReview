@@ -8,15 +8,19 @@
 /// state is written there as a light and a dark PNG.
 
 #include "../support/present_while_editing.hpp"
+#include "../support/wait_for_state.hpp"
 #include "bpr/application/account_setup_host.hpp"
 #include "bpr/application/manual_executor.hpp"
 #include "bpr/qt/account_setup_view.hpp"
+#include "bpr/qt/anchored_tooltip.hpp"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMouseEvent>
 #include <QPalette>
@@ -107,7 +111,7 @@ namespace {
 		}
 	};
 
-	void render(QWidget& aWidget, const QString& aName)
+	void render(QWidget& aWidget, const QString& aName, const QSize& aSize = QSize{ 720, 700 })
 	{
 		const auto folder = qEnvironmentVariable("BPR_ACCOUNT_SETUP_RENDER_DIR");
 		if (folder.isEmpty()) {
@@ -117,7 +121,7 @@ namespace {
 		const auto light = aWidget.palette();
 		for (const auto& [suffix, palette] : { std::pair{ QStringLiteral("light"), light }, std::pair{ QStringLiteral("dark"), dark_palette() } }) {
 			aWidget.setPalette(palette);
-			aWidget.resize(720, 700);
+			aWidget.resize(aSize);
 			QApplication::processEvents();
 			static_cast<void>(aWidget.grab().save(folder + QStringLiteral("/") + aName + QStringLiteral("-") + suffix + QStringLiteral(".png")));
 		}
@@ -139,7 +143,7 @@ namespace {
 	void press(const QWidget& aView, const QString& aName)
 	{
 		QApplication::processEvents();
-		auto* const button = find<QPushButton>(aView, aName);
+		auto* const button = find<QAbstractButton>(aView, aName);
 		expect(button != nullptr && button->isEnabled(), "the named button is shown and enabled");
 		button->click();
 		QApplication::processEvents();
@@ -223,6 +227,73 @@ namespace {
 
 	[[nodiscard]] auto begin() -> core::begin_account_setup { return core::begin_account_setup{ }; }
 
+	/// [[BPR-2710]]. The code's plate fits the code and its copy icon at any
+	/// window width, and saying "Copied" moves nothing (owner, 2027-01-01: "I
+	/// dont like how far my eyes have to move to copy that code").
+	void check_code_plate(harness& aSetup)
+	{
+		auto       failed = false;
+		const auto check  = [&failed](const bool aCondition, const std::string& aMessage) {
+			if (!aCondition) {
+				std::cerr << "FAILED: " << aMessage << '\n';
+				failed = true;
+			}
+		};
+		auto&       view  = aSetup.View;
+		auto* const plate = find<QWidget>(view, QStringLiteral("accountSetupCodePlate"));
+		auto* const code  = find<QLabel>(view, QStringLiteral("accountSetupCode"));
+		auto* const copy  = find<QAbstractButton>(view, QStringLiteral("accountSetupCopyCode"));
+		auto* const where = find<QLabel>(view, QStringLiteral("accountSetupAddress"));
+		expect(plate != nullptr && code != nullptr && copy != nullptr && where != nullptr, "the code, its plate, its copy button and the address are shown");
+
+		const auto size = view.size();
+		for (const auto width : { 480, 1840 }) {
+			view.resize(width, size.height());
+			QApplication::processEvents();
+			const auto at      = " in a window " + std::to_string(width) + " wide";
+			const auto margins = plate->layout()->contentsMargins();
+			const auto content = margins.left() + code->sizeHint().width() + plate->layout()->spacing() + copy->width() + margins.right();
+			check(plate->width() == content, "the plate is as wide as the code, its copy button and the padding" + at);
+			check(plate->mapTo(&view, QPoint{ }).x() == where->mapTo(&view, QPoint{ }).x(), "the plate starts where the text starts" + at);
+			check(copy->x() == code->geometry().right() + 1 + plate->layout()->spacing(), "the copy button is directly after the code" + at);
+		}
+		check(copy->text().isEmpty() && !copy->icon().isNull(), "the copy button is an icon alone");
+		check(copy->accessibleName() == QStringLiteral("Copy code") && copy->toolTip() == QStringLiteral("Copy code"), "the copy icon is named Copy code, in its tooltip too");
+
+		view.activateWindow();
+		copy->setFocus(Qt::TabFocusReason);
+		QApplication::processEvents();
+		check(copy->hasFocus(), "the copy button takes the keyboard");
+		const auto plateBox = plate->geometry();
+		const auto codeBox  = code->geometry();
+		const auto copyBox  = copy->geometry();
+		const auto resting  = copy->grab().toImage();
+		QApplication::clipboard()->clear();
+		auto space = QKeyEvent{ QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
+		auto up    = QKeyEvent{ QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" ") };
+		QApplication::sendEvent(copy, &space);
+		QApplication::sendEvent(copy, &up);
+		QApplication::processEvents();
+		check(QApplication::clipboard()->text() == code->text(), "Space on the copy button copies only the code");
+		const auto unmoved = [&] { return plate->geometry() == plateBox && code->geometry() == codeBox && copy->geometry() == copyBox; };
+		check(copy->toolTip() == QStringLiteral("Copied") && copy->accessibleName() == QStringLiteral("Copy code"), "the button says Copied and keeps its name");
+		const auto* const tip = qobject_cast<QLabel*>(qt::anchored_tooltip());
+		check(copy->grab().toImage() != resting && tip != nullptr && tip->text() == QStringLiteral("Copied"), "and shows it, as a tick and in words");
+		check(unmoved(), "saying Copied moves and resizes nothing");
+
+		// A poll refreshes the time left while the code is shown.
+		aSetup.Host.observe_device(device(core::device_authorization_stage::awaiting_authorization, code->text().toStdString(), 888U));
+		QApplication::processEvents();
+		check(shows(view, QStringLiteral("14:48")), "the time left is refreshed");
+		const auto kept = find<QAbstractButton>(view, QStringLiteral("accountSetupCopyCode")) == copy;
+		check(kept && copy->hasFocus() && copy->toolTip() == QStringLiteral("Copied"), "refreshing the time left keeps Copied and the keyboard");
+		expect(!failed, "the code's plate fits the code and its copy icon");
+		bpr::tests::wait_for_state([&] { return copy->toolTip() == QStringLiteral("Copy code"); }, "Copied is said briefly");
+		expect(copy->grab().toImage() == resting && qt::anchored_tooltip() == nullptr && unmoved(), "then the copy icon is back, and nothing has moved");
+		view.resize(size);
+		QApplication::processEvents();
+	}
+
 	void test_server_then_browser()
 	{
 		auto       setup   = harness{ };
@@ -255,6 +326,9 @@ namespace {
 		QApplication::processEvents();
 		expect(setup.View.announcements() == said, "an unchanged status is not announced again");
 		render(setup.View, QStringLiteral("03-browser-code"));
+		render(setup.View, QStringLiteral("03-browser-code-wide"), QSize{ 1840, 1100 });
+		setup.View.resize(720, 700);
+		check_code_plate(setup);
 		press(setup.View, QStringLiteral("accountSetupCopyCode"));
 		expect(QApplication::clipboard()->text() == QStringLiteral("WDJB-MJHT"), "Copy code copies only the code");
 		press(setup.View, QStringLiteral("accountSetupOpenGithub"));
